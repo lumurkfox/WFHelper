@@ -13,7 +13,7 @@ import * as wfmClient from "./wfmClient";
 
 const log = withScope("wfmRivenSearch");
 
-export interface WfmRivenListing {
+interface WfmRivenListing {
   id: string;
   seller: string;
   sellerStatus: string | null;
@@ -122,7 +122,7 @@ export function rivenStatSearchParams(
 /** Why WFM did not really answer a riven search. "clearance-empty": the empty
  *  answer came over the browser-UA clearance path, where WFM serves an empty
  *  auction list whatever exists, so it cannot be told from "no listings". */
-export type RivenSearchUnavailableReason =
+type RivenSearchUnavailableReason =
   | "clearance-empty"
   | "timeout"
   | "refused"
@@ -132,7 +132,7 @@ export type RivenSearchUnavailableReason =
 /** A real answer (a real empty one included) or an honest "WFM did not answer".
  *  Unavailable carries no listings, so a consumer must handle it explicitly
  *  instead of rendering an empty list as "no listings". */
-export type RivenSearchResult =
+type RivenSearchResult =
   | { status: "ok"; listings: WfmRivenListing[] }
   | { status: "unavailable"; reason: RivenSearchUnavailableReason };
 

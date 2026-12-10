@@ -423,9 +423,14 @@ function sendWeaponEnrichment(): void {
   });
 
   const slug = rivenDataSvc.getRivenFamilySlug(_rivenWeaponName);
+  // A slow search (clearance re-solve) can settle after the session ended or another weapon was
+  // applied; its answer then belongs to a panel that is no longer showing that weapon.
+  const startedWeapon = _rivenWeaponName;
+  const startedSession = _rivenSessionToken;
   wfmRivenSearch
     .searchSimilarRivens(slug, { limit: 2000 })
     .then((result) => {
+      if (_rivenSessionToken !== startedSession || _rivenWeaponName !== startedWeapon) return;
       // The search logs why it is unavailable; the panel only needs to say so.
       if (result.status !== "ok") {
         sendToRivenWindows(RIVEN_SIMILAR_UNAVAILABLE);
