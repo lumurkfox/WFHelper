@@ -1323,6 +1323,8 @@
   "rivens.detail.minReputationLabel": "Min. reputation:",
   "rivens.detail.moreCount": "{count} more",
   "rivens.detail.noSimilarFound": "No similar rivens found",
+  "rivens.wfmUnavailableTitle": "warframe.market didn't send riven listings right now.",
+  "rivens.wfmUnavailableHint": "Try again in a few minutes, or check this weapon's riven auctions on warframe.market.",
   "rivens.detail.oneCurse": "1 curse",
   "rivens.detail.percentPerfect": "{pct}% perfect",
   "rivens.detail.priceMin": "Price must be at least 1p",

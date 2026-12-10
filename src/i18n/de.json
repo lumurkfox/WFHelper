@@ -421,6 +421,8 @@
   "rivens.detail.minReputationLabel": "Min. Reputation:",
   "rivens.detail.moreCount": "{count} weitere",
   "rivens.detail.noSimilarFound": "Keine ähnlichen Rivens gefunden",
+  "rivens.wfmUnavailableTitle": "warframe.market hat gerade keine Riven-Angebote geliefert.",
+  "rivens.wfmUnavailableHint": "Versuche es in ein paar Minuten erneut oder sieh dir die Riven-Auktionen dieser Waffe auf warframe.market an.",
   "rivens.detail.oneCurse": "1 Curse",
   "rivens.detail.percentPerfect": "{pct}% perfekt",
   "rivens.detail.priceMin": "Preis muss mindestens 1p sein",

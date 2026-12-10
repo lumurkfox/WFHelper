@@ -112,6 +112,8 @@ const OVERLAY_MESSAGE_KEYS = [
   "rivens.detail.auctionsChip",
   "rivens.detail.auctionsChipTitle",
   "rivens.detail.noSimilarFound",
+  "rivens.wfmUnavailableHint",
+  "rivens.wfmUnavailableTitle",
   "settings.overlayTitle",
   "settings.rivenOverlay",
   "stats.filterPurchase",

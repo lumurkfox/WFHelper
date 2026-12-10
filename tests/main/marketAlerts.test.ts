@@ -49,6 +49,7 @@ vi.mock("../../services/wfmCatalog", () => ({
   lookupBySlug: mocks.catalogSlugMock,
 }));
 
+import { WFM_RIVEN_UNAVAILABLE } from "../../config/shared/wfmUnavailable";
 import {
   clearMarketAlertCooldown,
   clearMarketAlertHits,
@@ -773,7 +774,7 @@ describe("riven check when warframe.market did not really answer", () => {
     expect(getMarketAlertHits()).toEqual(hitsBefore);
     expect(readSeen()).toBe(seenBefore);
     // Reported as a failed check (visible, backed off), never as a clean empty one.
-    expect(getMarketAlertEngineStatus().lastError).toMatch(/no riven listings/);
+    expect(getMarketAlertEngineStatus().lastError).toBe(WFM_RIVEN_UNAVAILABLE);
   });
 
   it("does not mark the check as done: a later real answer still alerts", async () => {
@@ -840,7 +841,7 @@ describe("riven check when warframe.market did not really answer", () => {
 
     const result = await testFireMarketAlertRule("rule-riven");
 
-    expect(result.ok).toBe(false);
+    expect(result).toEqual({ ok: false, error: WFM_RIVEN_UNAVAILABLE });
     expect(mocks.dispatchMock).not.toHaveBeenCalled();
   });
 });
