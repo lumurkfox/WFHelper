@@ -190,6 +190,7 @@ export function registerWfmFixtures(): boolean {
     expiresAt: null,
     autoActive: false,
     awayActive: false,
+    pushError: null,
   }));
 
   return true;
