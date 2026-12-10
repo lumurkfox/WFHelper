@@ -623,6 +623,13 @@ body {
   text-align: center;
 }
 
+.listing-empty-hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  opacity: 0.75;
+}
+
 .listing-similarity {
   font-size: 9px;
   font-weight: 700;
