@@ -25,6 +25,7 @@ export function handleWfmNotification(notification: WfmNotification, t: Translat
       statusExpiresAt: notification.expiresAt,
       statusAutoActive: notification.autoActive,
       statusAwayActive: notification.awayActive,
+      statusPushError: notification.pushError,
     });
     return;
   }

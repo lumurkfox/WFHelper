@@ -154,6 +154,20 @@
       >{$tr("market.holdLeft", { time: holdRemaining })}</span
     >
   {/if}
+  {#if $marketViewState.statusPushError}
+    <p
+      class="m-0 flex w-full min-w-0 flex-wrap gap-x-1 font-display text-xs text-warning"
+      role="alert"
+      data-wfm-push-error
+      title={$marketViewState.statusPushError}
+    >
+      <span>{$tr("market.statusPushFailed")}</span>
+      <span
+        class="min-w-0 max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-text-muted"
+        >{$tr("market.statusPushFailedReason", { error: $marketViewState.statusPushError })}</span
+      >
+    </p>
+  {/if}
   {#if $marketViewState.statusAutoActive}
     <span class="font-display text-xs text-text-muted">{$tr("market.followingGame")}</span>
   {:else if $marketViewState.statusAwayActive}
