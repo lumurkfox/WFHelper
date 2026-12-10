@@ -2,7 +2,7 @@ import { stripQuantityPrefix } from "./quantityPrefix";
 
 /** What a relic reward says about itself. Relic rewards carry a uniqueName and a
  *  WFM slug when the data has them; overlay cards may carry neither. */
-export interface RelicRewardIdentity {
+interface RelicRewardIdentity {
   name?: unknown;
   uniqueName?: unknown;
   urlName?: unknown;
