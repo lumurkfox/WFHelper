@@ -118,6 +118,27 @@ describe("wfm presence helper", () => {
     expect(state.statusAutoActive).toBe(true);
   });
 
+  it("joins the error and the next step with exactly one period", async () => {
+    mocks.invoke.mockResolvedValue(presence({ status: "online" }));
+    const next = "Make sure you are signed in on the Market tab, then try again in a minute.";
+
+    setMarketViewState({ status: "online" });
+    mocks.tradeInvoke.mockResolvedValue({
+      error: "Couldn't update your warframe.market status: Unexpected server response: 403",
+    });
+    await setWfmStatus("invisible");
+    expect(mocks.addToast.mock.calls[0][0].message).toBe(
+      `Couldn't update your warframe.market status: Unexpected server response: 403. ${next}`,
+    );
+
+    mocks.addToast.mockReset();
+    mocks.tradeInvoke.mockResolvedValue({ error: "Not logged in to Warframe.market. " });
+    await setWfmStatus("invisible");
+    expect(mocks.addToast.mock.calls[0][0].message).toBe(
+      `Not logged in to Warframe.market. ${next}`,
+    );
+  });
+
   it("does not warn when the pick lands", async () => {
     setMarketViewState({ status: "online", statusPushError: "old failure" });
     mocks.tradeInvoke.mockResolvedValue({ status: "invisible" });

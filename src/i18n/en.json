@@ -984,7 +984,7 @@
   "market.holdAlways": "Always",
   "market.holdLeft": "{time} left",
   "market.statusNotChangedTitle": "Status not changed",
-  "market.statusNotChanged": "{error} Check that you are signed in on the Market tab, then try again.",
+  "market.statusNotChanged": "{error}. Make sure you are signed in on the Market tab, then try again in a minute.",
   "market.statusPushFailed": "warframe.market did not accept the automatic status change. The status shown is the last one it confirmed. Retrying every minute.",
   "market.statusPushFailedReason": "Reason: {error}",
   "market.statusPushFailedPill": "warframe.market did not accept the automatic status change, so this is the last status it confirmed. Retrying every minute. Reason: {error}",

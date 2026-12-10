@@ -156,14 +156,14 @@
   {/if}
   {#if $marketViewState.statusPushError}
     <p
-      class="m-0 flex w-full min-w-0 flex-wrap gap-x-1 font-display text-xs text-warning"
+      class="m-0 flex w-full min-w-0 flex-wrap gap-x-1 rounded-r border-l-2 border-warning bg-warning/10 px-2 py-1 font-display text-xs text-text-secondary"
       role="alert"
       data-wfm-push-error
       title={$marketViewState.statusPushError}
     >
       <span>{$tr("market.statusPushFailed")}</span>
       <span
-        class="min-w-0 max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-text-muted"
+        class="min-w-0 max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-text-secondary"
         >{$tr("market.statusPushFailedReason", { error: $marketViewState.statusPushError })}</span
       >
     </p>
