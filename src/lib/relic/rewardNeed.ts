@@ -2,6 +2,7 @@ import {
   componentUniqueNameAliases,
   ownedComponentCount,
 } from "../../../config/shared/componentNames.js";
+import { stripQuantityPrefix } from "../../../config/shared/quantityPrefix.js";
 import { consumersOf, partConsumerIndex } from "../inventory/partConsumers.js";
 import { recipeCopiesFor, type SafetyContext } from "../inventory/safetyRules.js";
 import type { MasteryStatus } from "../../types/inventory.js";
@@ -26,10 +27,22 @@ function heldOrMastered(uniqueName: string, ctx: RewardNeedContext): boolean {
   );
 }
 
+const FORMA_BLUEPRINT_UNIQUE_NAME = "/Lotus/Types/Recipes/Components/FormaBlueprint";
+
+/** Forma Blueprint is consumed on use, so the account never holds one and it would
+ *  read as needed forever. It is identified by uniqueName or, for rewards that
+ *  carry none, by name or slug ("2X Forma Blueprint" folds to the plain name). */
+function isFormaBlueprint(reward: RelicReward): boolean {
+  if (reward.uniqueName === FORMA_BLUEPRINT_UNIQUE_NAME) return true;
+  const name = stripQuantityPrefix(reward.name).trim().toLowerCase();
+  return name === "forma blueprint" || reward.urlName === "forma_blueprint";
+}
+
 /** A part is needed while the builds above it, at any depth, claim more copies
  *  than the account holds; anything else is needed until held or mastered.
- *  Mastered gear the player sold stays unneeded. */
+ *  Mastered gear the player sold stays unneeded. Forma Blueprint is never needed. */
 export function isRewardNeeded(reward: RelicReward, ctx: RewardNeedContext): boolean {
+  if (isFormaBlueprint(reward)) return false;
   if (ctx.ownedByName(reward)) return false;
 
   const uniqueName = ctx.uniqueNameOf(reward);

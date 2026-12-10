@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import { relicGroupHasMatchingReward } from "../../../../config/shared/relicSearch.js";
 import { buildSafetyContext } from "../../../../src/lib/inventory/safetyRules.js";
 import { isRewardNeeded, type RewardNeedContext } from "../../../../src/lib/relic/rewardNeed.js";
 import type { ItemDbEntry, MasteryStatus } from "../../../../src/types/inventory.js";
-import type { RelicReward } from "../../../../src/types/relics.js";
+import type { RelicGroup, RelicReward } from "../../../../src/types/relics.js";
 
 const CHASSIS_COMPONENT = "/Lotus/Types/Recipes/WarframeRecipes/SarynPrimeChassisComponent";
 const CHASSIS_BLUEPRINT = "/Lotus/Types/Recipes/WarframeRecipes/SarynPrimeChassisBlueprint";
@@ -11,6 +12,8 @@ const SARYN_PRIME = "/Lotus/Powersuits/Mag/SarynPrime";
 const LEX_BARREL = "/Lotus/Types/Recipes/Weapons/WeaponParts/PrimeLexBarrel";
 const LEX_PRIME = "/Lotus/Weapons/Tenno/Pistol/PrimeLex";
 const AKLEX_PRIME = "/Lotus/Weapons/Tenno/Pistol/PrimeAkLex";
+const FORMA = "/Lotus/Types/Items/MiscItems/Forma";
+const FORMA_BP = "/Lotus/Types/Recipes/Components/FormaBlueprint";
 
 const ITEM_DB: Record<string, ItemDbEntry> = {
   [SARYN_PRIME]: {
@@ -34,6 +37,8 @@ const ITEM_DB: Record<string, ItemDbEntry> = {
     masterable: true,
     components: [{ name: "Lex Prime", uniqueName: LEX_PRIME, itemCount: 2 }],
   },
+  [FORMA]: { name: "Forma" },
+  [FORMA_BP]: { name: "Forma Blueprint", componentOf: FORMA },
 };
 
 function makeReward(overrides: Partial<RelicReward> = {}): RelicReward {
@@ -145,5 +150,83 @@ describe("isRewardNeeded", () => {
     const reward = makeReward({ uniqueName: null });
     expect(isRewardNeeded(reward, makeContext({ owned: { [SARYN_PRIME]: 1 } }))).toBe(true);
     expect(isRewardNeeded(reward, makeContext({ ownedByName: true }))).toBe(false);
+  });
+});
+
+// The Relics filter "Rewards: Needed" asks RelicsView's groupHasNeededReward, which is
+// relicGroupHasMatchingReward(group, isRewardNeeded); the overlay push
+// (neededRewardKeysForOverlay) calls the same function.
+describe("a relic whose only unsettled reward is Forma Blueprint", () => {
+  const FORMA_REWARD = makeReward({
+    name: "Forma Blueprint",
+    uniqueName: FORMA_BP,
+    rarity: "Common",
+    urlName: "forma_blueprint",
+    ducats: null,
+  });
+  const BARREL_REWARD = makeReward({
+    name: "Lex Prime Barrel",
+    uniqueName: LEX_BARREL,
+    urlName: "lex_prime_barrel",
+  });
+  // Saryn Prime is mastered, Lex Prime and Aklex Prime are mastered, Forma is consumed on use.
+  const settledAccount = {
+    owned: { [LEX_PRIME]: 1 },
+    mastery: {
+      [SARYN_PRIME]: "mastered",
+      [LEX_PRIME]: "mastered",
+      [AKLEX_PRIME]: "mastered",
+    } as Record<string, MasteryStatus>,
+  };
+
+  function groupOf(rewards: RelicReward[]): RelicGroup {
+    return {
+      key: "Neo T5",
+      name: "Neo T5",
+      tier: "Neo",
+      code: "T5",
+      imageUrl: null,
+      qualities: { intact: { uniqueName: null, rewards } },
+    };
+  }
+
+  function groupHasNeededReward(group: RelicGroup, ctx: RewardNeedContext): boolean {
+    return relicGroupHasMatchingReward(group, (reward) => isRewardNeeded(reward, ctx));
+  }
+
+  it("does not need Forma Blueprint when the account holds none", () => {
+    expect(isRewardNeeded(FORMA_REWARD, makeContext(settledAccount))).toBe(false);
+  });
+
+  it("does not count the relic as having a needed reward", () => {
+    const group = groupOf([makeReward(), BARREL_REWARD, FORMA_REWARD]);
+    expect(groupHasNeededReward(group, makeContext(settledAccount))).toBe(false);
+  });
+
+  it("is settled without the Forma reward too", () => {
+    const group = groupOf([makeReward(), BARREL_REWARD]);
+    expect(groupHasNeededReward(group, makeContext(settledAccount))).toBe(false);
+  });
+
+  it("does not need Forma Blueprint with no uniqueName, by name, quantity-prefixed name or slug", () => {
+    const ctx = makeContext(settledAccount);
+    const bare = { uniqueName: null, ducats: null };
+    expect(isRewardNeeded(makeReward({ ...bare, name: "Forma Blueprint" }), ctx)).toBe(false);
+    expect(isRewardNeeded(makeReward({ ...bare, name: "2X Forma Blueprint" }), ctx)).toBe(false);
+    expect(
+      isRewardNeeded(makeReward({ ...bare, name: "Forma", urlName: "forma_blueprint" }), makeContext()),
+    ).toBe(false);
+  });
+
+  it("does not exempt other Forma items", () => {
+    const umbra = makeReward({ name: "Umbra Forma Blueprint", uniqueName: null, urlName: null });
+    expect(isRewardNeeded(umbra, makeContext())).toBe(true);
+  });
+
+  it("still counts the relic when a non-Forma reward is unowned and unmastered", () => {
+    const ctx = makeContext({ owned: {}, mastery: {} });
+    const group = groupOf([makeReward(), FORMA_REWARD]);
+    expect(isRewardNeeded(makeReward(), ctx)).toBe(true);
+    expect(groupHasNeededReward(group, ctx)).toBe(true);
   });
 });
