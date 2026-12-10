@@ -10,17 +10,26 @@ const EMPTY_GIT_CONFIG = path.join(os.tmpdir(), "wfh-policy-empty.gitconfig");
 const EMPTY_XDG_CONFIG = path.join(os.tmpdir(), "wfh-policy-xdg");
 fs.writeFileSync(EMPTY_GIT_CONFIG, "");
 fs.mkdirSync(EMPTY_XDG_CONFIG, { recursive: true });
-const CLEAN_GIT_ENV = {
-  ...process.env,
-  GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG,
-  GIT_CONFIG_NOSYSTEM: "1",
-  XDG_CONFIG_HOME: EMPTY_XDG_CONFIG,
-};
+
+// Git hooks export GIT_DIR, GIT_INDEX_FILE and friends. Inherited, they would aim the temp-repo
+// commands at the repository running the suite, so every GIT_* variable is dropped.
+function cleanGitEnv(): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (!/^GIT_/i.test(key)) env[key] = value;
+  }
+  return {
+    ...env,
+    GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG,
+    GIT_CONFIG_NOSYSTEM: "1",
+    XDG_CONFIG_HOME: EMPTY_XDG_CONFIG,
+  };
+}
 
 const tempDirs: string[] = [];
 
 function git(cwd: string, args: string[]): string {
-  return execFileSync("git", args, { cwd, encoding: "utf8", env: CLEAN_GIT_ENV }).trim();
+  return execFileSync("git", args, { cwd, encoding: "utf8", env: cleanGitEnv() }).trim();
 }
 
 function initRepo(subject = "[test] - seed repository", source = "export const seed = 1;\n") {
@@ -40,7 +49,7 @@ function runCheck(script: string, args: string[], cwd: string, env = {}) {
   const result = spawnSync(process.execPath, [script, ...args], {
     cwd,
     encoding: "utf8",
-    env: { ...CLEAN_GIT_ENV, ...env },
+    env: { ...cleanGitEnv(), ...env },
   });
   if (result.error) throw result.error;
   return { status: result.status, output: `${result.stdout}${result.stderr}` };
@@ -138,5 +147,40 @@ describe("CI range fallback", () => {
     };
 
     expect(runCheck(COMMIT_CHECK, ["--ci"], cwd, env).status).toBe(1);
+  });
+});
+
+describe("git hook environment", () => {
+  const hookVars = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] as const;
+  const saved = hookVars.map((key) => [key, process.env[key]] as const);
+
+  afterEach(() => {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  it("does not let inherited GIT_* variables reach the temp repository", () => {
+    const bystander = fs.mkdtempSync(path.join(os.tmpdir(), "wfh-policy-bystander-"));
+    tempDirs.push(bystander);
+    git(bystander, ["init", "--initial-branch=main"]);
+    const bystanderGitDir = path.join(bystander, ".git");
+    const snapshot = () => ({
+      config: fs.readFileSync(path.join(bystanderGitDir, "config"), "utf8"),
+      refs: fs.existsSync(path.join(bystanderGitDir, "refs", "remotes")),
+      head: fs.readFileSync(path.join(bystanderGitDir, "HEAD"), "utf8"),
+    });
+    const before = snapshot();
+
+    process.env.GIT_DIR = bystanderGitDir;
+    process.env.GIT_WORK_TREE = bystander;
+    process.env.GIT_INDEX_FILE = path.join(bystanderGitDir, "index");
+    const cwd = initRepo("[test] - hook environment isolation");
+
+    expect(snapshot()).toEqual(before);
+    expect(git(bystander, ["rev-list", "--all", "--count"])).toBe("0");
+    expect(git(cwd, ["log", "-1", "--format=%s"])).toBe("[test] - hook environment isolation");
+    expect(fs.existsSync(path.join(cwd, ".git"))).toBe(true);
   });
 });
