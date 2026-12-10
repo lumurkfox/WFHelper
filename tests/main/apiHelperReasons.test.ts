@@ -12,25 +12,9 @@ vi.mock("electron", () => ({
 
 import {
   fileContainsMarker,
-  helperFailureReason,
   nextHelperPollDelayMs,
   shouldRetryAfterGameLogin,
-  shouldUseWindowsNativeFallback,
 } from "../../services/apiHelperRunner";
-
-describe("helperFailureReason", () => {
-  it("maps the helper's documented exit codes", () => {
-    expect(helperFailureReason(1)).toBe("game-not-running");
-    expect(helperFailureReason(2)).toBe("access-denied");
-    expect(helperFailureReason(3)).toBe("not-logged-in");
-  });
-
-  it("treats unknown codes as generic errors", () => {
-    expect(helperFailureReason(0)).toBe("error");
-    expect(helperFailureReason(5)).toBe("error");
-    expect(helperFailureReason(null)).toBe("error");
-  });
-});
 
 describe("nextHelperPollDelayMs", () => {
   const INTERVAL = 600_000;
@@ -74,21 +58,6 @@ describe("shouldRetryAfterGameLogin", () => {
   it("queues behind an in-flight poll and rechecks its result", () => {
     expect(shouldRetryAfterGameLogin(true, true, null)).toBe(true);
     expect(shouldRetryAfterGameLogin(false, true, null)).toBe(false);
-  });
-});
-
-describe("shouldUseWindowsNativeFallback", () => {
-  it("uses the compatibility scan when the helper is absent or misses a logged-in token", () => {
-    expect(shouldUseWindowsNativeFallback(false, null)).toBe(true);
-    expect(shouldUseWindowsNativeFallback(true, "token-not-found")).toBe(true);
-    expect(shouldUseWindowsNativeFallback(true, "error")).toBe(true);
-  });
-
-  it("does not duplicate API or non-recoverable helper attempts", () => {
-    expect(shouldUseWindowsNativeFallback(true, "api-failed")).toBe(false);
-    expect(shouldUseWindowsNativeFallback(true, "access-denied")).toBe(false);
-    expect(shouldUseWindowsNativeFallback(true, "game-not-running")).toBe(false);
-    expect(shouldUseWindowsNativeFallback(true, "not-logged-in")).toBe(false);
   });
 });
 

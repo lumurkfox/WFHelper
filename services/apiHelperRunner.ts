@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import { spawn } from "node:child_process";
 import fs from "node:fs";
 import https from "node:https";
 import path from "node:path";
@@ -26,8 +25,6 @@ const DEFAULT_POLL_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes
 // Runs that failed before reaching DE's API (game closed, elevated, or not
 // logged in) never consumed the cooldown, so they may retry much sooner.
 const LOCAL_FAILURE_RETRY_MS = 90 * 1000;
-// Hard kill the helper if it hasn't exited after this long. Normal runs are <5s.
-const HELPER_SPAWN_TIMEOUT_MS = 60 * 1000;
 const NETWORK_TIMEOUT_MS = 30_000;
 const MAX_RELEASE_METADATA_BYTES = 1024 * 1024;
 // Real inventories are already ~0.9 MiB and only grow; keep this well above them.
@@ -106,15 +103,6 @@ function settleRun(ok: boolean, reason: HelperRunReason | null = null): boolean 
   return ok;
 }
 
-/** Sainan's helper: 1 = game not found, 2 = OpenProcess denied (game runs as
- *  admin), 3 = auth string not in memory (login screen). */
-export function helperFailureReason(exitCode: number | null): HelperRunReason {
-  if (exitCode === 1) return "game-not-running";
-  if (exitCode === 2) return "access-denied";
-  if (exitCode === 3) return "not-logged-in";
-  return "error";
-}
-
 /** Fast retry only for failures that resolve on their own within minutes;
  *  token-not-found is persistent and a rescan hits gigabytes of game memory. */
 export function nextHelperPollDelayMs(
@@ -173,8 +161,8 @@ export async function fileContainsMarker(
   }
 }
 
-/** Exit 3 conflates "at the login screen" with "logged in but the token scan
- *  failed"; EE.log tells the two apart. */
+/** A scan with no token is either the login screen or a login the scan missed;
+ *  EE.log tells the two apart. */
 async function classifyNotLoggedIn(): Promise<HelperRunReason> {
   const eeLogPath = resolveEeLogPath();
   if (!eeLogPath) return "not-logged-in";
@@ -266,8 +254,8 @@ function getInventoryMtime(): number | null {
 
 export function getStatus(): HelperStatus {
   return {
-    // Linux reads game memory directly, so the "helper" is always available.
-    exeFound: IS_WINDOWS ? _exePath !== null : true,
+    // Both platforms read game memory directly, so the "helper" is always available.
+    exeFound: true,
     running: _running,
     lastRunAt: _lastRunAt,
     lastRunOk: _lastRunOk,
@@ -327,25 +315,12 @@ export function runOnce(): Promise<boolean> {
   return runOnceWindows();
 }
 
-export function shouldUseWindowsNativeFallback(
-  helperFound: boolean,
-  reason: HelperRunReason | null,
-): boolean {
-  return !helperFound || reason === "token-not-found" || reason === "error";
-}
-
+// Sainan's helper exe is no longer run: since build 2026.12.08.23.26 the game keeps
+// fewer than the three copies of the auth string it waits for, so it always failed
+// after a full scan of its own. Our scan also reads login.php's response.
 async function runOnceWindows(): Promise<boolean> {
   _running = true;
-
-  if (!_exePath) _exePath = findExePath();
-  const helperFound = _exePath !== null;
-  if (helperFound) {
-    const helper = await runHelperExe();
-    if (helper.ok || !shouldUseWindowsNativeFallback(true, helper.reason)) {
-      return settleRun(helper.ok, helper.reason);
-    }
-    log.warn("Helper did not find the login token - trying the one-match compatibility scan");
-  }
+  log.info("Reading inventory auth from game memory...");
 
   const native = await readGameAuthzWin().catch((err) => {
     log.warn("Native game-memory scan failed:", err instanceof Error ? err.message : String(err));
@@ -392,119 +367,7 @@ async function nativeAuthzReason(reason: string): Promise<HelperRunReason> {
   return classifyNotLoggedIn();
 }
 
-// Spawn the bundled helper exe once and resolve its outcome. The caller owns
-// _running and the last-run state; this only reports {ok, reason}.
-function runHelperExe(): Promise<{ ok: boolean; reason: HelperRunReason | null }> {
-  return new Promise((resolve) => {
-    if (!_exePath) {
-      _exePath = findExePath();
-    }
-    if (!_exePath) {
-      log.warn(`${EXE_NAME} not found - no exe fallback available`);
-      resolve({ ok: false, reason: "error" });
-      return;
-    }
-
-    // Re-hash at spawn time to close the TOCTOU gap after discovery validation.
-    // The duplicate check is intentional; do not remove it.
-    try {
-      const hashNow = sha256OfFile(_exePath);
-      if (!isPinnedHash(hashNow)) {
-        log.error(`Helper hash changed since discovery (${hashNow}) - refusing to spawn`);
-        _exePath = null;
-        resolve({ ok: false, reason: "error" });
-        return;
-      }
-    } catch (err) {
-      log.error(
-        "Helper pre-spawn hash check failed:",
-        err instanceof Error ? err.message : String(err),
-      );
-      resolve({ ok: false, reason: "error" });
-      return;
-    }
-
-    log.info("Running warframe-api-helper...");
-    const child = spawn(_exePath, [], {
-      cwd: path.dirname(_exePath),
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-      detached: false,
-    });
-
-    // Helper prints `?accountId=...&nonce=...` to stdout/stderr; capture both.
-    let outputBuf = "";
-    child.stdout?.setEncoding("utf-8");
-    child.stdout?.on("data", (chunk: string) => {
-      outputBuf += chunk;
-    });
-    child.stderr?.setEncoding("utf-8");
-    child.stderr?.on("data", (chunk: string) => {
-      outputBuf += chunk;
-    });
-
-    let settled = false;
-    const finish = (ok: boolean, reason: HelperRunReason | null = null) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeoutHandle);
-      resolve({ ok, reason: ok ? null : (reason ?? "error") });
-    };
-
-    const timeoutHandle = setTimeout(() => {
-      log.warn(`Helper did not exit within ${HELPER_SPAWN_TIMEOUT_MS / 1000}s - killing`);
-      try {
-        child.kill("SIGKILL");
-      } catch (err) {
-        log.warn("Helper kill failed:", err instanceof Error ? err.message : String(err));
-      }
-      finish(false);
-    }, HELPER_SPAWN_TIMEOUT_MS);
-
-    child.on("error", (err: Error) => {
-      log.error("Helper spawn error:", err.message);
-      finish(false);
-    });
-
-    child.on("exit", (code: number | null) => {
-      // The helper can print valid auth after its own mobile API request fails.
-      if (code !== 0) log.warn(`Helper exited with code ${code}`);
-      const m = outputBuf.match(/\?accountId=[a-f0-9]+&nonce=\d+/i);
-      if (!m) {
-        const mapped = helperFailureReason(code);
-        const reasonPromise =
-          mapped === "not-logged-in" ? classifyNotLoggedIn() : Promise.resolve(mapped);
-        void reasonPromise.then((reason) => {
-          log.error(`Helper output did not contain auth params (${reason})`);
-          if (reason === "access-denied") {
-            log.error(
-              "Warframe is likely running as administrator - WFHelper cannot read " +
-                "an elevated game. Restart Warframe without admin rights.",
-            );
-          }
-          if (reason === "token-not-found") {
-            log.error(
-              "EE.log shows a login, so the game is running and logged in - the " +
-                "auth token just was not found in game memory.",
-            );
-          }
-          finish(false, reason);
-        });
-        return;
-      }
-      const dest = getInventoryTargetPath();
-      void fetchInventoryWithAuthz(m[0], dest).then(
-        () => finish(true),
-        (err) => {
-          log.error("Inventory fetch failed:", err instanceof Error ? err.message : String(err));
-          finish(false, "api-failed");
-        },
-      );
-    });
-  });
-}
-
-/** GET inventory.php with the helper-extracted authz. Tries api.warframe.com first. */
+/** GET inventory.php with the authz read from game memory. Tries api.warframe.com first. */
 async function fetchInventoryWithAuthz(authz: string, destPath: string): Promise<void> {
   codexProfile.noteAuthz(authz);
   const hosts = ["api.warframe.com", "mobile.warframe.com"];
@@ -543,14 +406,9 @@ export function startPolling(
   // flight, so the timers alone cannot guard against a second chain.
   if (_pollingActive) return;
 
-  if (IS_WINDOWS) {
-    _exePath = findExePath();
-    if (!_exePath) {
-      log.warn(`${EXE_NAME} not found - using the one-match compatibility scan`);
-    }
-  } else {
-    log.info("Linux: inventory read directly from game memory (no external helper).");
-  }
+  // Only locates an existing install's inventory.json; the exe itself is not run.
+  if (IS_WINDOWS) _exePath = findExePath();
+  log.info("Inventory auth is read directly from game memory (no external helper).");
   _pollingActive = true;
 
   log.info(`Starting helper polling every ${(intervalMs / 60_000).toFixed(0)} min`);
@@ -587,8 +445,8 @@ export function startPolling(
   };
   _runAndNotify = runAndNotify;
 
-  // Settles exactly as the helper's own exit 1 would, so a later login still
-  // gets its fast fetch; only the spawn is saved.
+  // Settles exactly as a scan of a closed game would, so a later login still
+  // gets its fast fetch; only the scan is saved.
   const runScheduled = () => {
     if (_running || !gameKnownClosed()) {
       runAndNotify();

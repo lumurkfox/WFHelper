@@ -57,4 +57,22 @@ describe("Windows game-memory scan", () => {
       reason: "ok-1x",
     });
   });
+
+  it("reads the auth from the login response when no request query is left", async () => {
+    const nonce = "4294967296123456789";
+    const login =
+      `{"Nonce":${nonce},"BuildLabel":"2026.12.08.23.26/abc","pad":"${"x".repeat(700)}",` +
+      `"id":"${ACCOUNT_ID}","TwitchAuthToken":"t"}`;
+    const contents = Buffer.alloc(8 * 1024 * 1024);
+    // Straddles the first 4 MiB chunk, so the id is only in the second.
+    contents.write(login, 4 * 1024 * 1024 - 300, "latin1");
+    const { api } = createWin32Fake([
+      { pid: 42, regions: [{ base: 0x10000n, contents, type: 0x20000 }] },
+    ]);
+
+    await expect(readGameAuthzWin(api as never)).resolves.toEqual({
+      authz: `?accountId=${ACCOUNT_ID}&nonce=${nonce}`,
+      reason: "ok-1x",
+    });
+  });
 });

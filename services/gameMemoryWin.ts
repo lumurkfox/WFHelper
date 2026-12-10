@@ -1,7 +1,6 @@
 import {
   bestAuthz,
-  createAuthzScanDiagnostics,
-  scanBufferForAuthz,
+  createAuthzCollector,
   spanAround,
   type MemoryScanVisitor,
   type ProcessMemoryReader,
@@ -360,24 +359,15 @@ export async function scanGameMemoryWin(
 }
 
 export async function readGameAuthzWin(apiOverride?: Win32): Promise<AuthzResult> {
-  const counts = new Map<string, number>();
-  const diagnostics = createAuthzScanDiagnostics();
-  let markerHits = 0;
-  const scan = await scanGameMemoryWin(
-    {
-      chunk: (view) => {
-        markerHits += scanBufferForAuthz(view, counts, diagnostics);
-      },
-    },
-    isReadableRegion,
-    apiOverride,
-  );
+  const collector = createAuthzCollector();
+  const scan = await scanGameMemoryWin(collector, isReadableRegion, apiOverride);
   if (scan.failure) return { authz: null, reason: scan.failure };
 
+  const { counts, markerHits, loginAnchors, diagnostics } = collector.result();
   if (counts.size === 0) {
     const gib = (scan.bytes / (1024 * 1024 * 1024)).toFixed(1);
     log.warn(
-      `No valid auth matches: markers=${markerHits}, ` +
+      `No valid auth matches: markers=${markerHits}, loginAnchors=${loginAnchors}, ` +
         `processes=${scan.openedProcesses}/${scan.pids}, ` +
         `scanned=${gib} GiB, regions=${scan.regions}, failedReads=${scan.failedReads}, ` +
         `partialReads=${scan.partialReads}, rejects=${JSON.stringify(diagnostics)}`,

@@ -6,6 +6,16 @@ import { withScope } from "./logger";
 const log = withScope("gameMemory");
 
 const ACCOUNT_ID_MARKERS = [Buffer.from("?accountId="), Buffer.from("&accountId=")] as const;
+// Since build 2026.12.08.23.26 the query above only lives in the buffer of a request in
+// flight, so it is usually gone by the time we scan. login.php's response stays for the
+// session: {..."Nonce":<n>,"BuildLabel":"...",..."id":"<accountId>",...}, and its Nonce
+// is the one the game sends. The id was 752 bytes after the Nonce in that build.
+const LOGIN_NONCE_MARKER = Buffer.from('"Nonce":');
+const LOGIN_NONCE_TAIL = Buffer.from(',"BuildLabel":"');
+const LOGIN_ID_KEY = Buffer.from('"id":"');
+const LOGIN_ID_WINDOW = 8 * 1024;
+// "Nonce": is a common JSON key; cap how many we go back and read per process.
+const MAX_LOGIN_ANCHORS = 64;
 const CHUNK = 16 * 1024 * 1024;
 // An auth string is <70 bytes; overlap chunks so a match can't split across them.
 const OVERLAP = 256;
@@ -22,6 +32,10 @@ interface AuthzScanDiagnostics {
   missingNonce: number;
   emptyNonce: number;
   nonceTooLong: number;
+  /** A "Nonce": key that is not login.php's response. */
+  notLoginResponse: number;
+  /** A login response with no account id near its Nonce. */
+  missingLoginId: number;
 }
 
 type AuthzParseResult =
@@ -35,6 +49,8 @@ export function createAuthzScanDiagnostics(): AuthzScanDiagnostics {
     missingNonce: 0,
     emptyNonce: 0,
     nonceTooLong: 0,
+    notLoginResponse: 0,
+    missingLoginId: 0,
   };
 }
 
@@ -52,21 +68,79 @@ function parseAuthzCandidate(view: Buffer, at: number, markerLength: number): Au
   if (view.toString("latin1", idEnd, idEnd + NONCE_SEP.length) !== NONCE_SEP) {
     return { authz: null, rejection: "missingNonce" };
   }
-  let p = idEnd + NONCE_SEP.length;
-  let nonce = "";
-  while (p < view.length && nonce.length < MAX_NONCE_DIGITS) {
-    const c = view[p];
-    if (c < 0x30 || c > 0x39) break; // not a digit
-    nonce += String.fromCharCode(c);
-    p++;
+  const nonce = readNonce(view, idEnd + NONCE_SEP.length);
+  if (nonce.rejection) return { authz: null, rejection: nonce.rejection };
+  return { authz: `?accountId=${accountId.toLowerCase()}&nonce=${nonce.digits}`, rejection: null };
+}
+
+function isDigit(c: number | undefined): boolean {
+  return c !== undefined && c >= 0x30 && c <= 0x39;
+}
+
+function readNonce(
+  view: Buffer,
+  start: number,
+): { digits: string; end: number; rejection: keyof AuthzScanDiagnostics | null } {
+  let p = start;
+  while (p < view.length && p - start < MAX_NONCE_DIGITS && isDigit(view[p])) p++;
+  const digits = view.toString("latin1", start, p);
+  if (digits.length === 0) {
+    return { digits, end: p, rejection: p === view.length ? "truncated" : "emptyNonce" };
   }
-  if (nonce.length === 0) {
-    return { authz: null, rejection: p === view.length ? "truncated" : "emptyNonce" };
+  if (isDigit(view[p])) return { digits, end: p, rejection: "nonceTooLong" };
+  return { digits, end: p, rejection: null };
+}
+
+/** The 24-hex value of `"id":"<id>"` at `at`, or null. */
+function loginIdAt(view: Buffer, at: number): string | null {
+  const idStart = at + LOGIN_ID_KEY.length;
+  if (idStart + ACCOUNT_ID_LEN + 1 > view.length) return null;
+  if (view[idStart + ACCOUNT_ID_LEN] !== 0x22) return null; // closing quote
+  const id = view.toString("latin1", idStart, idStart + ACCOUNT_ID_LEN);
+  return /^[0-9a-f]{24}$/i.test(id) ? id.toLowerCase() : null;
+}
+
+/** The account id of the login response around a Nonce at [from, to): the nearest
+ *  `"id":"<24 hex>"` after it, else before it, with no NUL in between so it is the
+ *  same JSON text. */
+function findLoginAccountId(view: Buffer, from: number, to: number): string | null {
+  const ahead = view.subarray(0, Math.min(view.length, to + LOGIN_ID_WINDOW));
+  for (let i = ahead.indexOf(LOGIN_ID_KEY, to); i !== -1; i = ahead.indexOf(LOGIN_ID_KEY, i + 1)) {
+    if (view.subarray(to, i).includes(0)) break;
+    const id = loginIdAt(view, i);
+    if (id) return id;
   }
-  if (p < view.length && view[p] >= 0x30 && view[p] <= 0x39) {
-    return { authz: null, rejection: "nonceTooLong" };
+  const floor = Math.max(0, from - LOGIN_ID_WINDOW);
+  for (let i = view.lastIndexOf(LOGIN_ID_KEY, from - 1); i >= floor; ) {
+    if (view.subarray(i, from).includes(0)) break;
+    const id = loginIdAt(view, i);
+    if (id) return id;
+    if (i === 0) break;
+    i = view.lastIndexOf(LOGIN_ID_KEY, i - 1);
   }
-  return { authz: `?accountId=${accountId.toLowerCase()}&nonce=${nonce}`, rejection: null };
+  return null;
+}
+
+/** Parse login.php's response at a `"Nonce":` key into the auth query, or null. */
+export function parseLoginResponseAt(
+  view: Buffer,
+  at: number,
+  diagnostics?: AuthzScanDiagnostics,
+): string | null {
+  if (!view.subarray(at, at + LOGIN_NONCE_MARKER.length).equals(LOGIN_NONCE_MARKER)) return null;
+  const nonce = readNonce(view, at + LOGIN_NONCE_MARKER.length);
+  if (nonce.rejection) {
+    // Other JSON uses "Nonce" too (Discord RPC sends "nonce":null and "nonce":"17").
+    return tally({ authz: null, rejection: "notLoginResponse" }, diagnostics);
+  }
+  const tail = view.subarray(nonce.end, nonce.end + LOGIN_NONCE_TAIL.length);
+  if (!tail.equals(LOGIN_NONCE_TAIL)) {
+    const rejection = tail.length < LOGIN_NONCE_TAIL.length ? "truncated" : "notLoginResponse";
+    return tally({ authz: null, rejection }, diagnostics);
+  }
+  const accountId = findLoginAccountId(view, at, nonce.end);
+  if (!accountId) return tally({ authz: null, rejection: "missingLoginId" }, diagnostics);
+  return `?accountId=${accountId}&nonce=${nonce.digits}`;
 }
 
 function tally(
@@ -90,24 +164,100 @@ export function parseAuthzAt(
   return tally(parseAuthzCandidate(view, at, marker.length), diagnostics);
 }
 
+/** `seen` holds the absolute addresses already counted, so a match in the overlap
+ *  of two chunks counts once; `address` is where view[0] sits in the game. */
 export function scanBufferForAuthz(
   view: Buffer,
   counts: Map<string, number>,
   diagnostics?: AuthzScanDiagnostics,
+  dedupe?: { address: number; seen: Set<number> },
 ): number {
   let markerHits = 0;
   for (const marker of ACCOUNT_ID_MARKERS) {
     let idx = 0;
     while ((idx = view.indexOf(marker, idx)) !== -1) {
-      markerHits += 1;
+      const at = idx;
+      idx += marker.length;
+      if (dedupe?.seen.has(dedupe.address + at)) continue;
       // parseAuthzAt re-derives the marker; the loop already knows it, and this
       // runs once per hit across every readable page of a multi-GB process.
-      const authz = tally(parseAuthzCandidate(view, idx, marker.length), diagnostics);
+      const parsed = parseAuthzCandidate(view, at, marker.length);
+      if (dedupe) {
+        // The authz is as long as the raw match, so reaching the view's end means the
+        // nonce may be cut; the next chunk's overlap holds it whole, so read it there.
+        const cut =
+          parsed.rejection === "truncated" ||
+          (parsed.authz !== null && at + parsed.authz.length >= view.length);
+        if (cut) continue;
+        dedupe.seen.add(dedupe.address + at);
+      }
+      markerHits += 1;
+      const authz = tally(parsed, diagnostics);
       if (authz !== null) counts.set(authz, (counts.get(authz) ?? 0) + 1);
-      idx += marker.length;
     }
   }
   return markerHits;
+}
+
+interface AuthzScanSummary {
+  counts: Map<string, number>;
+  /** Query-string markers (`?accountId=` / `&accountId=`) seen. */
+  markerHits: number;
+  /** `"Nonce":` keys seen, login response or not. */
+  loginAnchors: number;
+  diagnostics: AuthzScanDiagnostics;
+}
+
+interface AuthzCollector extends MemoryScanVisitor {
+  result(): AuthzScanSummary;
+}
+
+/** Counts auth candidates from both the request query and login.php's response.
+ *  The response's id can sit outside the chunk that holds its Nonce, so those are
+ *  read again around the anchor once the walk of a process is done. */
+export function createAuthzCollector(): AuthzCollector {
+  const counts = new Map<string, number>();
+  const diagnostics = createAuthzScanDiagnostics();
+  let markerHits = 0;
+  let loginAnchors = 0;
+  let seen = new Set<number>();
+  let anchors: Array<{ address: number; region: ScannableRegion }> = [];
+
+  return {
+    chunk(view, address, region) {
+      markerHits += scanBufferForAuthz(view, counts, diagnostics, { address, seen });
+      let idx = 0;
+      while ((idx = view.indexOf(LOGIN_NONCE_MARKER, idx)) !== -1) {
+        const at = address + idx;
+        idx += LOGIN_NONCE_MARKER.length;
+        if (seen.has(at)) continue;
+        seen.add(at);
+        loginAnchors += 1;
+        if (anchors.length < MAX_LOGIN_ANCHORS) anchors.push({ address: at, region });
+      }
+    },
+    wantsWiderScan() {
+      return counts.size === 0 && anchors.length === 0;
+    },
+    async finish(reader) {
+      for (const anchor of anchors) {
+        const span = reader.readableSpan?.(anchor.address, LOGIN_ID_WINDOW) ?? anchor.region;
+        const low = Math.max(span.start, anchor.address - LOGIN_ID_WINDOW);
+        const high = Math.min(span.end, anchor.address + LOGIN_ID_WINDOW);
+        if (high <= anchor.address) continue;
+        const buf = Buffer.alloc(high - low);
+        const n = await reader.read(low, buf);
+        const authz = parseLoginResponseAt(buf.subarray(0, n), anchor.address - low, diagnostics);
+        if (authz !== null) counts.set(authz, (counts.get(authz) ?? 0) + 1);
+      }
+      // Addresses only mean something within one process.
+      anchors = [];
+      seen = new Set();
+    },
+    result() {
+      return { counts, markerHits, loginAnchors, diagnostics };
+    },
+  };
 }
 
 // Pick a unique most-frequent match; equal leaders are not safe to use.
@@ -302,24 +452,18 @@ export async function scanGameMemoryLinux(visitor: MemoryScanVisitor): Promise<L
 // Scan the running game's memory and return its ?accountId=...&nonce=... query.
 // Async + chunked so the ~GBs of committed memory never block the main thread.
 export async function readGameAuthz(): Promise<AuthzResult> {
-  const counts = new Map<string, number>();
-  const diagnostics = createAuthzScanDiagnostics();
-  let markerHits = 0;
-  const scan = await scanGameMemoryLinux({
-    chunk: (view) => {
-      markerHits += scanBufferForAuthz(view, counts, diagnostics);
-    },
-    wantsWiderScan: () => counts.size === 0,
-  });
+  const collector = createAuthzCollector();
+  const scan = await scanGameMemoryLinux(collector);
   if (scan.failure) return { authz: null, reason: scan.failure };
 
+  const { counts, markerHits, loginAnchors, diagnostics } = collector.result();
   const scanned = `${scan.regions} regions, ${Math.round(scan.bytes / (1024 * 1024))} MB`;
   if (counts.size === 0) {
     // Same breakdown the Windows scan reports: markers with no usable string
     // means the shape changed, no markers at all means we looked in the wrong place.
     log.warn(
-      `No auth crumbs found: markers=${markerHits}, scanned=${scanned}, ` +
-        `rejects=${JSON.stringify(diagnostics)}`,
+      `No auth crumbs found: markers=${markerHits}, loginAnchors=${loginAnchors}, ` +
+        `scanned=${scanned}, rejects=${JSON.stringify(diagnostics)}`,
     );
     return { authz: null, reason: "crumbs-not-found" };
   }

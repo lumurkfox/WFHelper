@@ -2,8 +2,10 @@ import { describe, it, expect } from "vitest";
 
 import {
   bestAuthz,
+  createAuthzCollector,
   createAuthzScanDiagnostics,
   parseAuthzAt,
+  parseLoginResponseAt,
   scanBufferForAuthz,
   scannableRegionFromMapsLine,
 } from "../../services/gameMemoryAuthz";
@@ -204,6 +206,8 @@ describe("scanBufferForAuthz + bestAuthz", () => {
       missingNonce: 1,
       emptyNonce: 1,
       nonceTooLong: 1,
+      notLoginResponse: 0,
+      missingLoginId: 0,
     });
   });
 
@@ -235,5 +239,123 @@ describe("scanBufferForAuthz + bestAuthz", () => {
         ]),
       ),
     ).toEqual({ authz: leader, hits: 3, ambiguous: false });
+  });
+});
+
+// Shape of login.php's response as the 2026.12.08.23.26 client keeps it in memory.
+const LOGIN_NONCE = "4294967296123456789";
+function loginResponse(id = ACC, gap = 700): string {
+  return (
+    `{"Groups":[],"ReferCode":"AAAA-BBBB-CCCC","Nonce":${LOGIN_NONCE},` +
+    `"BuildLabel":"2026.12.08.23.26/abc","CrossPlatformAllowed":true,"pad":"${"x".repeat(gap)}",` +
+    `"HUB":"https://arbiter.warframe.com/api/","id":"${id}","TwitchAuthToken":"t"}`
+  );
+}
+const LOGIN_AUTHZ = `?accountId=${ACC}&nonce=${LOGIN_NONCE}`;
+const NONCE_AT = (buf: Buffer) => buf.indexOf('"Nonce":');
+
+describe("parseLoginResponseAt", () => {
+  it("builds the auth query from the login response's Nonce and id", () => {
+    const buf = Buffer.from(`  ${loginResponse()} `, "latin1");
+    expect(parseLoginResponseAt(buf, NONCE_AT(buf))).toBe(LOGIN_AUTHZ);
+  });
+
+  it("normalizes an uppercase account id", () => {
+    const buf = Buffer.from(loginResponse(ACC.toUpperCase()), "latin1");
+    expect(parseLoginResponseAt(buf, NONCE_AT(buf))).toBe(LOGIN_AUTHZ);
+  });
+
+  it("finds an id that comes before the Nonce", () => {
+    const text = `{"id":"${ACC}","Nonce":${LOGIN_NONCE},"BuildLabel":"x"}`;
+    const buf = Buffer.from(text, "latin1");
+    expect(parseLoginResponseAt(buf, NONCE_AT(buf))).toBe(LOGIN_AUTHZ);
+  });
+
+  it("skips ids that are not 24 hex characters", () => {
+    const text = `"Nonce":${LOGIN_NONCE},"BuildLabel":"x","a":{"id":"short"},"id":"${ACC}"}`;
+    const buf = Buffer.from(text, "latin1");
+    expect(parseLoginResponseAt(buf, 0)).toBe(LOGIN_AUTHZ);
+  });
+
+  it("refuses other JSON that has a Nonce key", () => {
+    const diagnostics = createAuthzScanDiagnostics();
+    for (const text of [
+      `{"evt":"READY","nonce":null,"Nonce":null}`,
+      `{"Nonce":"17","id":"${ACC}"}`,
+      `{"Nonce":12,"Other":"x","id":"${ACC}"}`,
+    ]) {
+      const buf = Buffer.from(text, "latin1");
+      expect(parseLoginResponseAt(buf, NONCE_AT(buf), diagnostics)).toBeNull();
+    }
+    expect(diagnostics.notLoginResponse).toBe(3);
+  });
+
+  it("does not take an id from across a NUL, which is other memory", () => {
+    const diagnostics = createAuthzScanDiagnostics();
+    const text = `{"Nonce":${LOGIN_NONCE},"BuildLabel":"x"}  "id":"${ACC}"`;
+    const buf = Buffer.from(text, "latin1");
+    expect(parseLoginResponseAt(buf, NONCE_AT(buf), diagnostics)).toBeNull();
+    expect(diagnostics.missingLoginId).toBe(1);
+  });
+
+  it("does not take an id beyond the search window", () => {
+    const buf = Buffer.from(loginResponse(ACC, 9000), "latin1");
+    expect(parseLoginResponseAt(buf, NONCE_AT(buf))).toBeNull();
+  });
+
+  it("returns null at an offset that is not a Nonce key", () => {
+    const buf = Buffer.from(loginResponse(), "latin1");
+    expect(parseLoginResponseAt(buf, 0)).toBeNull();
+  });
+});
+
+describe("createAuthzCollector", () => {
+  /** Feeds `memory` (based at `base`) in chunks that overlap like the real walk does. */
+  async function collect(memory: Buffer, base = 0x10000, chunk = 1024, overlap = 256) {
+    const collector = createAuthzCollector();
+    const region = { start: base, end: base + memory.length };
+    for (let off = 0; off < memory.length; off += chunk - overlap) {
+      const view = memory.subarray(off, Math.min(memory.length, off + chunk));
+      collector.chunk(view, base + off, region);
+      if (off + chunk >= memory.length) break;
+    }
+    await collector.finish!({
+      async read(address, out) {
+        return memory.copy(out, 0, address - base, address - base + out.length);
+      },
+    });
+    return collector.result();
+  }
+
+  it("finds the login response when its id is in a later chunk than its Nonce", async () => {
+    const memory = Buffer.alloc(4096);
+    memory.write(loginResponse(), 900, "latin1");
+    const { counts, loginAnchors } = await collect(memory);
+    expect(loginAnchors).toBe(1);
+    expect(bestAuthz(counts)).toEqual({ authz: LOGIN_AUTHZ, hits: 1, ambiguous: false });
+  });
+
+  it("counts a query in the overlap of two chunks once", async () => {
+    const memory = Buffer.alloc(2048);
+    memory.write(VALID, 1024 - 200, "latin1"); // inside both the first and second chunk
+    const { counts, markerHits } = await collect(memory);
+    expect(markerHits).toBe(1);
+    expect(counts.get(VALID)).toBe(1);
+  });
+
+  it("reads a nonce cut by a chunk end from the next chunk", async () => {
+    const memory = Buffer.alloc(2048);
+    // Ends a few digits past the first chunk's end, so only the overlap holds it whole.
+    memory.write(VALID, 1024 - VALID.length + 4, "latin1");
+    const { counts } = await collect(memory);
+    expect([...counts]).toEqual([[VALID, 1]]);
+  });
+
+  it("agrees when the query and the login response carry the same auth", async () => {
+    const memory = Buffer.alloc(4096);
+    memory.write(LOGIN_AUTHZ, 100, "latin1");
+    memory.write(loginResponse(), 1500, "latin1");
+    const { counts } = await collect(memory);
+    expect([...counts]).toEqual([[LOGIN_AUTHZ, 2]]);
   });
 });
