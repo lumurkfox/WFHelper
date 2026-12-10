@@ -9,8 +9,8 @@ import { addToast } from "../../stores/toasts.js";
 import type { WfmStatus } from "../../types/market.js";
 
 /** Manual presence pick. Shared so the Market tab and the titlebar pill cannot
- *  drift on what a pick does to the auto rules. The store only moves once
- *  warframe.market accepted the pick; a refusal says so and re-reads the real one. */
+ *  drift on what a pick does to the auto rules. The store never takes the pick
+ *  itself: success and refusal alike re-read what main last had confirmed. */
 export async function setWfmStatus(status: WfmStatus): Promise<void> {
   if (status === get(marketViewState).status) return;
   let failure: string | null = null;
@@ -21,22 +21,16 @@ export async function setWfmStatus(status: WfmStatus): Promise<void> {
     log.error("[Market] setStatus failed:", error);
     failure = error instanceof Error ? error.message : String(error);
   }
-  if (failure === null) {
-    // Main broadcasts the authoritative state (hold expiry) right after.
-    setMarketViewState({
-      status,
-      statusAutoActive: false,
-      statusAwayActive: false,
-      statusPushError: null,
+  if (failure !== null) {
+    addToast({
+      level: "warning",
+      title: get(tr)("market.statusNotChangedTitle"),
+      message: get(tr)("market.statusNotChanged", { error: failure }),
+      durationMs: 10000,
     });
-    return;
   }
-  addToast({
-    level: "warning",
-    title: get(tr)("market.statusNotChangedTitle"),
-    message: get(tr)("market.statusNotChanged", { error: failure }),
-    durationMs: 10000,
-  });
+  // The store takes main's confirmed state: it equals the pick when the pick
+  // landed, and whatever was last confirmed when it failed or a newer pick won.
   await refreshWfmPresence();
 }
 

@@ -6,6 +6,7 @@ import { assertMainRendererSender, handleAuthorized } from "./ipcSecurity";
 import {
   parseCloseOrderPayload,
   parseSetVisiblePayload,
+  parseStatusPayload,
   parseUpdateOrderPayload,
 } from "./wfmValidators";
 import { withScope } from "../services/logger";
@@ -184,9 +185,16 @@ export function registerWfmFixtures(): boolean {
     };
   });
   handleAuthorized(WFM_GET_ME, assertMainRendererSender, async () => ({ status: "online" }));
-  handleAuthorized(WFM_SET_STATUS, assertMainRendererSender, async () => ({ ok: true }));
+  // A pick sticks, so the presence read after it reports what was set.
+  let fixtureStatus = "online";
+  handleAuthorized(WFM_SET_STATUS, assertMainRendererSender, async (_event, payload) => {
+    const parsed = parseStatusPayload(payload);
+    if (!parsed) return { error: "Invalid status." };
+    fixtureStatus = parsed.status;
+    return { status: parsed.status };
+  });
   handleAuthorized(WFM_PRESENCE_STATE, assertMainRendererSender, async () => ({
-    status: "online",
+    status: fixtureStatus,
     expiresAt: null,
     autoActive: false,
     awayActive: false,
