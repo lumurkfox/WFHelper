@@ -660,7 +660,7 @@ export interface IpcInvokeMap {
       negativeWfmNames: string[],
       fullCoverage?: boolean,
     ];
-    return: WfmRivenListing[];
+    return: RivenAuctionSearchResult;
   };
   getRivenBestAttributes: {
     args: [weaponName: string];
@@ -875,6 +875,11 @@ interface RivenContractGradesResult {
    *  but every "?" attribute grade in this answer is provisional. */
   sheetReady: boolean;
 }
+
+/** "unavailable": warframe.market did not really answer, which is not the same as no listings. */
+export type RivenAuctionSearchResult =
+  | { status: "ok"; listings: WfmRivenListing[] }
+  | { status: "unavailable"; marketUrl: string };
 
 export interface WfmRivenListing {
   id: string;

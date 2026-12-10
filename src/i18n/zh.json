@@ -1311,6 +1311,8 @@
   "rivens.detail.minReputationLabel": "最低声望：",
   "rivens.detail.moreCount": "还有 {count} 项",
   "rivens.detail.noSimilarFound": "未找到相似的裂罅",
+  "rivens.wfmUnavailableTitle": "warframe.market 暂时没有返回裂罅挂单。",
+  "rivens.wfmUnavailableHint": "请几分钟后重试，或前往 warframe.market 查看该武器的裂罅拍卖。",
   "rivens.detail.oneCurse": "1 条负属性",
   "rivens.detail.percentPerfect": "完美度 {pct}%",
   "rivens.detail.priceMin": "价格至少为 1 白金",

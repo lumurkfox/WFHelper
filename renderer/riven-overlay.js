@@ -14,6 +14,8 @@ let _hasDisplayedStats = false;
 /** Buffered enrichment data - rendered when panel gets stats. */
 let _pendingBestAttrs = null;
 let _pendingListings = null;
+/** WFM did not really answer the search: say so instead of showing an empty list. */
+let _similarUnavailable = false;
 let _showAuctions = true;
 
 // Every panel string is rebuilt from this state, so a language change needs no rescan.
@@ -182,7 +184,8 @@ function renderStats(stats) {
 
   // Flush any buffered enrichment now that we have stats
   if (_pendingBestAttrs) renderBestAttributes(_pendingBestAttrs);
-  if (_pendingListings) renderSimilarListings(_pendingListings);
+  if (_similarUnavailable) renderSimilarUnavailable();
+  else if (_pendingListings) renderSimilarListings(_pendingListings);
 }
 
 function renderErrorBanner() {
@@ -356,7 +359,25 @@ function refreshBestAttributeHighlights() {
   }
 }
 
+function renderSimilarUnavailable() {
+  _similarUnavailable = true;
+  _pendingListings = null;
+  if (!_hasDisplayedStats) return;
+  const wrapper = el("similar-listings");
+  const list = el("similar-list");
+  if (!wrapper || !list) return;
+  list.innerHTML = "";
+  for (const key of ["rivens.wfmUnavailableTitle", "rivens.wfmUnavailableHint"]) {
+    const line = document.createElement("div");
+    line.className = "listing-empty";
+    line.textContent = t(key);
+    list.appendChild(line);
+  }
+  wrapper.classList.remove("is-hidden");
+}
+
 function renderSimilarListings(listings) {
+  _similarUnavailable = false;
   _pendingListings = listings;
 
   // Don't render if panel has no stats yet (right panel before first roll)
@@ -368,14 +389,11 @@ function renderSimilarListings(listings) {
 
   list.innerHTML = "";
 
-  if (!Array.isArray(listings) || listings.length === 0) {
-    wrapper.classList.add("is-hidden");
-    return;
-  }
-
   // Main sends the first 30 search results plus the cheapest direct sales among the rest.
   const shownListings = (
-    _showAuctions ? listings : listings.filter((listing) => listing.isDirectSell !== false)
+    _showAuctions
+      ? listings || []
+      : (listings || []).filter((listing) => listing.isDirectSell !== false)
   ).slice(0, 30);
   if (shownListings.length === 0) {
     const empty = document.createElement("div");
@@ -522,6 +540,7 @@ function onSessionStart(weapon) {
   _hasDisplayedStats = false;
   _pendingBestAttrs = null;
   _pendingListings = null;
+  _similarUnavailable = false;
 
   el("weapon-name").textContent = weapon || "\u2014";
   setWeaponWarningVisible(false);
@@ -646,6 +665,7 @@ function onSessionEnd() {
   _hasDisplayedStats = false;
   _pendingBestAttrs = null;
   _pendingListings = null;
+  _similarUnavailable = false;
   el("overall-grade").classList.add("is-hidden");
   el("best-attributes").classList.add("is-hidden");
   el("similar-listings").classList.add("is-hidden");
@@ -862,6 +882,7 @@ document.addEventListener("DOMContentLoaded", () => {
   window.rivenOverlay.onGradingRoll((payload) => onGradingRoll(payload));
   window.rivenOverlay.onBestAttributes((attrs) => renderBestAttributes(attrs));
   window.rivenOverlay.onSimilarListings((listings) => renderSimilarListings(listings));
+  window.rivenOverlay.onSimilarUnavailable(() => renderSimilarUnavailable());
   window.rivenOverlay.onSimilarAuctions((shown) => setShowAuctions(shown));
 
   window.overlayI18n.onApply(renderDynamicText);

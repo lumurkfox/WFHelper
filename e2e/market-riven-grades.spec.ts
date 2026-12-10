@@ -179,7 +179,7 @@ test.describe("Market riven contract grades (fixture mode)", () => {
         app,
         ({ ipcMain }, payload) => {
           ipcMain.removeHandler(payload.channel);
-          ipcMain.handle(payload.channel, () => payload.listings);
+          ipcMain.handle(payload.channel, () => ({ status: "ok", listings: payload.listings }));
         },
         { channel: RIVENS_SEARCH_AUCTIONS, listings },
       );
@@ -272,7 +272,7 @@ test.describe("Market riven contract grades (fixture mode)", () => {
         app,
         ({ ipcMain }, payload) => {
           ipcMain.removeHandler(payload.channel);
-          ipcMain.handle(payload.channel, () => payload.listings);
+          ipcMain.handle(payload.channel, () => ({ status: "ok", listings: payload.listings }));
         },
         { channel: RIVENS_SEARCH_AUCTIONS, listings },
       );

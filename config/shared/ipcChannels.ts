@@ -179,6 +179,7 @@ export const RIVEN_GRADING_INITIAL = "riven-grading-initial";
 export const RIVEN_GRADING_ROLL = "riven-grading-roll";
 export const RIVEN_BEST_ATTRIBUTES = "riven-best-attributes";
 export const RIVEN_SIMILAR_LISTINGS = "riven-similar-listings";
+export const RIVEN_SIMILAR_UNAVAILABLE = "riven-similar-unavailable";
 export const RIVEN_SET_SIMILAR_AUCTIONS = "riven-set-similar-auctions";
 export const RIVEN_SIMILAR_AUCTIONS = "riven-similar-auctions";
 export const RIVEN_RESCAN_REQUEST = "riven-rescan-request";

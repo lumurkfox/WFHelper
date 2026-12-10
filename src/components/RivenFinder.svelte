@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { invoke, send } from "../lib/ipc.js";
   import ThemedButton from "./ThemedButton.svelte";
+  import WfmRivenUnavailable from "./WfmRivenUnavailable.svelte";
   import ThemedInput from "./ThemedInput.svelte";
   import ThemedPanel from "./ThemedPanel.svelte";
   import ThemedSelect from "./ThemedSelect.svelte";
@@ -31,6 +32,7 @@
   let rawResults: WfmRivenListing[] = $state([]);
   let searching = $state(false);
   let hasSearched = $state(false);
+  let unavailableUrl = $state<string | null>(null);
   let showWeaponDropdown = $state(false);
   let attributeRequest = 0;
   let searchRequest = 0;
@@ -200,6 +202,7 @@
     bestAttrs = null;
     rawResults = [];
     hasSearched = false;
+    unavailableUrl = null;
     // The bumped searchRequest makes an in-flight search skip its own
     // cleanup, so reset the flag here or the search button stays disabled.
     searching = false;
@@ -218,6 +221,7 @@
     const token = ++searchRequest;
     searching = true;
     hasSearched = true;
+    unavailableUrl = null;
     // Push required stats to WFM so high-volume weapons don't clip past its 100-listing cap.
     // Omit spliced required positives when splice-ready matching is enabled so ingredient rivens return too.
     const serverPos = attrSlots
@@ -236,7 +240,12 @@
     try {
       const results = await invoke("searchRivenAuctions", weapon, serverPos, serverNeg, true);
       if (token !== searchRequest || selectedWeapon !== weapon) return;
-      rawResults = results;
+      if (results.status === "unavailable") {
+        rawResults = [];
+        unavailableUrl = results.marketUrl;
+      } else {
+        rawResults = results.listings;
+      }
     } catch (err) {
       if (token !== searchRequest) return;
       rawResults = [];
@@ -261,6 +270,7 @@
       bestAttrs = null;
       rawResults = [];
       hasSearched = false;
+      unavailableUrl = null;
       searching = false;
       attributeRequest += 1;
       searchRequest += 1;
@@ -478,6 +488,8 @@
 <!-- Results -->
 {#if searching}
   <div class="text-center py-8 text-sm text-text-muted">{$tr("rivens.finder.searchingWfm")}</div>
+{:else if unavailableUrl}
+  <WfmRivenUnavailable marketUrl={unavailableUrl} />
 {:else if hasSearched && filteredResults.length === 0}
   <div class="text-center py-8 text-sm text-text-muted">
     {rawResults.length > 0

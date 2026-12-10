@@ -1,6 +1,7 @@
 <script lang="ts">
   import { confirmWithDialog, invoke, on, send } from "../../../lib/ipc.js";
   import { tr } from "../../../lib/i18n.js";
+  import { alertErrorText } from "../../../lib/marketAlerts/errorText.js";
   import { persistedString } from "../../../lib/persistence.js";
   import { addToast } from "../../../stores/toasts.js";
   import { itemDb, parsedItems, wfmItems } from "../../../stores/data.js";
@@ -151,7 +152,7 @@
       } else {
         addToast({
           level: "warning",
-          message: $tr("marketAlerts.testFailed", { error: result.error }),
+          message: $tr("marketAlerts.testFailed", { error: alertErrorText(result.error, $tr) }),
         });
       }
     } finally {
@@ -314,7 +315,7 @@
           <span>{$tr("marketAlerts.lastCheck", { time: formatTime(status.lastTickAt) })}</span>
         {/if}
         {#if status.lastError}
-          <span class="text-warning">{status.lastError}</span>
+          <span class="text-warning">{alertErrorText(status.lastError, $tr)}</span>
         {/if}
         {#if status.rulesRecoveredAt}
           <span class="text-warning">{$tr("marketAlerts.rulesRecovered")}</span>

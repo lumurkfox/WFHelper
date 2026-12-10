@@ -11,6 +11,7 @@ import { boundedInt, isObject, stringArray } from "./ipcValidators";
 import { toFiniteNumber } from "../config/shared/numeric";
 import { toNonEmptyString } from "../config/shared/stringValidation";
 import { normalizeWfmSlugKey } from "../config/shared/wfm";
+import { rivenMarketSearchUrl } from "../config/shared/wfmUnavailable";
 import { VARIANT_PREFIXES, VARIANT_SUFFIXES } from "../config/shared/weaponVariants";
 import {
   polarityToWfm,
@@ -32,6 +33,7 @@ import {
 } from "../config/shared/ipcChannels";
 
 const MAX_AUCTION_STATS = 8;
+const NO_AUCTIONS = { status: "ok", listings: [] } as const;
 const MAX_DESCRIPTION_LENGTH = 1000;
 const MAX_MIN_REPUTATION = 1_000_000;
 const MAX_GRADED_CONTRACTS = 100;
@@ -223,9 +225,9 @@ function register(): void {
       fullCoverage?: unknown,
     ) => {
       const weapon = toNonEmptyString(weaponName, 120);
-      if (!weapon) return [];
+      if (!weapon) return NO_AUCTIONS;
       const slug = rivenData.getRivenFamilySlug(weapon);
-      if (!slug) return [];
+      if (!slug) return NO_AUCTIONS;
 
       const posArr = stringArray(positiveWfmNames, MAX_AUCTION_STATS, 100);
       const negArr = stringArray(negativeWfmNames, MAX_AUCTION_STATS, 100);
@@ -236,8 +238,9 @@ function register(): void {
         negativeStats: negArr.length > 0 ? negArr : undefined,
         fullCoverage: fullCoverage === true,
       });
-      // The wire shape stays a listing array until the renderer can show an unavailable status.
-      return result.status === "ok" ? result.listings : [];
+      return result.status === "ok"
+        ? result
+        : { status: "unavailable", marketUrl: rivenMarketSearchUrl(slug) };
     },
   );
 

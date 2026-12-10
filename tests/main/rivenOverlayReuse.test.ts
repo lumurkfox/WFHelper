@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { OVERLAY_INTERACTION_MODE } from "../../config/shared/ipcChannels";
+import {
+  OVERLAY_INTERACTION_MODE,
+  RIVEN_SIMILAR_LISTINGS,
+  RIVEN_SIMILAR_UNAVAILABLE,
+} from "../../config/shared/ipcChannels";
 
 interface FakeController {
   options: { onPresentationEnd?: () => void };
@@ -26,6 +30,8 @@ const state = vi.hoisted(() => ({
   destroyLeft: vi.fn(),
   destroyRight: vi.fn(),
   returnFocus: vi.fn(() => true),
+  searchSimilar: vi.fn(),
+  weaponNames: new Map<string, string>(),
 }));
 
 vi.mock("electron", () => ({
@@ -106,8 +112,8 @@ vi.mock("../../ipc/overlay/rivenWeaponLabel", () => ({
 vi.mock("../../services/screenCapture", () => ({ captureScreenFast: vi.fn() }));
 vi.mock("../../services/rivenData", () => ({
   findWeaponInText: vi.fn(),
-  getRivenFamilySlug: vi.fn(),
-  getWeaponNameByUniqueName: vi.fn(),
+  getRivenFamilySlug: vi.fn(() => "akarius"),
+  getWeaponNameByUniqueName: (path: string) => state.weaponNames.get(path),
   isMeleeWeapon: vi.fn(() => false),
 }));
 vi.mock("../../services/rivenGrading", () => ({
@@ -115,10 +121,13 @@ vi.mock("../../services/rivenGrading", () => ({
   correctScannedStats: vi.fn((_weapon: string, stats: unknown[]) => ({ stats })),
 }));
 vi.mock("../../services/rivenBestAttributes", () => ({
-  ensureRivenGoodRollsLoaded: vi.fn(),
+  ensureRivenGoodRollsLoaded: vi.fn(async () => {}),
   getBestAttributes: vi.fn(),
 }));
-vi.mock("../../services/wfmRivenSearch", () => ({ searchRivenAuctions: vi.fn() }));
+vi.mock("../../services/wfmRivenSearch", () => ({
+  searchSimilarRivens: state.searchSimilar,
+  similarListingPool: (listings: unknown[]) => listings,
+}));
 vi.mock("../../services/warframeStatus", () => ({
   isOwnProcessForeground: () => false,
   isWarframeWindowFocusedLinux: () => true,
@@ -153,6 +162,7 @@ import {
   isRivenInteractiveMode,
   onRivenSessionClose,
   onRivenSessionOpen,
+  onRivenWeaponPath,
   setRivenInteractiveMode,
 } from "../../ipc/rivenOverlayIpc";
 
@@ -403,5 +413,46 @@ describe("linux interactive default for riven panels", () => {
       ]);
     }
     expect(state.returnFocus).toHaveBeenCalledOnce();
+  });
+});
+
+describe("similar listings reach the riven panels", () => {
+  type SendMock = ReturnType<typeof vi.fn>;
+  const sent = () =>
+    (ctx.rivenOverlayLeftWindow as unknown as { webContents: { send: SendMock } }).webContents.send
+      .mock.calls;
+  let weaponCount = 0;
+
+  /** Each call is a new weapon of the same family, so the detection is applied again. */
+  async function detectWeapon(): Promise<void> {
+    const path = `/Lotus/Weapons/Akarius${weaponCount++}`;
+    state.weaponNames.set(path, `Akarius ${weaponCount}`);
+    onRivenWeaponPath(path);
+    await vi.waitFor(() => expect(state.searchSimilar).toHaveBeenCalled());
+    await Promise.resolve();
+  }
+
+  beforeEach(() => {
+    state.searchSimilar.mockReset();
+    (ctx as unknown as Record<string, unknown>).rivenOverlayLeftWindow = fakeWindow(vi.fn());
+    (ctx as unknown as Record<string, unknown>).rivenOverlayRightWindow = fakeWindow(vi.fn());
+  });
+
+  it("tells the panels warframe.market did not answer instead of staying silent", async () => {
+    state.searchSimilar.mockResolvedValue({ status: "unavailable", reason: "clearance-empty" });
+
+    await detectWeapon();
+
+    await vi.waitFor(() => expect(sent()).toContainEqual([RIVEN_SIMILAR_UNAVAILABLE]));
+    expect(sent().some(([channel]) => channel === RIVEN_SIMILAR_LISTINGS)).toBe(false);
+  });
+
+  it("sends a real empty answer as an empty list, never as unavailable", async () => {
+    state.searchSimilar.mockResolvedValue({ status: "ok", listings: [] });
+
+    await detectWeapon();
+
+    await vi.waitFor(() => expect(sent()).toContainEqual([RIVEN_SIMILAR_LISTINGS, []]));
+    expect(sent().some(([channel]) => channel === RIVEN_SIMILAR_UNAVAILABLE)).toBe(false);
   });
 });

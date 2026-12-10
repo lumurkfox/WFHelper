@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WFM_RIVEN_UNAVAILABLE } from "../../config/shared/wfmUnavailable";
 
 // The real wfmClient and scheduler run over a scripted node:https, so the riven
 // alert check's User-Agent and clearance path are asserted for real.
@@ -168,7 +169,7 @@ describe("riven alert check over the real WFM client", () => {
     expect(state.requests[1].headers["User-Agent"]).toBe("UA-held");
     expect(dispatchMock).not.toHaveBeenCalled();
     expect(getMarketAlertHits()).toEqual([]);
-    expect(getMarketAlertEngineStatus().lastError).toMatch(/no riven listings/);
+    expect(getMarketAlertEngineStatus().lastError).toBe(WFM_RIVEN_UNAVAILABLE);
   });
 
   it("treats a real empty answer on the honest path as a clean check", async () => {

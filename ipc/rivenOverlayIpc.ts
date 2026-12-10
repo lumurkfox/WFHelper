@@ -52,6 +52,7 @@ import {
   RIVEN_GRADING_ROLL,
   RIVEN_BEST_ATTRIBUTES,
   RIVEN_SIMILAR_LISTINGS,
+  RIVEN_SIMILAR_UNAVAILABLE,
   RIVEN_SIMILAR_AUCTIONS,
   RIVEN_WEAPON_UPDATE,
   RIVEN_RESCAN_REQUEST,
@@ -425,11 +426,15 @@ function sendWeaponEnrichment(): void {
   wfmRivenSearch
     .searchSimilarRivens(slug, { limit: 2000 })
     .then((result) => {
-      // Unavailable is logged by the search; the panel cannot show it until the UI carries the status.
-      if (result.status !== "ok") return;
+      // The search logs why it is unavailable; the panel only needs to say so.
+      if (result.status !== "ok") {
+        sendToRivenWindows(RIVEN_SIMILAR_UNAVAILABLE);
+        return;
+      }
       // The panel shows 30 and may hide bidding auctions, so it gets both views.
+      // An empty pool is sent too: it is the real "no listings" answer and clears an earlier notice.
       const pool = wfmRivenSearch.similarListingPool(result.listings, SIMILAR_LISTING_COUNT);
-      if (pool.length > 0) sendToRivenWindows(RIVEN_SIMILAR_LISTINGS, pool);
+      sendToRivenWindows(RIVEN_SIMILAR_LISTINGS, pool);
     })
     .catch((err) => {
       log.warn("[WfmRivenSearch] search failed:", String(err));
