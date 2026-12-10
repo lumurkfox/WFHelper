@@ -346,7 +346,10 @@ test.describe("riven views when warframe.market sends no listings", () => {
         await capture(left, `overlay-empty-${themeKey}`);
 
         await sendToPanels(RIVEN_SIMILAR_UNAVAILABLE);
-        await expect(emptyLines).toHaveText([UNAVAILABLE_TITLE, UNAVAILABLE_HINT]);
+        // One note (title plus hint as two lines), not two separate empty rows.
+        await expect(emptyLines).toHaveCount(1);
+        await expect(emptyLines).toContainText(UNAVAILABLE_TITLE);
+        await expect(emptyLines.locator(".listing-empty-hint")).toHaveText(UNAVAILABLE_HINT);
         await expect(left.locator(".listing-card")).toHaveCount(0);
         await capture(left, `overlay-unavailable-${themeKey}`);
       } finally {

@@ -367,12 +367,15 @@ function renderSimilarUnavailable() {
   const list = el("similar-list");
   if (!wrapper || !list) return;
   list.innerHTML = "";
-  for (const key of ["rivens.wfmUnavailableTitle", "rivens.wfmUnavailableHint"]) {
-    const line = document.createElement("div");
-    line.className = "listing-empty";
-    line.textContent = t(key);
-    list.appendChild(line);
-  }
+  // One note, two lines: the title, then the hint as a block child with a small gap.
+  const note = document.createElement("div");
+  note.className = "listing-empty";
+  note.appendChild(document.createTextNode(t("rivens.wfmUnavailableTitle")));
+  const hint = document.createElement("span");
+  hint.className = "listing-empty-hint";
+  hint.textContent = t("rivens.wfmUnavailableHint");
+  note.appendChild(hint);
+  list.appendChild(note);
   wrapper.classList.remove("is-hidden");
 }
 
