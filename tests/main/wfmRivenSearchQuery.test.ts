@@ -1,19 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { request } from "../../services/wfmClient";
+import { requestWithClearanceInfo } from "../../services/wfmClient";
 import { searchSimilarRivens, similarListingPool } from "../../services/wfmRivenSearch";
 
 vi.mock("../../services/wfmClient", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../services/wfmClient")>();
-  return { ...actual, request: vi.fn(), requestV2: vi.fn() };
+  return { ...actual, request: vi.fn(), requestV2: vi.fn(), requestWithClearanceInfo: vi.fn() };
 });
 
-const requestMock = vi.mocked(request);
+const requestMock = vi.mocked(requestWithClearanceInfo);
 
 describe("searchSimilarRivens stat filters", () => {
   beforeEach(() => {
     requestMock.mockReset();
-    requestMock.mockResolvedValue({ payload: { auctions: [] } });
+    requestMock.mockResolvedValue({ body: { payload: { auctions: [] } }, viaClearance: false });
   });
 
   // WFM keeps only the first repeated positive_stats/negative_stats key, so every
@@ -53,7 +53,7 @@ describe("searchSimilarRivens stat filters", () => {
         attributes: [{ url_name: "critical_damage", value: 90, positive: true }],
       },
     }));
-    requestMock.mockResolvedValue({ payload: { auctions: capped } });
+    requestMock.mockResolvedValue({ body: { payload: { auctions: capped } }, viaClearance: false });
 
     await searchSimilarRivens("larkspur", { limit: 2000, fullCoverage: true });
 

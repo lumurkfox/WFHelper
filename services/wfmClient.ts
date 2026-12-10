@@ -289,13 +289,21 @@ function _clearanceLatched(): boolean {
   return Date.now() < _clearanceLatchedUntil && _clearanceCookie !== null;
 }
 
+/** An API response plus whether it travelled the clearance path (the browser UA
+ *  the clearance was earned under) instead of the honest WFHelper one. */
+interface WfmSentResponse {
+  res: WfmResponseLike;
+  viaClearance: boolean;
+}
+
 /** Sends an API request honest (no clearance) and only falls back to the
- *  clearance cookie plus the UA it was earned under on a Cloudflare block. */
+ *  clearance cookie plus the UA it was earned under on a Cloudflare block.
+ *  `viaClearance` is that of the response returned: the last send made. */
 async function _sendWithClearanceFallback(
   send: (rideClearance: boolean) => Promise<WfmResponseLike>,
   label: string,
   ctx: WfmAttemptContext,
-): Promise<WfmResponseLike> {
+): Promise<WfmSentResponse> {
   // The challenge window can sit open for as long as the user takes.
   const reSolve = () => ctx.runUnadmitted(() => _reSolveClearance(label));
 
@@ -303,25 +311,28 @@ async function _sendWithClearanceFallback(
     let res = await send(true);
     if (!res.ok && (await _shouldReSolveClearance(res)) && (await reSolve()))
       res = await send(true);
-    return res;
+    return { res, viaClearance: true };
   }
 
   let res = await send(false);
-  if (res.ok || !(await _isCloudflareBlock(res))) return res;
+  if (res.ok || !(await _isCloudflareBlock(res))) return { res, viaClearance: false };
 
+  let viaClearance = false;
   if (_clearanceCookie) {
     res = await send(true);
+    viaClearance = true;
     if (res.ok) {
       _clearanceLatchedUntil = Date.now() + CLEARANCE_LATCH_MS;
-      return res;
+      return { res, viaClearance };
     }
-    if (!(await _shouldReSolveClearance(res))) return res;
+    if (!(await _shouldReSolveClearance(res))) return { res, viaClearance };
   }
   if (await reSolve()) {
     res = await send(true);
+    viaClearance = true;
     if (res.ok) _clearanceLatchedUntil = Date.now() + CLEARANCE_LATCH_MS;
   }
-  return res;
+  return { res, viaClearance };
 }
 
 let _csrfFetch: Promise<string | null> | null = null;
@@ -742,6 +753,18 @@ async function applyMutationHeaders(
   headers["Referer"] = "https://warframe.market/";
 }
 
+/** A parsed API body and the path it travelled. */
+export interface WfmTrackedResponse {
+  body: unknown;
+  /** True when the answering request carried the clearance cookie and the browser
+   *  UA it was earned under. WFM answers some searches (auctions) with an empty
+   *  list on that path, so a caller that needs real data must treat it with care. */
+  viaClearance: boolean;
+}
+
+/** A Cloudflare block no clearance could clear, as opposed to a plain API 403. */
+export class WfmChallengeError extends WfmApiError {}
+
 function _coreRequest(
   baseUrl: string,
   method: string,
@@ -753,14 +776,14 @@ function _coreRequest(
     label = "WFMClient",
     priority,
   }: CoreRequestOptions = {},
-): Promise<unknown> {
+): Promise<WfmTrackedResponse> {
   const url = baseUrl + path;
   const body = json !== undefined ? JSON.stringify(json) : null;
   const authScheme = baseUrl === BASE_URL_V2 ? "Bearer" : "JWT";
   const replayable = _isReplayable(method);
 
-  return scheduleWfmRequest<unknown>(
-    async (_attemptNumber, ctx): Promise<WfmAttemptOutcome<unknown>> => {
+  return scheduleWfmRequest<WfmTrackedResponse>(
+    async (_attemptNumber, ctx): Promise<WfmAttemptOutcome<WfmTrackedResponse>> => {
       // Rebuild auth headers after clearance recovery.
       const attempt = async (
         useHeaderAuth: boolean,
@@ -788,10 +811,13 @@ function _coreRequest(
         try {
           return await _request(method, url, headers, body, rideClearance);
         } catch (networkErr) {
-          throw new WfmApiError(
+          const wrapped = new WfmApiError(
             `${label} network error: ${normalizeErrorMessage(networkErr)}`,
             "WFM_NETWORK_ERROR",
           );
+          // Keeps the transport's own code (WFM_TIMEOUT) readable by callers.
+          wrapped.cause = networkErr;
+          throw wrapped;
         }
       };
 
@@ -818,8 +844,9 @@ function _coreRequest(
       };
 
       let res: WfmResponseLike;
+      let viaClearance: boolean;
       try {
-        res = await _sendWithClearanceFallback(send, label, ctx);
+        ({ res, viaClearance } = await _sendWithClearanceFallback(send, label, ctx));
       } catch (err) {
         return _transportFailure(err, replayable);
       }
@@ -862,7 +889,10 @@ function _coreRequest(
           );
         }
         const serverFault = res.status >= 500;
-        const error = new WfmApiError(`${label} API error: ${detail}`, "WFM_API_ERROR", res.status);
+        const apiErrorMessage = `${label} API error: ${detail}`;
+        const error = (await _isCloudflareBlock(res))
+          ? new WfmChallengeError(apiErrorMessage, "WFM_API_ERROR", res.status)
+          : new WfmApiError(apiErrorMessage, "WFM_API_ERROR", res.status);
         if (location) {
           // Resolved against the request URL so a bare path keeps WFM's origin.
           try {
@@ -880,8 +910,8 @@ function _coreRequest(
         };
       }
 
-      if (res.status === 204) return { kind: "ok", value: null };
-      return { kind: "ok", value: await res.json() };
+      if (res.status === 204) return { kind: "ok", value: { body: null, viaClearance } };
+      return { kind: "ok", value: { body: await res.json(), viaClearance } };
     },
     { label, priority },
   );
@@ -894,7 +924,7 @@ async function _budgetedCoreRequest(
   method: string,
   path: string,
   opts: CoreRequestOptions,
-): Promise<unknown> {
+): Promise<WfmTrackedResponse> {
   if (isAuctionSearchPath(path)) {
     await waitForAuctionSearchSlot(opts.priority);
     // Auction searches see every platform. The named app UA they need (WFM
@@ -909,6 +939,18 @@ export function request(
   path: string,
   opts: WfmRequestOptions = {},
 ): Promise<unknown> {
+  return _budgetedCoreRequest(BASE_URL, method, path, { ...opts, label: "WFMClient" }).then(
+    (tracked) => tracked.body,
+  );
+}
+
+/** `request` that also says whether the answer came via the clearance path.
+ *  Only the riven auction search needs it; everything else keeps `request`. */
+export function requestWithClearanceInfo(
+  method: "GET" | "POST" | "PUT" | "DELETE" | "PATCH",
+  path: string,
+  opts: WfmRequestOptions = {},
+): Promise<WfmTrackedResponse> {
   return _budgetedCoreRequest(BASE_URL, method, path, { ...opts, label: "WFMClient" });
 }
 
@@ -925,11 +967,11 @@ export function requestRedirectTarget(
     async (_attemptNumber, ctx): Promise<WfmAttemptOutcome<string | null>> => {
       let res: WfmResponseLike;
       try {
-        res = await _sendWithClearanceFallback(
+        ({ res } = await _sendWithClearanceFallback(
           (rideClearance) => _request("HEAD", url, _apiBaseHeaders(), null, rideClearance),
           "WFMClient",
           ctx,
-        );
+        ));
       } catch (err) {
         return {
           kind: "failure",
@@ -974,7 +1016,7 @@ export function requestV2(
     ...opts,
     baseHeaders: { Crossplay: "true" },
     label: "WFMClient v2",
-  });
+  }).then((tracked) => tracked.body);
 }
 
 /** `_sendWithClearanceFallback` without the challenge window: honest first (the
@@ -1074,7 +1116,7 @@ export function requestRaw(
 
       let res: WfmResponseLike;
       try {
-        res = await _sendWithClearanceFallback(attempt, "WFMClient", ctx);
+        ({ res } = await _sendWithClearanceFallback(attempt, "WFMClient", ctx));
       } catch (err) {
         return _transportFailure(err, replayable);
       }

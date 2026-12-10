@@ -424,9 +424,11 @@ function sendWeaponEnrichment(): void {
   const slug = rivenDataSvc.getRivenFamilySlug(_rivenWeaponName);
   wfmRivenSearch
     .searchSimilarRivens(slug, { limit: 2000 })
-    .then((listings) => {
+    .then((result) => {
+      // Unavailable is logged by the search; the panel cannot show it until the UI carries the status.
+      if (result.status !== "ok") return;
       // The panel shows 30 and may hide bidding auctions, so it gets both views.
-      const pool = wfmRivenSearch.similarListingPool(listings, SIMILAR_LISTING_COUNT);
+      const pool = wfmRivenSearch.similarListingPool(result.listings, SIMILAR_LISTING_COUNT);
       if (pool.length > 0) sendToRivenWindows(RIVEN_SIMILAR_LISTINGS, pool);
     })
     .catch((err) => {
