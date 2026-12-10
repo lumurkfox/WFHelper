@@ -877,7 +877,7 @@ interface RivenContractGradesResult {
 }
 
 /** "unavailable": warframe.market did not really answer, which is not the same as no listings. */
-export type RivenAuctionSearchResult =
+type RivenAuctionSearchResult =
   | { status: "ok"; listings: WfmRivenListing[] }
   | { status: "unavailable"; marketUrl: string };
 

@@ -455,4 +455,63 @@ describe("similar listings reach the riven panels", () => {
     await vi.waitFor(() => expect(sent()).toContainEqual([RIVEN_SIMILAR_LISTINGS, []]));
     expect(sent().some(([channel]) => channel === RIVEN_SIMILAR_UNAVAILABLE)).toBe(false);
   });
+
+  describe("a search that settles after the weapon changed", () => {
+    type Outcome = { status: string; listings?: unknown[]; reason?: string };
+    const staleOutcomes: [string, Outcome][] = [
+      ["unavailable", { status: "unavailable", reason: "clearance-empty" }],
+      ["empty ok", { status: "ok", listings: [] }],
+      ["ok with listings", { status: "ok", listings: [{ id: "stale-a" }] }],
+    ];
+
+    it.each(staleOutcomes)("drops weapon A's %s answer once B is showing", async (_name, stale) => {
+      let settleA!: (value: Outcome) => void;
+      state.searchSimilar
+        .mockImplementationOnce(
+          () =>
+            new Promise<Outcome>((resolve) => {
+              settleA = resolve;
+            }),
+        )
+        .mockResolvedValueOnce({ status: "ok", listings: [{ id: "b-1" }] });
+
+      await detectWeapon();
+      await detectWeapon();
+      await vi.waitFor(() =>
+        expect(sent()).toContainEqual([RIVEN_SIMILAR_LISTINGS, [{ id: "b-1" }]]),
+      );
+      const before = sent().length;
+
+      settleA(stale);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(sent().slice(before)).toEqual([]);
+      expect(sent().some(([channel]) => channel === RIVEN_SIMILAR_UNAVAILABLE)).toBe(false);
+      expect(sent().filter(([channel]) => channel === RIVEN_SIMILAR_LISTINGS)).toEqual([
+        [RIVEN_SIMILAR_LISTINGS, [{ id: "b-1" }]],
+      ]);
+    });
+
+    it("drops a search that settles after the session closed", async () => {
+      let settle!: (value: Outcome) => void;
+      state.searchSimilar.mockImplementationOnce(
+        () =>
+          new Promise<Outcome>((resolve) => {
+            settle = resolve;
+          }),
+      );
+
+      await detectWeapon();
+      onRivenSessionClose();
+      const before = sent().length;
+      settle({ status: "unavailable", reason: "clearance-empty" });
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(sent().slice(before)).toEqual([]);
+    });
+  });
 });
