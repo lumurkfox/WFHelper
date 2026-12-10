@@ -1,19 +1,24 @@
 import { EventEmitter } from "node:events";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   scripted: [] as Array<{ status: number; headers?: Record<string, string>; body?: string }>,
   requests: [] as Array<Record<string, string>>,
+  hosts: [] as string[],
 }));
 
 vi.mock("node:https", () => {
-  const request = (options: { headers: Record<string, string> }, cb: (res: unknown) => void) => {
+  const request = (
+    options: { hostname: string; headers: Record<string, string> },
+    cb: (res: unknown) => void,
+  ) => {
     const req = new EventEmitter() as EventEmitter & Record<string, unknown>;
     req.setHeader = () => {};
     req.write = () => {};
     req.destroy = (err: Error) => req.emit("error", err);
     req.end = () => {
       state.requests.push({ ...options.headers });
+      state.hosts.push(options.hostname);
       const next = state.scripted.shift();
       if (!next) {
         queueMicrotask(() => req.emit("error", new Error("no scripted response left")));
@@ -34,7 +39,16 @@ vi.mock("node:https", () => {
   return { default: { request }, request };
 });
 
-import { refreshWfmClearance, request, __test__ } from "../../services/wfmClient";
+import { refreshWfmClearance, request, clearCsrfToken, __test__ } from "../../services/wfmClient";
+import { __schedulerTest__ } from "../../services/wfmScheduler";
+import { wfmChromiumUserAgent, wfmUserAgent } from "../../services/wfmUserAgent";
+
+const HONEST_UA = wfmUserAgent();
+const CF_BLOCK = {
+  status: 403,
+  headers: { "cf-mitigated": "challenge" },
+  body: "<title>Just a moment...</title>",
+};
 
 function freshSolver() {
   return vi.fn(async () => {
@@ -43,32 +57,191 @@ function freshSolver() {
   });
 }
 
-describe("stale Cloudflare clearance recovery", () => {
+describe("API calls go out honest, clearance only on a Cloudflare block", () => {
   beforeEach(() => {
     state.scripted.length = 0;
     state.requests.length = 0;
+    state.hosts.length = 0;
     __test__.setClearanceForTest(null, null);
     __test__.setChallengeSolverForTest(null);
     __test__.resetClearanceCooldownForTest();
+    __test__.resetClearanceLatchForTest();
+    clearCsrfToken();
+    __schedulerTest__.reset();
   });
 
-  it("re-solves and retries when a held clearance gets 403", async () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("sends the honest UA and no clearance cookie when none is held", async () => {
+    state.scripted.push({ status: 200, body: '{"ok":true}' });
+
+    await expect(request("GET", "/items")).resolves.toEqual({ ok: true });
+
+    expect(state.requests).toHaveLength(1);
+    expect(state.requests[0]["User-Agent"]).toBe(HONEST_UA);
+    expect(state.requests[0]["Cookie"] ?? "").not.toContain("cf_clearance");
+  });
+
+  it("goes honest first even while a clearance is held (no latch yet)", async () => {
+    __test__.setClearanceForTest("cf_clearance=held", "UA-held");
+    state.scripted.push({ status: 200, body: '{"ok":true}' });
+
+    await expect(request("GET", "/items")).resolves.toEqual({ ok: true });
+
+    expect(state.requests).toHaveLength(1);
+    expect(state.requests[0]["User-Agent"]).toBe(HONEST_UA);
+    expect(state.requests[0]["Cookie"] ?? "").not.toContain("cf_clearance");
+    expect(__test__.isClearanceLatchedForTest()).toBe(false);
+  });
+
+  it("retries a challenged honest call with the held clearance and its UA", async () => {
+    __test__.setClearanceForTest("cf_clearance=held", "UA-held");
+    const solver = freshSolver();
+    __test__.setChallengeSolverForTest(solver);
+    state.scripted.push(CF_BLOCK, { status: 200, body: '{"ok":true}' });
+
+    await expect(request("GET", "/items")).resolves.toEqual({ ok: true });
+
+    expect(solver).not.toHaveBeenCalled();
+    expect(state.requests).toHaveLength(2);
+    expect(state.requests[0]["User-Agent"]).toBe(HONEST_UA);
+    expect(state.requests[1]["User-Agent"]).toBe("UA-held");
+    expect(state.requests[1]["Cookie"]).toContain("cf_clearance=held");
+  });
+
+  it("re-solves a challenged honest call without a clearance and retries with it", async () => {
+    const solver = freshSolver();
+    __test__.setChallengeSolverForTest(solver);
+    state.scripted.push(CF_BLOCK, { status: 200, body: '{"ok":true}' });
+
+    await expect(request("GET", "/items")).resolves.toEqual({ ok: true });
+
+    expect(solver).toHaveBeenCalledTimes(1);
+    expect(state.requests).toHaveLength(2);
+    expect(state.requests[0]["User-Agent"]).toBe(HONEST_UA);
+    expect(state.requests[0]["Cookie"] ?? "").not.toContain("cf_clearance");
+    expect(state.requests[1]["User-Agent"]).toBe("UA-new");
+    expect(state.requests[1]["Cookie"]).toContain("cf_clearance=fresh");
+  });
+
+  it("latches onto the clearance path, then probes honest again after the latch lapses", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+    __test__.setClearanceForTest("cf_clearance=held", "UA-held");
+    state.scripted.push(CF_BLOCK, { status: 200, body: "{}" });
+    await request("GET", "/items");
+    expect(__test__.isClearanceLatchedForTest()).toBe(true);
+
+    // Latched: straight to the clearance, no wasted honest request.
+    state.requests.length = 0;
+    state.scripted.push({ status: 200, body: "{}" });
+    await request("GET", "/items");
+    expect(state.requests).toHaveLength(1);
+    expect(state.requests[0]["User-Agent"]).toBe("UA-held");
+    expect(state.requests[0]["Cookie"]).toContain("cf_clearance=held");
+
+    // Lapsed: the honest probe comes back.
+    vi.setSystemTime(Date.now() + __test__.CLEARANCE_LATCH_MS + 1);
+    state.requests.length = 0;
+    state.scripted.push({ status: 200, body: "{}" });
+    await request("GET", "/items");
+    expect(state.requests).toHaveLength(1);
+    expect(state.requests[0]["User-Agent"]).toBe(HONEST_UA);
+    expect(__test__.isClearanceLatchedForTest()).toBe(false);
+  });
+
+  it("does not use the clearance or the window for a plain JSON 403 on the honest path", async () => {
+    __test__.setClearanceForTest("cf_clearance=held", "UA-held");
+    const solver = freshSolver();
+    __test__.setChallengeSolverForTest(solver);
+    state.scripted.push({ status: 403, body: '{"error":"forbidden"}' });
+
+    await expect(request("GET", "/items")).rejects.toMatchObject({ status: 403 });
+
+    expect(solver).not.toHaveBeenCalled();
+    expect(state.requests).toHaveLength(1);
+    expect(state.requests[0]["User-Agent"]).toBe(HONEST_UA);
+    expect(__test__.isClearanceLatchedForTest()).toBe(false);
+  });
+
+  it("keeps the Chromium UA for the CSRF page fetch, riding the clearance UA when held", async () => {
+    const page = { status: 200, body: '<meta name="csrf-token" content="tok">' };
+
+    state.scripted.push(page, { status: 200, body: "{}" });
+    await request("POST", "/orders", { json: {} });
+    expect(state.hosts).toEqual(["warframe.market", "api.warframe.market"]);
+    expect(state.requests[0]["User-Agent"]).toBe(wfmChromiumUserAgent());
+    expect(state.requests[0]["Cookie"] ?? "").not.toContain("cf_clearance");
+    expect(state.requests[1]["User-Agent"]).toBe(HONEST_UA);
+
+    clearCsrfToken();
+    state.requests.length = 0;
+    state.hosts.length = 0;
+    __test__.setClearanceForTest("cf_clearance=held", "UA-held");
+    state.scripted.push(page, { status: 200, body: "{}" });
+    await request("POST", "/orders", { json: {} });
+    expect(state.hosts).toEqual(["warframe.market", "api.warframe.market"]);
+    expect(state.requests[0]["User-Agent"]).toBe("UA-held");
+    expect(state.requests[0]["Cookie"]).toContain("cf_clearance=held");
+    expect(state.requests[1]["User-Agent"]).toBe(HONEST_UA);
+    expect(state.requests[1]["Cookie"] ?? "").not.toContain("cf_clearance");
+  });
+});
+
+describe("stale Cloudflare clearance recovery", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  beforeEach(() => {
+    state.scripted.length = 0;
+    state.requests.length = 0;
+    state.hosts.length = 0;
+    __test__.setClearanceForTest(null, null);
+    __test__.setChallengeSolverForTest(null);
+    __test__.resetClearanceCooldownForTest();
+    __test__.resetClearanceLatchForTest();
+    clearCsrfToken();
+    __schedulerTest__.reset();
+  });
+
+  it("re-solves and retries when the held clearance is stale", async () => {
     __test__.setClearanceForTest("cf_clearance=stale", "UA-old");
     const solver = freshSolver();
     __test__.setChallengeSolverForTest(solver);
     state.scripted.push(
-      { status: 403, body: "error code: 1020" },
+      { status: 403, body: "error code: 1020" }, // honest probe
+      { status: 403, body: "error code: 1020" }, // stale clearance
       { status: 200, body: '{"ok":true}' },
     );
 
     await expect(request("GET", "/items")).resolves.toEqual({ ok: true });
 
     expect(solver).toHaveBeenCalledTimes(1);
+    expect(state.requests).toHaveLength(3);
+    expect(state.requests[0]["User-Agent"]).toBe(HONEST_UA);
+    expect(state.requests[1]["Cookie"]).toContain("cf_clearance=stale");
+    expect(state.requests[1]["User-Agent"]).toBe("UA-old");
+    expect(state.requests[2]["Cookie"]).toContain("cf_clearance=fresh");
+    expect(state.requests[2]["Cookie"]).not.toContain("stale");
+    expect(state.requests[2]["User-Agent"]).toBe("UA-new");
+  });
+
+  it("re-solves a stale clearance on the latched path with any 403", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+    __test__.setClearanceForTest("cf_clearance=held", "UA-held");
+    state.scripted.push(CF_BLOCK, { status: 200, body: "{}" });
+    await request("GET", "/items");
+
+    const solver = freshSolver();
+    __test__.setChallengeSolverForTest(solver);
+    state.requests.length = 0;
+    state.scripted.push({ status: 403, body: "blocked" }, { status: 200, body: "{}" });
+    await expect(request("GET", "/items")).resolves.toEqual({});
+    expect(solver).toHaveBeenCalledTimes(1);
     expect(state.requests).toHaveLength(2);
-    expect(state.requests[0]["Cookie"]).toContain("cf_clearance=stale");
-    expect(state.requests[0]["User-Agent"]).toBe("UA-old");
-    expect(state.requests[1]["Cookie"]).toContain("cf_clearance=fresh");
-    expect(state.requests[1]["Cookie"]).not.toContain("stale");
+    expect(state.requests[0]["User-Agent"]).toBe("UA-held");
     expect(state.requests[1]["User-Agent"]).toBe("UA-new");
   });
 
@@ -77,17 +250,24 @@ describe("stale Cloudflare clearance recovery", () => {
     const solver = freshSolver();
     __test__.setChallengeSolverForTest(solver);
 
-    state.scripted.push({ status: 403, body: "blocked" }, { status: 403, body: "blocked" });
+    // honest probe, stale clearance, post-solve retry - all blocked
+    state.scripted.push(
+      { status: 403, body: "error code: 1020" },
+      { status: 403, body: "error code: 1020" },
+      { status: 403, body: "error code: 1020" },
+    );
     await expect(request("GET", "/items")).rejects.toMatchObject({
       code: "WFM_API_ERROR",
       status: 403,
     });
     expect(solver).toHaveBeenCalledTimes(1);
+    expect(state.requests).toHaveLength(3);
 
-    state.scripted.push({ status: 403, body: "blocked" });
+    // honest probe and the fresh clearance blocked again: cooldown holds the solve
+    state.scripted.push({ status: 403, body: "error code: 1020" }, { status: 403, body: "x" });
     await expect(request("GET", "/items")).rejects.toMatchObject({ status: 403 });
     expect(solver).toHaveBeenCalledTimes(1);
-    expect(state.requests).toHaveLength(3);
+    expect(state.requests).toHaveLength(5);
   });
 
   it("shares one in-flight solve between concurrent refreshes", async () => {
@@ -121,14 +301,7 @@ describe("stale Cloudflare clearance recovery", () => {
   it("solves on a Cloudflare challenge response even without a held clearance", async () => {
     const solver = freshSolver();
     __test__.setChallengeSolverForTest(solver);
-    state.scripted.push(
-      {
-        status: 403,
-        headers: { "cf-mitigated": "challenge" },
-        body: "<title>Just a moment...</title>",
-      },
-      { status: 200, body: '{"ok":true}' },
-    );
+    state.scripted.push(CF_BLOCK, { status: 200, body: '{"ok":true}' });
 
     await expect(request("GET", "/items")).resolves.toEqual({ ok: true });
     expect(solver).toHaveBeenCalledTimes(1);

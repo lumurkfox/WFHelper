@@ -96,6 +96,12 @@ function _extractCsrfMeta(html: string): string | null {
   return contentFirst?.[1] ?? null;
 }
 
+/** Headers every api.warframe.market request starts from: WFM's
+ *  /auctions/search returns an empty list to browser UAs, so API calls name the app. */
+function _apiBaseHeaders(): Record<string, string> {
+  return { ...WFM_BASE_HEADERS, "User-Agent": wfmUserAgent() };
+}
+
 type CsrfAttemptResult = "ok" | "challenge" | "no-token";
 
 async function _csrfAttempt(userAgent: string): Promise<CsrfAttemptResult> {
@@ -105,7 +111,8 @@ async function _csrfAttempt(userAgent: string): Promise<CsrfAttemptResult> {
   };
   if (_cookieJwt) headers["Cookie"] = `JWT=${_cookieJwt}`;
 
-  const resp = await _request("GET", "https://warframe.market/", headers, null);
+  // The page fetch keeps the browser UA and rides any held clearance.
+  const resp = await _request("GET", "https://warframe.market/", headers, null, true);
   const html = await resp.text();
   const sc = resp.headers.get("set-cookie") || "";
   const jwtMatch = sc.match(/\bJWT=([^;,\s]+)/i);
@@ -225,12 +232,23 @@ let _challengeSolver: () => Promise<boolean> = _solveChallengeInWindow;
 const CLEARANCE_RESOLVE_COOLDOWN_MS = 5 * 60_000;
 let _lastClearanceSolveAt = 0;
 
+const CF_CHALLENGE_BODY = /just a moment|cf-chl|challenge-platform/i;
+
 async function _shouldReSolveClearance(res: WfmResponseLike): Promise<boolean> {
   if (res.headers.get("cf-mitigated") === "challenge") return true;
   if (res.status !== 403) return false;
   if (_clearanceCookie) return true; // stale clearance is the likely cause
   const text = await res.text().catch(() => "");
-  return /just a moment|cf-chl|challenge-platform/i.test(text);
+  return CF_CHALLENGE_BODY.test(text);
+}
+
+/** A Cloudflare block as opposed to a plain API 403 - only this may pull in the
+ *  clearance for a request that went out honest. */
+async function _isCloudflareBlock(res: WfmResponseLike): Promise<boolean> {
+  if (res.headers.get("cf-mitigated") === "challenge") return true;
+  if (res.status !== 403) return false;
+  const text = await res.text().catch(() => "");
+  return CF_CHALLENGE_BODY.test(text) || /error code: 1\d{3}/i.test(text);
 }
 
 let _reSolve: Promise<boolean> | null = null;
@@ -260,6 +278,50 @@ async function _runReSolve(label: string): Promise<boolean> {
   if (typeof payload?.csrf_token === "string" && payload.csrf_token)
     _csrfToken = payload.csrf_token;
   return true;
+}
+
+// After a call only worked with the clearance, later calls skip the honest
+// probe (it would be a wasted blocked request each time) until this lapses.
+const CLEARANCE_LATCH_MS = 15 * 60_000;
+let _clearanceLatchedUntil = 0;
+
+function _clearanceLatched(): boolean {
+  return Date.now() < _clearanceLatchedUntil && _clearanceCookie !== null;
+}
+
+/** Sends an API request honest (no clearance) and only falls back to the
+ *  clearance cookie plus the UA it was earned under on a Cloudflare block. */
+async function _sendWithClearanceFallback(
+  send: (rideClearance: boolean) => Promise<WfmResponseLike>,
+  label: string,
+  ctx: WfmAttemptContext,
+): Promise<WfmResponseLike> {
+  // The challenge window can sit open for as long as the user takes.
+  const reSolve = () => ctx.runUnadmitted(() => _reSolveClearance(label));
+
+  if (_clearanceLatched()) {
+    let res = await send(true);
+    if (!res.ok && (await _shouldReSolveClearance(res)) && (await reSolve()))
+      res = await send(true);
+    return res;
+  }
+
+  let res = await send(false);
+  if (res.ok || !(await _isCloudflareBlock(res))) return res;
+
+  if (_clearanceCookie) {
+    res = await send(true);
+    if (res.ok) {
+      _clearanceLatchedUntil = Date.now() + CLEARANCE_LATCH_MS;
+      return res;
+    }
+    if (!(await _shouldReSolveClearance(res))) return res;
+  }
+  if (await reSolve()) {
+    res = await send(true);
+    if (res.ok) _clearanceLatchedUntil = Date.now() + CLEARANCE_LATCH_MS;
+  }
+  return res;
 }
 
 let _csrfFetch: Promise<string | null> | null = null;
@@ -383,6 +445,7 @@ async function _request(
   url: string,
   headers: Record<string, string>,
   body: string | null,
+  rideClearance: boolean,
 ): Promise<WfmResponseLike> {
   const net = _nodeTransportLatched ? null : _chromiumNet();
   if (!_transportLogged) {
@@ -391,18 +454,18 @@ async function _request(
   }
   // Prevent retries from retaining stale auth.
   headers = { ...headers };
-  // Ride the earned clearance: the cookie only passes with the UA it was
-  // earned under, so both travel together on every request unless the caller
-  // pinned a specific User-Agent (e.g. auction searches).
-  const explicitUa = !!headers["User-Agent"];
-  if (_clearanceUa && !explicitUa) headers["User-Agent"] = _clearanceUa;
+  // Ride the earned clearance only when asked: the cookie only passes with the
+  // UA it was earned under, so both travel together.
+  if (rideClearance) {
+    if (_clearanceUa) headers["User-Agent"] = _clearanceUa;
+    if (_clearanceCookie) {
+      headers["Cookie"] = headers["Cookie"]
+        ? `${headers["Cookie"]}; ${_clearanceCookie}`
+        : _clearanceCookie;
+    }
+  }
   // Node https sends no User-Agent at all, which WFM now answers with 403.
   if (!headers["User-Agent"]) headers["User-Agent"] = net ? wfmChromiumUserAgent() : wfmUserAgent();
-  if (_clearanceCookie && !explicitUa) {
-    headers["Cookie"] = headers["Cookie"]
-      ? `${headers["Cookie"]}; ${_clearanceCookie}`
-      : _clearanceCookie;
-  }
   if (!net) return _nodeRequest(method, url, headers, body);
   try {
     return await _chromiumRequest(net, method, url, headers, body);
@@ -699,10 +762,13 @@ function _coreRequest(
   return scheduleWfmRequest<unknown>(
     async (_attemptNumber, ctx): Promise<WfmAttemptOutcome<unknown>> => {
       // Rebuild auth headers after clearance recovery.
-      const attempt = async (useHeaderAuth: boolean): Promise<WfmResponseLike> => {
+      const attempt = async (
+        useHeaderAuth: boolean,
+        rideClearance: boolean,
+      ): Promise<WfmResponseLike> => {
         const token = _getToken();
         const headers: Record<string, string> = {
-          ...WFM_BASE_HEADERS,
+          ..._apiBaseHeaders(),
           ...baseHeaders,
           ...extraHeaders,
         };
@@ -720,7 +786,7 @@ function _coreRequest(
         }
 
         try {
-          return await _request(method, url, headers, body);
+          return await _request(method, url, headers, body, rideClearance);
         } catch (networkErr) {
           throw new WfmApiError(
             `${label} network error: ${normalizeErrorMessage(networkErr)}`,
@@ -731,25 +797,29 @@ function _coreRequest(
 
       const headerAuth = (): boolean => !_headerAuthBroken && !!_getToken();
 
-      let res: WfmResponseLike;
-      try {
-        res = await attempt(headerAuth());
-        if (headerAuth() && (res.status === 401 || res.status === 403)) {
-          const fallback = await attempt(false);
+      const send = async (rideClearance: boolean): Promise<WfmResponseLike> => {
+        let sent = await attempt(headerAuth(), rideClearance);
+        // A Cloudflare block says nothing about the auth style - skip the fallback.
+        if (
+          headerAuth() &&
+          (sent.status === 401 || sent.status === 403) &&
+          !(await _isCloudflareBlock(sent))
+        ) {
+          const fallback = await attempt(false, rideClearance);
           if (fallback.ok) {
             _headerAuthBroken = true;
             log.warn(
-              `[${label}] header auth rejected (${res.status}) but cookie+csrf works - latched`,
+              `[${label}] header auth rejected (${sent.status}) but cookie+csrf works - latched`,
             );
           }
-          res = fallback;
+          sent = fallback;
         }
-        if (!res.ok && (await _shouldReSolveClearance(res))) {
-          // The challenge window can sit open for as long as the user takes.
-          if (await ctx.runUnadmitted(() => _reSolveClearance(label))) {
-            res = await attempt(headerAuth());
-          }
-        }
+        return sent;
+      };
+
+      let res: WfmResponseLike;
+      try {
+        res = await _sendWithClearanceFallback(send, label, ctx);
       } catch (err) {
         return _transportFailure(err, replayable);
       }
@@ -827,16 +897,9 @@ async function _budgetedCoreRequest(
 ): Promise<unknown> {
   if (isAuctionSearchPath(path)) {
     await waitForAuctionSearchSlot(opts.priority);
-    // WFM silently returns empty auctions for browser-like UAs (Chromium/Electron),
-    // so auction searches must identify with the named app UA and enable Crossplay.
-    opts = {
-      ...opts,
-      baseHeaders: {
-        Crossplay: "true",
-        "User-Agent": wfmUserAgent(),
-        ...opts.baseHeaders,
-      },
-    };
+    // Auction searches see every platform. The named app UA they need (WFM
+    // returns empty auctions to browser UAs) is what every API call sends.
+    opts = { ...opts, baseHeaders: { Crossplay: "true", ...opts.baseHeaders } };
   }
   return _coreRequest(baseUrl, method, path, opts);
 }
@@ -859,10 +922,14 @@ export function requestRedirectTarget(
 ): Promise<string | null> {
   const url = BASE_URL + path;
   return scheduleWfmRequest<string | null>(
-    async (): Promise<WfmAttemptOutcome<string | null>> => {
+    async (_attemptNumber, ctx): Promise<WfmAttemptOutcome<string | null>> => {
       let res: WfmResponseLike;
       try {
-        res = await _request("HEAD", url, { ...WFM_BASE_HEADERS }, null);
+        res = await _sendWithClearanceFallback(
+          (rideClearance) => _request("HEAD", url, _apiBaseHeaders(), null, rideClearance),
+          "WFMClient",
+          ctx,
+        );
       } catch (err) {
         return {
           kind: "failure",
@@ -910,6 +977,20 @@ export function requestV2(
   });
 }
 
+/** `_sendWithClearanceFallback` without the challenge window: honest first (the
+ *  held clearance straight away while latched), and a Cloudflare block retries
+ *  once with a clearance that is already held. */
+async function _sendPublicWithHeldClearance(
+  send: (rideClearance: boolean) => Promise<WfmResponseLike>,
+): Promise<WfmResponseLike> {
+  if (_clearanceLatched()) return send(true);
+  const res = await send(false);
+  if (res.ok || !_clearanceCookie || !(await _isCloudflareBlock(res))) return res;
+  const viaClearance = await send(true);
+  if (viaClearance.ok) _clearanceLatchedUntil = Date.now() + CLEARANCE_LATCH_MS;
+  return viaClearance;
+}
+
 /** Anonymous read for public lookups (order books, item details, statistics).
  *  It sends no session and never opens a challenge window, and a 4xx comes back
  *  as data because "no such item" is an answer the caller caches. */
@@ -925,7 +1006,9 @@ export function requestPublicGet(
       let res: WfmResponseLike;
       let body: unknown = null;
       try {
-        res = await _request("GET", url, { ...WFM_BASE_HEADERS, Crossplay: "true" }, null);
+        res = await _sendPublicWithHeldClearance((rideClearance) =>
+          _request("GET", url, { ..._apiBaseHeaders(), Crossplay: "true" }, null, rideClearance),
+        );
         if (res.ok) body = await res.json();
       } catch (err) {
         const error = new WfmApiError(
@@ -964,9 +1047,9 @@ export function requestRaw(
 
   return scheduleWfmRequest<WfmRawResponse>(
     async (_attemptNumber, ctx): Promise<WfmAttemptOutcome<WfmRawResponse>> => {
-      const attempt = async (): Promise<WfmResponseLike> => {
+      const attempt = async (rideClearance: boolean): Promise<WfmResponseLike> => {
         const headers: Record<string, string> = {
-          ...WFM_BASE_HEADERS,
+          ..._apiBaseHeaders(),
           ...extraHeaders,
         };
 
@@ -980,7 +1063,7 @@ export function requestRaw(
         }
 
         try {
-          return await _request(method, url, headers, body);
+          return await _request(method, url, headers, body, rideClearance);
         } catch (networkErr) {
           throw new WfmApiError(
             `WFM network error: ${normalizeErrorMessage(networkErr)}`,
@@ -991,10 +1074,7 @@ export function requestRaw(
 
       let res: WfmResponseLike;
       try {
-        res = await attempt();
-        if (!res.ok && (await _shouldReSolveClearance(res))) {
-          if (await ctx.runUnadmitted(() => _reSolveClearance("WFMClient"))) res = await attempt();
-        }
+        res = await _sendWithClearanceFallback(attempt, "WFMClient", ctx);
       } catch (err) {
         return _transportFailure(err, replayable);
       }
@@ -1051,4 +1131,11 @@ export const __test__ = {
   resetClearanceCooldownForTest(): void {
     _lastClearanceSolveAt = 0;
   },
+  resetClearanceLatchForTest(): void {
+    _clearanceLatchedUntil = 0;
+  },
+  isClearanceLatchedForTest(): boolean {
+    return _clearanceLatched();
+  },
+  CLEARANCE_LATCH_MS,
 };
