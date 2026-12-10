@@ -86,6 +86,8 @@ export interface WfmPresenceState {
   autoActive: boolean;
   /** True while an away rule (idle PC, or Warframe closed) is holding invisible. */
   awayActive: boolean;
+  /** Why the last automatic status push failed; null once one lands. */
+  pushError: string | null;
 }
 
 export interface WfmUserProfile {

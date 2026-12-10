@@ -59,6 +59,7 @@ describe("wfm presence helper", () => {
       expiresAt: 1234,
       autoActive: true,
       awayActive: false,
+      pushError: null,
     });
 
     await refreshWfmPresence();

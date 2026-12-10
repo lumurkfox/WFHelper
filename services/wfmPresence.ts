@@ -20,7 +20,13 @@ export interface WfmPresenceState {
   autoActive: boolean;
   /** True while an away rule (idle PC, or Warframe closed) is holding invisible. */
   awayActive: boolean;
+  /** Why the last automatic push (Auto In Game, away rules) failed; null once one lands.
+   * Manual picks never set it - their failure is thrown back to the caller instead. */
+  pushError: string | null;
 }
+
+/** Outcome of a push. `reason` is null when there is no session to push with. */
+type PushResult = { ok: true } | { ok: false; reason: string | null } | { superseded: true };
 
 /** Which rule currently owns the account status; null means the user does. */
 type PresenceOverride = "auto" | "away" | null;
@@ -41,6 +47,10 @@ let _idleSeconds = 0;
 let _idleAway = false;
 // A manual pick disarms the away rules; the next idle or game edge re-arms them.
 let _awayArmed = true;
+// Bumped by every manual pick. A push that settles after a newer pick is discarded,
+// so an automatic push still on the wire cannot overwrite the user's choice.
+let _pickEpoch = 0;
+let _pushError: string | null = null;
 let _onChange: ((state: WfmPresenceState) => void) | null = null;
 
 // Neither override push expires, so both survive an app quit. The record
@@ -102,6 +112,7 @@ export function getState(): WfmPresenceState {
     expiresAt: _expiresAt,
     autoActive: _override === "auto",
     awayActive: _override === "away",
+    pushError: _pushError,
   };
 }
 
@@ -152,18 +163,25 @@ function _durationFor(status: WfmStatus, auto: boolean): number | null {
   return _holdMinutes * 60;
 }
 
-/** Send a status to WFM and record it as the one we want the account to hold. */
-async function _push(status: WfmStatus, auto = false): Promise<boolean> {
-  if (!wfmSession.getToken()) return false;
+/** Send a status to WFM and record it as the one we want the account to hold.
+ * A manual pick that lands while this is in flight supersedes it: the result is
+ * dropped, whether the push succeeded or failed. */
+async function _push(status: WfmStatus, auto = false): Promise<PushResult> {
+  if (!wfmSession.getToken()) return { ok: false, reason: null };
+  const epoch = _pickEpoch;
   try {
     const result = await wfmSession.setStatus(status, _durationFor(status, auto));
+    if (epoch !== _pickEpoch) return { superseded: true };
     _status = status;
+    _pushError = null;
     _trackDeadline(result.statusUntil);
     _emit();
-    return true;
+    return { ok: true };
   } catch (err) {
-    log.warn(`[WFMPresence] Failed to set status ${status}:`, normalizeErrorMessage(err));
-    return false;
+    if (epoch !== _pickEpoch) return { superseded: true };
+    const reason = normalizeErrorMessage(err);
+    log.warn(`[WFMPresence] Failed to set status ${status}:`, reason);
+    return { ok: false, reason };
   }
 }
 
@@ -217,22 +235,27 @@ async function _applyOverride(): Promise<void> {
   _override = null;
   log.info(`[WFMPresence] ${previous} status ended - restoring status to ${restore}`);
   const restored = await _push(restore);
-  if (restored) _preOverrideStatus = null;
+  if ("ok" in restored && restored.ok) _preOverrideStatus = null;
   _settlePush(restored, previous);
 }
 
 /** A failed push keeps the old override and retries on its own: the game and
  *  idle polls only call in on an edge, so nothing else would try again. */
-function _settlePush(pushed: boolean, previous: PresenceOverride): void {
-  if (!pushed) {
+function _settlePush(pushed: PushResult, previous: PresenceOverride): void {
+  // A manual pick took over mid-push: it owns the override and the retry now.
+  if ("superseded" in pushed) return;
+  if (!pushed.ok) {
     _override = previous;
+    _pushError = pushed.reason ?? NOT_LOGGED_IN;
     _schedulePushRetry();
+    _emit();
     return;
   }
   _clearPushRetry();
   writeOverride();
 }
 
+const NOT_LOGGED_IN = "Not logged in to Warframe.market.";
 const PUSH_RETRY_MS = 60_000;
 let _pushRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -349,9 +372,19 @@ export async function setManualStatus(status: WfmStatus): Promise<void> {
   _override = null;
   _preOverrideStatus = null;
   _awayArmed = false;
+  // Without these, a retry queued by a failed automatic push would fire later and
+  // replace this pick; bumping the epoch also voids any automatic push in flight.
+  _pickEpoch += 1;
+  _clearPushRetry();
   if (hadOverride) writeOverride();
-  const applied = await _push(status);
-  if (!applied) throw new Error("Not logged in to Warframe.market.");
+  const result = await _push(status);
+  if ("superseded" in result) return; // A newer pick owns the outcome.
+  if (!result.ok) {
+    // The override is gone either way; tell the renderer so it stops claiming it.
+    _emit();
+    if (result.reason === null) throw new Error(NOT_LOGGED_IN);
+    throw new Error(`Couldn't update your warframe.market status: ${result.reason}`);
+  }
 }
 
 /** Warframe started or stopped. Edge-triggered by the main-process status poll. */
@@ -378,6 +411,8 @@ export function reset(): void {
   _clearHold();
   _clearPushRetry();
   _status = null;
+  _pushError = null;
+  _pickEpoch += 1;
   _override = null;
   _preOverrideStatus = null;
   _idleSeconds = 0;

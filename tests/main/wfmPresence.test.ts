@@ -517,3 +517,136 @@ describe("wfmPresence push retry", () => {
     expect(setStatus).toHaveBeenLastCalledWith("invisible", null);
   });
 });
+
+describe("wfmPresence manual pick after a failed automatic push", () => {
+  it("cancels the pending retry so ingame never replaces the pick", async () => {
+    const presence = await freshPresence();
+    presence.setOptions({ autoIngameEnabled: true, holdMinutes: 0 });
+    setStatus.mockRejectedValueOnce(new Error("socket closed"));
+    await presence.syncGameRunning(true);
+
+    await presence.setManualStatus("online");
+    setStatus.mockClear();
+    await vi.advanceTimersByTimeAsync(120_000);
+
+    expect(setStatus).not.toHaveBeenCalled();
+    expect(presence.getState()).toMatchObject({ status: "online", autoActive: false });
+  });
+
+  it("ignores an automatic push that fails after the pick was made", async () => {
+    const presence = await freshPresence();
+    presence.setOptions({ autoIngameEnabled: true, holdMinutes: 0 });
+    let failAuto: (err: Error) => void = () => {};
+    setStatus.mockImplementationOnce(() => new Promise((_resolve, reject) => (failAuto = reject)));
+    const autoPush = presence.syncGameRunning(true);
+
+    await presence.setManualStatus("online");
+    failAuto(new Error("WFM WebSocket timeout"));
+    await autoPush;
+    setStatus.mockClear();
+    await vi.advanceTimersByTimeAsync(120_000);
+
+    expect(setStatus).not.toHaveBeenCalled();
+    expect(presence.getState()).toMatchObject({
+      status: "online",
+      autoActive: false,
+      pushError: null,
+    });
+  });
+
+  it("ignores an automatic push that succeeds after the pick was made", async () => {
+    const presence = await freshPresence();
+    presence.setOptions({ autoIngameEnabled: true, holdMinutes: 0 });
+    let finishAuto: (value: { status: string; statusUntil: null }) => void = () => {};
+    setStatus.mockImplementationOnce(() => new Promise((resolve) => (finishAuto = resolve)));
+    const autoPush = presence.syncGameRunning(true);
+
+    await presence.setManualStatus("online");
+    finishAuto({ status: "ingame", statusUntil: null });
+    await autoPush;
+
+    expect(presence.getState()).toMatchObject({ status: "online", autoActive: false });
+  });
+
+  it("still lets a settings toggle apply the rules after a manual pick", async () => {
+    const presence = await freshPresence();
+    presence.setOptions({ autoIngameEnabled: false, holdMinutes: 0 });
+    await presence.syncGameRunning(true);
+    await presence.setManualStatus("online");
+
+    presence.setOptions({ autoIngameEnabled: true, holdMinutes: 0 });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(setStatus).toHaveBeenLastCalledWith("ingame", null);
+    expect(presence.getState().autoActive).toBe(true);
+  });
+});
+
+describe("wfmPresence manual push failure", () => {
+  it("reports the underlying reason instead of claiming a missing login", async () => {
+    const presence = await freshPresence();
+    presence.setOptions({ autoIngameEnabled: false, holdMinutes: 0 });
+    setStatus.mockRejectedValueOnce(new Error("WFM WebSocket timeout"));
+
+    await expect(presence.setManualStatus("online")).rejects.toThrow(
+      "Couldn't update your warframe.market status: WFM WebSocket timeout",
+    );
+    expect(presence.getState().status).toBeNull();
+    expect(presence.getState().pushError).toBeNull();
+  });
+
+  it("keeps the login message when there is no session", async () => {
+    const presence = await freshPresence();
+    getToken.mockReturnValue(null);
+
+    await expect(presence.setManualStatus("online")).rejects.toThrow(
+      "Not logged in to Warframe.market.",
+    );
+  });
+
+  it("does not claim the pick, or a stale override, in the emitted state", async () => {
+    const presence = await freshPresence();
+    const onChange = vi.fn();
+    presence.configure({ onChange });
+    presence.setOptions({ autoIngameEnabled: true, holdMinutes: 0 });
+    await presence.syncGameRunning(true);
+    setStatus.mockRejectedValueOnce(new Error("403"));
+
+    await expect(presence.setManualStatus("online")).rejects.toThrow("403");
+
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: "ingame", autoActive: false }),
+    );
+  });
+});
+
+describe("wfmPresence pushError", () => {
+  it("is set and emitted when an automatic push fails, and cleared when a retry lands", async () => {
+    const presence = await freshPresence();
+    const onChange = vi.fn();
+    presence.configure({ onChange });
+    presence.setOptions({ autoIngameEnabled: true, holdMinutes: 0 });
+    setStatus.mockRejectedValueOnce(new Error("Cloudflare challenge (403)"));
+
+    await presence.syncGameRunning(true);
+    expect(presence.getState().pushError).toBe("Cloudflare challenge (403)");
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ pushError: "Cloudflare challenge (403)" }),
+    );
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(presence.getState()).toMatchObject({ autoActive: true, pushError: null });
+  });
+
+  it("is cleared by a successful manual pick", async () => {
+    const presence = await freshPresence();
+    presence.setOptions({ autoIngameEnabled: true, holdMinutes: 0 });
+    setStatus.mockRejectedValueOnce(new Error("socket closed"));
+    await presence.syncGameRunning(true);
+    expect(presence.getState().pushError).toBe("socket closed");
+
+    await presence.setManualStatus("online");
+
+    expect(presence.getState().pushError).toBeNull();
+  });
+});
