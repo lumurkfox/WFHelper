@@ -8,6 +8,12 @@ import { marketViewState, setMarketViewState } from "../../stores/market.js";
 import { addToast } from "../../stores/toasts.js";
 import type { WfmStatus } from "../../types/market.js";
 
+/** The toast template adds its own sentence break after the error. */
+function trimTrailingPeriods(text: string): string {
+  const trimmed = text.replace(/[\s.]+$/, "");
+  return trimmed || text.trim();
+}
+
 /** Manual presence pick. Shared so the Market tab and the titlebar pill cannot
  *  drift on what a pick does to the auto rules. The store never takes the pick
  *  itself: success and refusal alike re-read what main last had confirmed. */
@@ -25,7 +31,7 @@ export async function setWfmStatus(status: WfmStatus): Promise<void> {
     addToast({
       level: "warning",
       title: get(tr)("market.statusNotChangedTitle"),
-      message: get(tr)("market.statusNotChanged", { error: failure }),
+      message: get(tr)("market.statusNotChanged", { error: trimTrailingPeriods(failure) }),
       durationMs: 10000,
     });
   }
