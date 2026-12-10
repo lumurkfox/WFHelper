@@ -49,9 +49,9 @@
 {#if $marketSession.loggedIn}
   <div bind:this={pill} class="relative" data-wfm-status-pill>
     <button
-      class="inline-flex min-w-0 items-center gap-1 rounded border bg-surface-hover px-2 py-0.5 text-[10px] text-text-muted transition-colors duration-150 hover:text-text-secondary {pushError
-        ? 'border-warning'
-        : 'border-border-subtle hover:border-border'}"
+      class="inline-flex min-w-0 items-center gap-1 rounded border px-2 py-0.5 text-[10px] text-text-muted transition-colors duration-150 hover:text-text-secondary {pushError
+        ? 'border-warning bg-warning/10'
+        : 'border-border-subtle bg-surface-hover hover:border-border'}"
       title={pushError
         ? $tr("market.statusPushFailedPill", { error: pushError })
         : $tr("market.wfmTitle")}
