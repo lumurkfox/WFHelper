@@ -21,6 +21,7 @@
   const status = $derived($marketViewState.status);
   const label = $derived(status ? $tr(STATUS_LABEL_KEYS[status]) : $tr("common.unknown"));
   const dotClass = $derived(status ? STATUS_DOT_CLASSES[status] : "bg-text-muted");
+  const pushError = $derived($marketViewState.statusPushError);
   const autoNote = $derived(
     $marketViewState.statusAutoActive
       ? $tr("market.followingGame")
@@ -49,14 +50,20 @@
   <div bind:this={pill} class="relative" data-wfm-status-pill>
     <button
       class="inline-flex min-w-0 items-center gap-1 rounded border border-border-subtle bg-surface-hover px-2 py-0.5 text-[10px] text-text-muted transition-colors duration-150 hover:border-border hover:text-text-secondary"
-      title={$tr("market.wfmTitle")}
+      title={pushError
+        ? $tr("market.statusPushFailedPill", { error: pushError })
+        : $tr("market.wfmTitle")}
       aria-haspopup="dialog"
       aria-expanded={open}
       data-wfm-status-current={status ?? ""}
+      data-wfm-push-error={pushError ? "" : undefined}
       onclick={() => (open = !open)}
     >
       <span class="inline-block h-1.5 w-1.5 shrink-0 rounded-full {dotClass}"></span>
       <span class="overflow-hidden text-ellipsis whitespace-nowrap">{label}</span>
+      {#if pushError}
+        <span class="shrink-0 font-bold text-warning" aria-hidden="true">!</span>
+      {/if}
       {#if autoNote}
         <span class="max-w-32 overflow-hidden text-ellipsis whitespace-nowrap opacity-70"
           >{autoNote}</span

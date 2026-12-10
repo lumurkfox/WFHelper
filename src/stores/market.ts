@@ -41,6 +41,8 @@ interface MarketViewState {
   statusAutoActive: boolean;
   /** True while an away rule is holding the status invisible. */
   statusAwayActive: boolean;
+  /** Why warframe.market refused the last automatic status change; null when none is outstanding. */
+  statusPushError: string | null;
   ordersLastFetch: number;
   contractsLastFetch: number;
 }
@@ -51,6 +53,7 @@ const DEFAULT_MARKET_VIEW_STATE: MarketViewState = {
   statusExpiresAt: null,
   statusAutoActive: false,
   statusAwayActive: false,
+  statusPushError: null,
   ordersLastFetch: 0,
   contractsLastFetch: 0,
 };
@@ -108,6 +111,7 @@ export function clearMarketAccountState(): void {
     statusExpiresAt: null,
     statusAutoActive: false,
     statusAwayActive: false,
+    statusPushError: null,
   });
   resetMarketFetchTimes();
 }

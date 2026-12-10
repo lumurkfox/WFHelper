@@ -1,25 +1,42 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { get } from "svelte/store";
 
-const mocks = vi.hoisted(() => ({ invoke: vi.fn(), tradeInvoke: vi.fn() }));
+const mocks = vi.hoisted(() => ({ invoke: vi.fn(), tradeInvoke: vi.fn(), addToast: vi.fn() }));
 
 vi.mock("../../../src/lib/ipc.js", () => ({
   invoke: mocks.invoke,
   tradeInvoke: mocks.tradeInvoke,
 }));
 
+vi.mock("../../../src/stores/toasts.js", () => ({ addToast: mocks.addToast }));
+
+import { handleWfmNotification } from "../../../src/lib/wfmNotifications.js";
 import { refreshWfmPresence, setWfmStatus } from "../../../src/lib/wfm/presence.js";
 import { marketViewState, setMarketViewState } from "../../../src/stores/market.js";
+import type { WfmPresenceState } from "../../../src/types/market.js";
+
+function presence(patch: Partial<WfmPresenceState> = {}): WfmPresenceState {
+  return {
+    status: null,
+    expiresAt: null,
+    autoActive: false,
+    awayActive: false,
+    pushError: null,
+    ...patch,
+  };
+}
 
 describe("wfm presence helper", () => {
   beforeEach(() => {
     mocks.invoke.mockReset();
     mocks.tradeInvoke.mockReset();
+    mocks.addToast.mockReset();
     setMarketViewState({
       status: null,
       statusExpiresAt: null,
       statusAutoActive: false,
       statusAwayActive: false,
+      statusPushError: null,
     });
   });
 
@@ -49,8 +66,43 @@ describe("wfm presence helper", () => {
     setMarketViewState({ status: "online" });
     mocks.tradeInvoke.mockRejectedValue(new Error("offline"));
 
+    mocks.invoke.mockResolvedValue(presence({ status: "online" }));
+
     await expect(setWfmStatus("invisible")).resolves.toBeUndefined();
     expect(get(marketViewState).status).toBe("online");
+    expect(mocks.addToast).toHaveBeenCalledWith(expect.objectContaining({ level: "warning" }));
+  });
+
+  it("keeps the old status, warns and re-reads when warframe.market refuses the pick", async () => {
+    setMarketViewState({ status: "online", statusAutoActive: true });
+    mocks.tradeInvoke.mockResolvedValue({
+      error: "Couldn't update your warframe.market status: rate limited",
+    });
+    mocks.invoke.mockResolvedValue(presence({ status: "ingame", autoActive: true }));
+
+    await setWfmStatus("invisible");
+
+    expect(mocks.addToast).toHaveBeenCalledTimes(1);
+    const toast = mocks.addToast.mock.calls[0][0];
+    expect(toast.level).toBe("warning");
+    expect(toast.title).toBe("Status not changed");
+    expect(toast.message).toContain("rate limited");
+    expect(toast.message).toContain("try again");
+    expect(mocks.invoke).toHaveBeenCalledWith("wfmPresenceState");
+    // The re-read shows what warframe.market really holds, not the pick.
+    const state = get(marketViewState);
+    expect(state.status).toBe("ingame");
+    expect(state.statusAutoActive).toBe(true);
+  });
+
+  it("does not warn when the pick lands", async () => {
+    setMarketViewState({ status: "online", statusPushError: "old failure" });
+    mocks.tradeInvoke.mockResolvedValue({ status: "invisible" });
+
+    await setWfmStatus("invisible");
+
+    expect(mocks.addToast).not.toHaveBeenCalled();
+    expect(get(marketViewState).statusPushError).toBeNull();
   });
 
   it("applies every field of a presence read", async () => {
@@ -68,6 +120,22 @@ describe("wfm presence helper", () => {
     expect(state.status).toBe("ingame");
     expect(state.statusExpiresAt).toBe(1234);
     expect(state.statusAutoActive).toBe(true);
+    expect(state.statusPushError).toBeNull();
+  });
+
+  it("carries a failed automatic push into the store from a read and from a broadcast", async () => {
+    mocks.invoke.mockResolvedValue(presence({ status: "online", pushError: "rate limited" }));
+    await refreshWfmPresence();
+    expect(get(marketViewState).statusPushError).toBe("rate limited");
+
+    handleWfmNotification({ type: "presence", ...presence({ status: "online" }) }, (key) => key);
+    expect(get(marketViewState).statusPushError).toBeNull();
+
+    handleWfmNotification(
+      { type: "presence", ...presence({ status: "online", pushError: "offline" }) },
+      (key) => key,
+    );
+    expect(get(marketViewState).statusPushError).toBe("offline");
   });
 
   it("leaves the store alone when the presence read fails", async () => {
