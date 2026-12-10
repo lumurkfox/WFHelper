@@ -230,12 +230,14 @@ function register(): void {
       const posArr = stringArray(positiveWfmNames, MAX_AUCTION_STATS, 100);
       const negArr = stringArray(negativeWfmNames, MAX_AUCTION_STATS, 100);
 
-      return wfmRivenSearch.searchSimilarRivens(slug, {
+      const result = await wfmRivenSearch.searchSimilarRivens(slug, {
         limit: 2000,
         positiveStats: posArr.length > 0 ? posArr : undefined,
         negativeStats: negArr.length > 0 ? negArr : undefined,
         fullCoverage: fullCoverage === true,
       });
+      // The wire shape stays a listing array until the renderer can show an unavailable status.
+      return result.status === "ok" ? result.listings : [];
     },
   );
 

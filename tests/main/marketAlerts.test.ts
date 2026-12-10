@@ -8,6 +8,8 @@ let tmpDir: string;
 const mocks = vi.hoisted(() => ({
   requestMock: vi.fn<(method: string, path: string, opts?: unknown) => Promise<unknown>>(),
   requestV2Mock: vi.fn<(method: string, path: string, opts?: unknown) => Promise<unknown>>(),
+  /** Whether the mocked search answered over the clearance path. */
+  viaClearance: { value: false },
   healthMock: vi.fn<() => { state: "ok" | "backoff" | "degraded"; recentFailures: number }>(),
   dispatchMock: vi.fn(
     (_payload: { source: string; title: string; body: string }, deliverNative?: () => void) => {
@@ -29,6 +31,10 @@ vi.mock("electron", () => ({
 vi.mock("../../services/wfmClient", () => ({
   request: mocks.requestMock,
   requestV2: mocks.requestV2Mock,
+  requestWithClearanceInfo: async (method: string, path: string, opts?: unknown) => ({
+    body: await mocks.requestMock(method, path, opts),
+    viaClearance: mocks.viaClearance.value,
+  }),
 }));
 
 vi.mock("../../services/wfmScheduler", () => ({
@@ -191,6 +197,7 @@ beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "market-alerts-"));
   mocks.requestMock.mockReset();
   mocks.requestV2Mock.mockReset();
+  mocks.viaClearance.value = false;
   mocks.healthMock.mockReset();
   mocks.healthMock.mockReturnValue({ state: "ok", recentFailures: 0 });
   mocks.dispatchMock.mockClear();
@@ -731,6 +738,110 @@ describe("riven rule evaluation", () => {
     const hits = getMarketAlertHits();
     expect(hits).toHaveLength(1);
     expect(hits[0].url).toContain("unspliced");
+  });
+});
+
+describe("riven check when warframe.market did not really answer", () => {
+  const readSeen = (): string =>
+    fs.readFileSync(path.join(tmpDir, "market-alert-seen.json"), "utf8");
+
+  async function firstHitThenQuiet(): Promise<void> {
+    vi.useFakeTimers();
+    mocks.requestMock.mockResolvedValue(auctionPayload([{ id: "first" }]));
+    saveOk(rivenRuleRaw({ noCooldown: true }));
+    initEngine();
+    await runMarketAlertTickForTest();
+    expect(getMarketAlertHits()).toHaveLength(1);
+    mocks.dispatchMock.mockClear();
+    deliverMock.mockClear();
+    // The clock moves without firing the engine's own interval: ticks are driven by hand.
+    vi.setSystemTime(Date.now() + 4 * 60_000);
+  }
+
+  it("skips the cycle on an empty answer over the clearance path, leaving alert state alone", async () => {
+    await firstHitThenQuiet();
+    const hitsBefore = getMarketAlertHits();
+    const seenBefore = readSeen();
+
+    mocks.viaClearance.value = true;
+    mocks.requestMock.mockResolvedValue(auctionPayload([]));
+    await runMarketAlertTickForTest();
+
+    expect(mocks.requestMock).toHaveBeenCalledTimes(2);
+    expect(mocks.dispatchMock).not.toHaveBeenCalled();
+    expect(deliverMock).not.toHaveBeenCalled();
+    expect(getMarketAlertHits()).toEqual(hitsBefore);
+    expect(readSeen()).toBe(seenBefore);
+    // Reported as a failed check (visible, backed off), never as a clean empty one.
+    expect(getMarketAlertEngineStatus().lastError).toMatch(/no riven listings/);
+  });
+
+  it("does not mark the check as done: a later real answer still alerts", async () => {
+    await firstHitThenQuiet();
+    mocks.viaClearance.value = true;
+    mocks.requestMock.mockResolvedValue(auctionPayload([]));
+    await runMarketAlertTickForTest();
+
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    mocks.viaClearance.value = false;
+    mocks.requestMock.mockResolvedValue(auctionPayload([{ id: "second" }]));
+    await runMarketAlertTickForTest();
+
+    expect(mocks.dispatchMock).toHaveBeenCalledTimes(1);
+    expect(getMarketAlertHits().map((hit) => hit.url)).toContain(
+      "https://warframe.market/auction/second",
+    );
+    expect(getMarketAlertEngineStatus().lastError).toBeNull();
+  });
+
+  it("treats a real empty answer on the honest path as a clean check", async () => {
+    await firstHitThenQuiet();
+    const hitsBefore = getMarketAlertHits();
+    const seenBefore = readSeen();
+
+    mocks.requestMock.mockResolvedValue(auctionPayload([]));
+    await runMarketAlertTickForTest();
+
+    expect(mocks.dispatchMock).not.toHaveBeenCalled();
+    expect(getMarketAlertHits()).toEqual(hitsBefore);
+    expect(readSeen()).toBe(seenBefore);
+    expect(getMarketAlertEngineStatus().lastError).toBeNull();
+  });
+
+  it("still fires on listings that came over the clearance path", async () => {
+    vi.useFakeTimers();
+    mocks.viaClearance.value = true;
+    mocks.requestMock.mockResolvedValue(auctionPayload([{ id: "via-clearance" }]));
+    saveOk(rivenRuleRaw());
+    initEngine();
+    await runMarketAlertTickForTest();
+
+    expect(mocks.dispatchMock).toHaveBeenCalledTimes(1);
+    expect(getMarketAlertHits()).toHaveLength(1);
+    expect(getMarketAlertEngineStatus().lastError).toBeNull();
+  });
+
+  it("keeps the cycle when the search errors out: no hit, no notification, error shown", async () => {
+    vi.useFakeTimers();
+    mocks.requestMock.mockRejectedValue(new Error("WFM request timeout"));
+    saveOk(rivenRuleRaw());
+    initEngine();
+    await runMarketAlertTickForTest();
+
+    expect(mocks.dispatchMock).not.toHaveBeenCalled();
+    expect(getMarketAlertHits()).toEqual([]);
+    expect(getMarketAlertEngineStatus().lastError).toBe("WFM request timeout");
+  });
+
+  it("test-fire reports the unanswered search instead of 'no current matches'", async () => {
+    mocks.viaClearance.value = true;
+    mocks.requestMock.mockResolvedValue(auctionPayload([]));
+    saveOk(rivenRuleRaw());
+
+    const result = await testFireMarketAlertRule("rule-riven");
+
+    expect(result.ok).toBe(false);
+    expect(mocks.dispatchMock).not.toHaveBeenCalled();
   });
 });
 

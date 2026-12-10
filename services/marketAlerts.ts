@@ -262,9 +262,11 @@ function noteRequest(): void {
   while (_requestTimes.length > 0 && _requestTimes[0] <= cutoff) _requestTimes.shift();
 }
 
-async function wfmGet(path: string): Promise<unknown> {
+/** The riven search with the path it answered on. WFM serves an empty auction list
+ *  on the clearance path whatever exists, so the caller must not read that as "no listings". */
+async function wfmGetTracked(path: string): Promise<wfmClient.WfmTrackedResponse> {
   noteRequest();
-  return wfmClient.request("GET", path, { priority: "background" });
+  return wfmClient.requestWithClearanceInfo("GET", path, { priority: "background" });
 }
 
 // Item order books only exist on v2 now: v1 /items/{slug}/orders answers 403 "Deprecated".
@@ -635,8 +637,16 @@ interface EvalOutcome {
 
 async function evaluateRule(rule: MarketAlertRule, skipDedup: boolean): Promise<EvalOutcome> {
   if (rule.kind === "riven" && rule.riven) {
-    const raw = await wfmGet(buildRivenSearchPath(rule.riven));
-    const auctions = parseAuctionViews(raw).filter(
+    const { body: raw, viaClearance } = await wfmGetTracked(buildRivenSearchPath(rule.riven));
+    const found = parseAuctionViews(raw);
+    // Thrown, so the rule takes the existing failed-check path: no hits, no seen
+    // marks, no notification, backoff and one warn line.
+    if (found.length === 0 && viaClearance) {
+      throw new Error(
+        "warframe.market sent no riven listings (empty answer on the clearance path); check skipped",
+      );
+    }
+    const auctions = found.filter(
       (a) => !isOwnListing(a.seller) && matchRivenAuction(rule.riven as RivenAlertMatch, a),
     );
     const keyed = auctions.map((a) => ({ key: seenKey(a.id, a.platinum), auction: a }));

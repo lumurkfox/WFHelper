@@ -8,12 +8,12 @@ import type {
   WfmAuctionCreatePayload,
   WfmAuctionUpdatePayload,
 } from "./wfmTypes";
-import { unwrapWfmResponse } from "./wfmTypes";
+import { unwrapWfmResponse, WfmApiError } from "./wfmTypes";
 import * as wfmClient from "./wfmClient";
 
 const log = withScope("wfmRivenSearch");
 
-interface WfmRivenListing {
+export interface WfmRivenListing {
   id: string;
   seller: string;
   sellerStatus: string | null;
@@ -119,6 +119,35 @@ export function rivenStatSearchParams(
   return params;
 }
 
+/** Why WFM did not really answer a riven search. "clearance-empty": the empty
+ *  answer came over the browser-UA clearance path, where WFM serves an empty
+ *  auction list whatever exists, so it cannot be told from "no listings". */
+export type RivenSearchUnavailableReason =
+  | "clearance-empty"
+  | "timeout"
+  | "refused"
+  | "challenge"
+  | "failed";
+
+/** A real answer (a real empty one included) or an honest "WFM did not answer".
+ *  Unavailable carries no listings, so a consumer must handle it explicitly
+ *  instead of rendering an empty list as "no listings". */
+export type RivenSearchResult =
+  | { status: "ok"; listings: WfmRivenListing[] }
+  | { status: "unavailable"; reason: RivenSearchUnavailableReason };
+
+const REFUSED_STATUSES: ReadonlySet<number> = new Set([401, 403, 429]);
+
+function classifySearchError(err: unknown): RivenSearchUnavailableReason {
+  if (err instanceof wfmClient.WfmChallengeError) return "challenge";
+  if (err instanceof WfmApiError) {
+    if (err.cause instanceof WfmApiError && err.cause.code === "WFM_TIMEOUT") return "timeout";
+    if (err.code === "WFM_QUEUE_FULL" || err.code === "WFM_RATE_LIMITED") return "refused";
+    if (err.status !== undefined && REFUSED_STATUSES.has(err.status)) return "refused";
+  }
+  return "failed";
+}
+
 /** Split capped large result sets by polarity and sort direction for full coverage. */
 export async function searchSimilarRivens(
   weaponSlug: string,
@@ -128,7 +157,7 @@ export async function searchSimilarRivens(
     negativeStats?: string[];
     fullCoverage?: boolean;
   },
-): Promise<WfmRivenListing[]> {
+): Promise<RivenSearchResult> {
   const limit = opts?.limit ?? 6;
   const posStats = opts?.positiveStats ?? [];
   const negStats = opts?.negativeStats ?? [];
@@ -148,7 +177,7 @@ export async function searchSimilarRivens(
   // Check cache
   const cached = _cache.get(cacheKey);
   if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
-    return cached.listings.slice(0, limit);
+    return { status: "ok", listings: cached.listings.slice(0, limit) };
   }
 
   try {
@@ -156,6 +185,14 @@ export async function searchSimilarRivens(
 
     const seenIds = new Set<string>();
     const allListings: WfmRivenListing[] = [];
+
+    // Every call that answered; the empty-via-clearance rule needs all of them.
+    let allViaClearance = true;
+    const searchAuctions = async (path: string): Promise<WfmRawAuction[]> => {
+      const { body, viaClearance } = await wfmClient.requestWithClearanceInfo("GET", path);
+      if (!viaClearance) allViaClearance = false;
+      return unwrapWfmResponse<WfmAuctionSearchPayload>(body)?.auctions || [];
+    };
 
     const addAuctions = (auctions: WfmRawAuction[]) => {
       for (const l of parseAuctions(auctions)) {
@@ -168,10 +205,7 @@ export async function searchSimilarRivens(
 
     // First, try a quick unfiltered price_asc to gauge result count.
     const quickPath = `/auctions/search?type=riven&weapon_url_name=${encodeURIComponent(weaponSlug)}${statParams}&sort_by=price_asc`;
-    const quickPayload = unwrapWfmResponse<WfmAuctionSearchPayload>(
-      await wfmClient.request("GET", quickPath),
-    );
-    const quickAuctions = quickPayload?.auctions || [];
+    const quickAuctions = await searchAuctions(quickPath);
     addAuctions(quickAuctions);
 
     if (fullCoverage && quickAuctions.length >= 95) {
@@ -181,19 +215,18 @@ export async function searchSimilarRivens(
           const path =
             `/auctions/search?type=riven&weapon_url_name=${encodeURIComponent(weaponSlug)}` +
             `&polarity=${pol}${statParams}&sort_by=${sort}`;
-          const payload = unwrapWfmResponse<WfmAuctionSearchPayload>(
-            await wfmClient.request("GET", path),
-          );
-          addAuctions(payload?.auctions || []);
+          addAuctions(await searchAuctions(path));
         }
       }
     } else if (quickAuctions.length > 0) {
       // Small pool - also fetch price_desc just in case (under WFM's 100-result cap).
       const descPath = `/auctions/search?type=riven&weapon_url_name=${encodeURIComponent(weaponSlug)}${statParams}&sort_by=price_desc`;
-      const descPayload = unwrapWfmResponse<WfmAuctionSearchPayload>(
-        await wfmClient.request("GET", descPath),
-      );
-      addAuctions(descPayload?.auctions || []);
+      addAuctions(await searchAuctions(descPath));
+    }
+
+    if (allListings.length === 0 && allViaClearance) {
+      log.warn(`[WfmRivenSearch] Search unavailable for "${weaponSlug}": clearance-empty`);
+      return { status: "unavailable", reason: "clearance-empty" };
     }
 
     // Cache the full result
@@ -201,11 +234,12 @@ export async function searchSimilarRivens(
     pruneCache();
 
     log.info(`[WfmRivenSearch] Found ${allListings.length} auctions for "${weaponSlug}"`);
-    return allListings.slice(0, limit);
+    return { status: "ok", listings: allListings.slice(0, limit) };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    log.warn(`[WfmRivenSearch] Search failed for "${weaponSlug}":`, msg);
-    return [];
+    const reason = classifySearchError(err);
+    log.warn(`[WfmRivenSearch] Search unavailable for "${weaponSlug}": ${reason}:`, msg);
+    return { status: "unavailable", reason };
   }
 }
 
