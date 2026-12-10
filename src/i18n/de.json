@@ -1629,6 +1629,7 @@
   "titlebar.logoAlt": "Logo",
   "titlebar.maximize": "Maximieren",
   "titlebar.minimize": "Minimieren",
+  "titlebar.refreshData": "WF-Daten jetzt aktualisieren",
   "titlebar.status.accessDenied": "WF läuft als Admin, nicht lesbar",
   "titlebar.status.memoryBlocked": "Linux blockiert WF-Lesen",
   "titlebar.status.dataMissing": "WF-Daten fehlen",

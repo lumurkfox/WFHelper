@@ -11,6 +11,8 @@
   import { themeSettings } from "../stores/theme.js";
   import { DEFAULT_APP_NAME } from "../config/themeDefaults.js";
   import type { HelperStatus } from "../types/ipc.js";
+  import { inventoryData } from "../stores/data.js";
+  import type { InventoryExportError } from "../../config/shared/inventorySource.js";
 
   const HELPER_STATUS_POLL_MS = 5_000;
   const INVENTORY_OLD_MS = 60 * 60 * 1000;
@@ -86,6 +88,67 @@
     : computeHelperDotClass(helperStatus, helperInventoryIsOld);
   $: helperDotPulse = !withoutInventory && (helperStatus?.running ?? false);
 
+  let refreshing = false;
+  $: refreshDisabled = withoutInventory || refreshing || (helperStatus?.running ?? false);
+
+  async function forceRefresh(): Promise<void> {
+    if (refreshDisabled) return;
+    refreshing = true;
+    if (helperStatus) helperStatus = { ...helperStatus, running: true };
+    try {
+      await invoke("runHelperNow");
+    } catch {
+      // Status poll below reports the outcome.
+    } finally {
+      refreshing = false;
+      invoke("getHelperStatus")
+        .then((status) => {
+          helperStatus = status;
+        })
+        .catch(() => {});
+    }
+  }
+
+  const EXPORT_ERROR_KEYS: Record<InventoryExportError, MessageKey> = {
+    noInventory: "app.noInventoryLoaded",
+    noWindow: "analysis.err.noWindow",
+    writeFailed: "analysis.err.exportWrite",
+  };
+  const EXPORT_MESSAGE_MS = 4_000;
+
+  let exporting = false;
+  let exportMessage = "";
+  let exportMessageIsError = false;
+  let exportMessageTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function showExportMessage(text: string, isError: boolean): void {
+    exportMessage = text;
+    exportMessageIsError = isError;
+    if (exportMessageTimer) clearTimeout(exportMessageTimer);
+    exportMessageTimer = setTimeout(() => {
+      exportMessage = "";
+      exportMessageTimer = null;
+    }, EXPORT_MESSAGE_MS);
+  }
+
+  async function exportJson(): Promise<void> {
+    if (exporting) return;
+    exporting = true;
+    try {
+      const result = await invoke("exportInventory");
+      if (result.error) {
+        const error = $tr(EXPORT_ERROR_KEYS[result.error]);
+        showExportMessage($tr("analysis.exportFailed", { error }), true);
+      } else if (result.saved) {
+        showExportMessage($tr("analysis.exportSaved", { path: result.path ?? "" }), false);
+      }
+    } catch {
+      showExportMessage($tr("analysis.exportUnavailable"), true);
+    } finally {
+      exporting = false;
+    }
+  }
+
   onMount(() => {
     let sourceUpdated = false;
     const unsubscribe = on("inventory-status-updated", (status) => {
@@ -109,6 +172,7 @@
     return () => {
       unsubscribe();
       stop();
+      if (exportMessageTimer) clearTimeout(exportMessageTimer);
     };
   });
 </script>
@@ -138,6 +202,57 @@
         >{helperStatusText}</span
       >
     </span>
+    {#if !withoutInventory}
+      <button
+        class="app-region-no-drag flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded border border-border-subtle bg-surface-hover text-text-muted transition-[color,background-color] duration-150 hover:bg-bg-hover hover:text-text-primary disabled:cursor-default disabled:opacity-50"
+        title={$tr("titlebar.refreshData")}
+        aria-label={$tr("titlebar.refreshData")}
+        disabled={refreshDisabled}
+        on:click={forceRefresh}
+      >
+        <svg
+          class="h-3 w-3 {refreshDisabled ? 'animate-spin' : ''}"
+          viewBox="0 0 12 12"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M10 6a4 4 0 1 1-1.2-2.85" />
+          <polyline points="9.2,1.2 9.2,3.4 7,3.4" />
+        </svg>
+      </button>
+    {/if}
+    <button
+      class="app-region-no-drag flex h-5 shrink-0 cursor-pointer items-center gap-1 rounded border border-border-subtle bg-surface-hover px-1.5 text-[10px] text-text-muted transition-[color,background-color] duration-150 hover:bg-bg-hover hover:text-text-primary disabled:cursor-default disabled:opacity-50"
+      title={$tr("settings.exportInventoryHint")}
+      disabled={exporting || !$inventoryData}
+      on:click={() => void exportJson()}
+    >
+      <svg
+        class="h-3 w-3"
+        viewBox="0 0 12 12"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M6 1.5v6" />
+        <polyline points="3.5,5 6,7.5 8.5,5" />
+        <path d="M2 8.5v2h8v-2" />
+      </svg>
+      {$tr("analysis.exportJson")}
+    </button>
+    {#if exportMessage}
+      <span
+        class="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap max-w-64 text-[10px] {exportMessageIsError
+          ? 'text-danger'
+          : 'text-success'}"
+        title={exportMessage}>{exportMessage}</span
+      >
+    {/if}
   </div>
   <!-- ml-auto, because justify-between centres a third child. -->
   <div class="app-region-no-drag ml-auto flex items-center pr-2">
