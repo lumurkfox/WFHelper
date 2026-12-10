@@ -40,17 +40,40 @@ describe("wfm presence helper", () => {
     });
   });
 
-  it("sends the pick and drops the auto flags", async () => {
+  it("sends the pick and takes main's confirmed state", async () => {
     setMarketViewState({ status: "online", statusAutoActive: true, statusAwayActive: true });
     mocks.tradeInvoke.mockResolvedValue({ status: "invisible" });
+    mocks.invoke.mockResolvedValue(presence({ status: "invisible" }));
 
     await setWfmStatus("invisible");
 
     expect(mocks.tradeInvoke).toHaveBeenCalledWith("wfmSetStatus", "invisible");
+    expect(mocks.invoke).toHaveBeenCalledWith("wfmPresenceState");
     const state = get(marketViewState);
     expect(state.status).toBe("invisible");
     expect(state.statusAutoActive).toBe(false);
     expect(state.statusAwayActive).toBe(false);
+  });
+
+  it("ends on main's state when an older pick resolves after a newer one failed", async () => {
+    setMarketViewState({ status: "online" });
+    let finishFirst: (value: { status: string }) => void = () => {};
+    mocks.tradeInvoke
+      .mockImplementationOnce(() => new Promise((resolve) => (finishFirst = resolve)))
+      .mockRejectedValueOnce(new Error("rate limited"));
+    // Main never recorded either pick: it still holds what was last confirmed.
+    mocks.invoke.mockResolvedValue(presence({ status: "online" }));
+
+    const first = setWfmStatus("invisible");
+    await setWfmStatus("ingame");
+    expect(mocks.addToast).toHaveBeenCalledTimes(1);
+
+    // The superseded pick comes back in the success shape.
+    finishFirst({ status: "invisible" });
+    await first;
+
+    expect(get(marketViewState).status).toBe("online");
+    expect(mocks.addToast).toHaveBeenCalledTimes(1);
   });
 
   it("skips the call when the status already matches", async () => {
@@ -98,6 +121,7 @@ describe("wfm presence helper", () => {
   it("does not warn when the pick lands", async () => {
     setMarketViewState({ status: "online", statusPushError: "old failure" });
     mocks.tradeInvoke.mockResolvedValue({ status: "invisible" });
+    mocks.invoke.mockResolvedValue(presence({ status: "invisible" }));
 
     await setWfmStatus("invisible");
 

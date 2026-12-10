@@ -164,18 +164,20 @@ function _durationFor(status: WfmStatus, auto: boolean): number | null {
 }
 
 /** Send a status to WFM and record it as the one we want the account to hold.
- * A manual pick that lands while this is in flight supersedes it: the result is
- * dropped, whether the push succeeded or failed. */
+ * A manual pick that lands while this is in flight supersedes it: the override
+ * and retry bookkeeping is skipped, whether the push succeeded or failed. A push
+ * the server confirmed is still a fact about the account, so the last
+ * acknowledgement wins and is recorded whatever the epoch. */
 async function _push(status: WfmStatus, auto = false): Promise<PushResult> {
   if (!wfmSession.getToken()) return { ok: false, reason: null };
   const epoch = _pickEpoch;
   try {
     const result = await wfmSession.setStatus(status, _durationFor(status, auto));
-    if (epoch !== _pickEpoch) return { superseded: true };
     _status = status;
     _pushError = null;
     _trackDeadline(result.statusUntil);
     _emit();
+    if (epoch !== _pickEpoch) return { superseded: true };
     return { ok: true };
   } catch (err) {
     if (epoch !== _pickEpoch) return { superseded: true };
@@ -376,6 +378,8 @@ export async function setManualStatus(status: WfmStatus): Promise<void> {
   // replace this pick; bumping the epoch also voids any automatic push in flight.
   _pickEpoch += 1;
   _clearPushRetry();
+  // The failure it described is no longer retried: the pick took over.
+  _pushError = null;
   if (hadOverride) writeOverride();
   const result = await _push(status);
   if ("superseded" in result) return; // A newer pick owns the outcome.
