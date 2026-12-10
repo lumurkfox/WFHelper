@@ -199,7 +199,7 @@ describe("overlay vaulting", () => {
   });
 
   it("gives Forma no vaulting tag although its relic pool resolved one", async () => {
-    for (const name of ["Forma Blueprint", "2X Forma Blueprint"]) {
+    for (const name of ["Forma Blueprint", "2X Forma Blueprint", "forma blueprint"]) {
       const item = await scanWithInventory([], [], {}, name, { vaulted: false });
       expect("vaulted" in (item ?? {}), name).toBe(false);
     }

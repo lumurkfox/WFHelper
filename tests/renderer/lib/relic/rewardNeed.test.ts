@@ -214,7 +214,10 @@ describe("a relic whose only unsettled reward is Forma Blueprint", () => {
     expect(isRewardNeeded(makeReward({ ...bare, name: "Forma Blueprint" }), ctx)).toBe(false);
     expect(isRewardNeeded(makeReward({ ...bare, name: "2X Forma Blueprint" }), ctx)).toBe(false);
     expect(
-      isRewardNeeded(makeReward({ ...bare, name: "Forma", urlName: "forma_blueprint" }), makeContext()),
+      isRewardNeeded(
+        makeReward({ ...bare, name: "Forma", urlName: "forma_blueprint" }),
+        makeContext(),
+      ),
     ).toBe(false);
   });
 
@@ -228,5 +231,80 @@ describe("a relic whose only unsettled reward is Forma Blueprint", () => {
     const group = groupOf([makeReward(), FORMA_REWARD]);
     expect(isRewardNeeded(makeReward(), ctx)).toBe(true);
     expect(groupHasNeededReward(group, ctx)).toBe(true);
+  });
+});
+
+// #63 follow-up: Forma is not the only reward no build ever claims. Consumables and
+// resources are never collection targets, so a relic offering one is not "needed" for it.
+describe("a relic whose only unheld reward is a consumable", () => {
+  const CONSUMABLES: Array<[string, Partial<RelicReward>]> = [
+    [
+      "Kuva",
+      { name: "1200X Kuva", uniqueName: "/Lotus/Types/Items/MiscItems/Kuva", urlName: null },
+    ],
+    [
+      "Riven Sliver",
+      {
+        name: "Riven Sliver",
+        uniqueName: "/Lotus/Types/Items/MiscItems/RivenFragment",
+        urlName: null,
+      },
+    ],
+    [
+      "Exilus Weapon Adapter Blueprint",
+      {
+        name: "Exilus Weapon Adapter Blueprint",
+        uniqueName: "/Lotus/Types/Recipes/Components/WeaponUtilityUnlockerBlueprint",
+        urlName: null,
+      },
+    ],
+    [
+      "Ayatan Amber Star",
+      {
+        name: "Ayatan Amber Star",
+        uniqueName: "/Lotus/Types/Items/FusionTreasures/OroFusexOrnamentB",
+        urlName: "ayatan_amber_star",
+      },
+    ],
+  ];
+  const settled = {
+    owned: { [LEX_PRIME]: 1 },
+    mastery: {
+      [SARYN_PRIME]: "mastered",
+      [LEX_PRIME]: "mastered",
+      [AKLEX_PRIME]: "mastered",
+    } as Record<string, MasteryStatus>,
+  };
+
+  it.each(CONSUMABLES)("does not need %s by uniqueName", (_label, fields) => {
+    expect(isRewardNeeded(makeReward({ ...fields, ducats: null }), makeContext(settled))).toBe(
+      false,
+    );
+  });
+
+  it.each(CONSUMABLES)("does not need %s by name alone", (_label, fields) => {
+    const bare = makeReward({ ...fields, uniqueName: null, urlName: null, ducats: null });
+    expect(isRewardNeeded(bare, makeContext(settled))).toBe(false);
+  });
+
+  it("does not count a relic offering only settled gear and consumables", () => {
+    const group: RelicGroup = {
+      key: "Neo T5",
+      name: "Neo T5",
+      tier: "Neo",
+      code: "T5",
+      imageUrl: null,
+      qualities: {
+        intact: {
+          uniqueName: null,
+          rewards: [
+            makeReward({ name: "Lex Prime Barrel", uniqueName: LEX_BARREL }),
+            ...CONSUMABLES.map(([, fields]) => makeReward({ ...fields, ducats: null })),
+          ],
+        },
+      },
+    };
+    const ctx = makeContext(settled);
+    expect(relicGroupHasMatchingReward(group, (reward) => isRewardNeeded(reward, ctx))).toBe(false);
   });
 });
