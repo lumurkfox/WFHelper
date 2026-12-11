@@ -282,6 +282,7 @@ async function _runReSolve(label: string): Promise<boolean> {
 
 // After a call only worked with the clearance, later calls skip the honest
 // probe (it would be a wasted blocked request each time) until this lapses.
+// Calls that cannot use the clearance path's answer (`preferHonest`) still probe.
 const CLEARANCE_LATCH_MS = 15 * 60_000;
 let _clearanceLatchedUntil = 0;
 
@@ -298,16 +299,26 @@ interface WfmSentResponse {
 
 /** Sends an API request honest (no clearance) and only falls back to the
  *  clearance cookie plus the UA it was earned under on a Cloudflare block.
- *  `viaClearance` is that of the response returned: the last send made. */
+ *  `viaClearance` is that of the response returned: the last send made.
+ *  `preferHonest` keeps the honest probe even while the clearance latch holds, for
+ *  a call whose answer is unreliable on the clearance path: an honest answer that
+ *  is no Cloudflare block is kept, and a block falls through to the latched
+ *  clearance send. The probe leaves the latch as it is. */
 async function _sendWithClearanceFallback(
   send: (rideClearance: boolean) => Promise<WfmResponseLike>,
   label: string,
   ctx: WfmAttemptContext,
+  preferHonest = false,
 ): Promise<WfmSentResponse> {
   // The challenge window can sit open for as long as the user takes.
   const reSolve = () => ctx.runUnadmitted(() => _reSolveClearance(label));
 
   if (_clearanceLatched()) {
+    if (preferHonest) {
+      const honest = await send(false);
+      if (honest.ok || !(await _isCloudflareBlock(honest)))
+        return { res: honest, viaClearance: false };
+    }
     let res = await send(true);
     if (!res.ok && (await _shouldReSolveClearance(res)) && (await reSolve()))
       res = await send(true);
@@ -661,6 +672,8 @@ interface CoreRequestOptions {
   baseHeaders?: Record<string, string>;
   label?: string;
   priority?: WfmRequestPriority;
+  /** Probe honest even while the clearance latch holds (see `_sendWithClearanceFallback`). */
+  preferHonest?: boolean;
 }
 
 function flattenErrorMessages(value: unknown, depth = 0): string[] {
@@ -775,6 +788,7 @@ function _coreRequest(
     baseHeaders = {},
     label = "WFMClient",
     priority,
+    preferHonest = false,
   }: CoreRequestOptions = {},
 ): Promise<WfmTrackedResponse> {
   const url = baseUrl + path;
@@ -846,7 +860,7 @@ function _coreRequest(
       let res: WfmResponseLike;
       let viaClearance: boolean;
       try {
-        ({ res, viaClearance } = await _sendWithClearanceFallback(send, label, ctx));
+        ({ res, viaClearance } = await _sendWithClearanceFallback(send, label, ctx, preferHonest));
       } catch (err) {
         return _transportFailure(err, replayable);
       }
@@ -945,13 +959,19 @@ export function request(
 }
 
 /** `request` that also says whether the answer came via the clearance path.
- *  Only the riven auction search needs it; everything else keeps `request`. */
+ *  Only the riven auction search needs it; everything else keeps `request`.
+ *  The clearance path answers auction searches with an empty list, so this call
+ *  probes honest first even while another call has the clearance latched. */
 export function requestWithClearanceInfo(
   method: "GET" | "POST" | "PUT" | "DELETE" | "PATCH",
   path: string,
   opts: WfmRequestOptions = {},
 ): Promise<WfmTrackedResponse> {
-  return _budgetedCoreRequest(BASE_URL, method, path, { ...opts, label: "WFMClient" });
+  return _budgetedCoreRequest(BASE_URL, method, path, {
+    ...opts,
+    label: "WFMClient",
+    preferHonest: true,
+  });
 }
 
 /** Where WFM redirects `path`, or null when it serves the path directly. A
