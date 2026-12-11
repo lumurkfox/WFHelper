@@ -1004,4 +1004,26 @@ describe("Update 45 IPS x1.5", () => {
     expect(puncture.baseValue).toBeCloseTo(puncture.rawBaseValue * 1.5, 9);
     expect(crit.baseValue).toBe(crit.rawBaseValue);
   });
+
+  // A bundled-table refresh that already carries the x1.5 would double it on every class.
+  it.each([
+    ["LotusArchgunRandomModRare", 0.0099999998],
+    ["LotusModularMeleeRandomModRare", 0.0133],
+    ["LotusModularPistolRandomModRare", 0.01333],
+    ["LotusPistolRandomModRare", 0.01333],
+    ["LotusRifleRandomModRare", 0.01333],
+    ["LotusShotgunRandomModRare", 0.01333],
+    ["PlayerMeleeWeaponRandomModRare", 0.0133],
+  ])("%s IPS bases are the unscaled pre-Update 45 values", (rivenType, puncture) => {
+    const key = `/Lotus/Upgrades/Mods/Randomized/${rivenType}`;
+    for (const tag of [
+      "WeaponImpactDamageMod",
+      "WeaponArmorPiercingDamageMod",
+      "WeaponSlashDamageMod",
+    ]) {
+      const entry = rivenData.findUpgradeEntry(key, tag)!;
+      expect(entry.rawBaseValue).toBeCloseTo(puncture, 4);
+      expect(entry.baseValue).toBeCloseTo(entry.rawBaseValue * 1.5, 9);
+    }
+  });
 });

@@ -4,8 +4,8 @@ export const NUM_BUFFS_ATTEN = [0, 1, 0.66000003, 0.5, 0.40000001, 0.34999999];
 export const NUM_BUFFS_CURSE_ATTEN = [0, 1, 0.33000001, 0.5, 1.25, 1.5];
 
 /** Update 45 (Tau): Impact/Puncture/Slash riven bonuses, buffs and curses, get x1.5.
- *  The game applies it on top of the export bases (public-export-plus 0.6.14 still ships
- *  shotgun Puncture 0.01333); if a data refresh bakes it in, drop this or it doubles. */
+ *  The game applies it on top of the unscaled bases in src/data/rivenUpgrades.json (shotgun
+ *  Puncture 0.01333); if a refresh of that table bakes it in, drop this or it doubles. */
 export const RIVEN_IPS_MULTIPLIER = 1.5;
 export const RIVEN_IPS_TAGS = new Set([
   "WeaponImpactDamageMod",
