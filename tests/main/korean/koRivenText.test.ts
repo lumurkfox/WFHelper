@@ -102,6 +102,18 @@ describe("koreanRivenTextToEnglish", () => {
     expect(diagnostics.droppedLines).toEqual(["+20% 무슨옵션"]);
   });
 
+  it("derives the advanced-trait labels from the bundled export", () => {
+    expect(
+      koreanRivenTextToEnglish(
+        "+55.5% 약점 치명타 확률 +60.2% 약점 피해 +70.1% 상태 이상 피해",
+      ).split("\n"),
+    ).toEqual([
+      "+55.5% Weak Point Critical Chance",
+      "+60.2% Weak Point Damage",
+      "+70.1% Status Damage",
+    ]);
+  });
+
   it("gives nothing for a read without values", () => {
     expect(koreanRivenTextToEnglish("리벤 접합 닫기")).toBe("");
     expect(koreanRivenTextToEnglish("")).toBe("");
