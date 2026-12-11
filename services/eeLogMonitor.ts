@@ -117,9 +117,20 @@ export function parseWhisperTabClosed(line: string): string | null {
   return whisperSender(end < 0 ? rest : rest.slice(0, end));
 }
 
+type InGameMessageHandler = (playerName: string) => void | Promise<boolean>;
+
 // The game logs one line per tab change, so an open tab is a conversation already
 // announced: a repeat AddTab (or its late file copy) stays quiet until RemoveTab.
-const openWhisperTabs = new Set<string>();
+// The value is the announcement token; a consumer that reports "not sent" (Warframe
+// focused) unmarks the sender unless the tab changed since.
+const openWhisperTabs = new Map<string, number>();
+let announcementSeq = 0;
+
+// Tab lines are ordered by event time, not arrival: a file-only line can trail its
+// event by up to a minute. Per sender: the latest tab event applied, and the event
+// time of an AddTab that was quiet because the tab looked open.
+const lastTabEvent = new Map<string, { at: number; source: "dbwin" | "file" }>();
+const suppressedOpenAt = new Map<string, number>();
 
 // Pairs each file line with the DBWIN copy that already announced it.
 const reconciler = createLineReconciler();
@@ -127,7 +138,13 @@ const reconciler = createLineReconciler();
 /** A new game session starts with no pending DBWIN lines and no open chat tabs. */
 function resetLineDedupe(): void {
   reconciler.clear();
+  clearWhisperTabs();
+}
+
+function clearWhisperTabs(): void {
   openWhisperTabs.clear();
+  lastTabEvent.clear();
+  suppressedOpenAt.clear();
 }
 
 /** Debounce before firing the reward-screen overlay after a log pattern match. */
@@ -179,7 +196,7 @@ let relicPickerCallback: (() => void) | null = null;
 let relicPickerCloseCallback: (() => void) | null = null;
 let tradePartnerCallback: ((username: string) => void) | null = null;
 let tradeConfirmedCallback: ((trade: ParsedLogTrade) => void) | null = null;
-let messageCallback: ((playerName: string) => void) | null = null;
+let messageCallback: InGameMessageHandler | null = null;
 let activeMissionTagCallback: ((tag: string) => void) | null = null;
 let loginCompleteCallback: (() => void) | null = null;
 let lastLoginCompleteAt = 0;
@@ -428,6 +445,63 @@ function scheduleTrigger(
   }, RELIC_TRIGGER_DELAY_MS);
 }
 
+function announceWhisper(user: string, source: "dbwin" | "file", stalenessMs: number): void {
+  const token = ++announcementSeq;
+  openWhisperTabs.set(user, token);
+  suppressedOpenAt.delete(user);
+  log.info(`[EELog] In-game conversation from: ${user} (via ${source}, ${stalenessMs}ms stale)`);
+  const result = messageCallback?.(user);
+  if (!(result instanceof Promise)) return;
+  result.then(
+    (sent) => {
+      // Not sent (Warframe focused): the next AddTab must be able to notify, unless
+      // the tab was closed or reopened meanwhile.
+      if (sent === false && openWhisperTabs.get(user) === token) {
+        openWhisperTabs.delete(user);
+        suppressedOpenAt.delete(user);
+      }
+    },
+    (err: unknown) =>
+      log.warn("[EELog] In-game message handler failed:", normalizeErrorMessage(err)),
+  );
+}
+
+function handleWhisperTab(line: string, source: "dbwin" | "file", stalenessMs: number): void {
+  const opened = parseWhisperUsername(line);
+  const closed = opened ? null : parseWhisperTabClosed(line);
+  const user = opened ?? closed;
+  if (!user) return;
+
+  const at = source === "dbwin" ? Date.now() : Date.now() - stalenessMs;
+  const last = lastTabEvent.get(user);
+  // File lines keep game order among themselves; only a realtime line can outrun one.
+  const superseded =
+    last !== undefined && at < last.at && !(source === "file" && last.source === "file");
+
+  if (!superseded) {
+    lastTabEvent.set(user, { at, source });
+    if (closed) {
+      openWhisperTabs.delete(user);
+      suppressedOpenAt.delete(user);
+    } else if (openWhisperTabs.has(user)) {
+      suppressedOpenAt.set(user, at);
+    } else {
+      announceWhisper(user, source, stalenessMs);
+    }
+    return;
+  }
+
+  // DBWIN missed this close, so a later real reopen looked like a repeat: announce it now.
+  const reopenedAt = suppressedOpenAt.get(user);
+  if (closed && reopenedAt !== undefined && at < reopenedAt) {
+    announceWhisper(user, source, stalenessMs);
+    return;
+  }
+  log.info(
+    `[EELog] Ignored superseded ${closed ? "RemoveTab" : "AddTab"} for ${user} (via ${source}, ${stalenessMs}ms stale)`,
+  );
+}
+
 function handleLine(line: string, source: "dbwin" | "file" = "file"): void {
   if (!line) return;
 
@@ -438,7 +512,7 @@ function handleLine(line: string, source: "dbwin" | "file" = "file"): void {
   const firstSighting = reconciler.observe(line, source);
 
   // Tabs from before a relog may never log RemoveTab, so a login starts with none open.
-  if (firstSighting && isLoginCompleteLine(line)) openWhisperTabs.clear();
+  if (firstSighting && isLoginCompleteLine(line)) clearWhisperTabs();
 
   if (firstSighting && loginCompleteCallback && isLoginCompleteLine(line)) {
     const now = Date.now();
@@ -494,21 +568,7 @@ function handleLine(line: string, source: "dbwin" | "file" = "file"): void {
     }
   }
 
-  if (firstSighting && messageCallback) {
-    const whisperUser = parseWhisperUsername(line);
-    if (whisperUser) {
-      if (!openWhisperTabs.has(whisperUser)) {
-        openWhisperTabs.add(whisperUser);
-        log.info(
-          `[EELog] In-game conversation from: ${whisperUser} (via ${source}, ${stalenessMs}ms stale)`,
-        );
-        messageCallback(whisperUser);
-      }
-    } else {
-      const closedUser = parseWhisperTabClosed(line);
-      if (closedUser) openWhisperTabs.delete(closedUser);
-    }
-  }
+  if (firstSighting && messageCallback) handleWhisperTab(line, source, stalenessMs);
 
   if (firstSighting && activeMissionTagCallback) {
     const missionTag = parseActiveMissionTag(line);
@@ -704,7 +764,7 @@ interface EeLogHandlers {
   onRelicSelectionClose?: (() => void) | null;
   onTradingPartner?: ((username: string) => void) | null;
   onTradeConfirmed?: ((trade: ParsedLogTrade) => void) | null;
-  onInGameMessage?: ((playerName: string) => void) | null;
+  onInGameMessage?: InGameMessageHandler | null;
   onActiveMissionTag?: ((tag: string) => void) | null;
   onRivenSessionOpen?: (() => void) | null;
   onRivenSessionClose?: (() => void) | null;

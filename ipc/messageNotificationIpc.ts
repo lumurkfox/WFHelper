@@ -8,7 +8,8 @@ import { whisperNotificationText } from "../services/korean/koNotifications";
 
 const log = withScope("messageNotification");
 
-export async function notifyInGameMessage(playerName: string): Promise<void> {
+/** True once a notification was dispatched; false when skipped (focused) or failed. */
+export async function notifyInGameMessage(playerName: string): Promise<boolean> {
   try {
     // EE.log cannot distinguish sent and received whisper tabs. Treat tabs opened
     // while the game is focused as outgoing unless the user opted in.
@@ -16,7 +17,7 @@ export async function notifyInGameMessage(playerName: string): Promise<void> {
       const status = await warframeStatus.getStatus({ force: true });
       if (status.isFocused) {
         log.info("[Message] Warframe focused - skipping (self-sent or already visible)");
-        return;
+        return false;
       }
     }
 
@@ -25,7 +26,9 @@ export async function notifyInGameMessage(playerName: string): Promise<void> {
       if (ctx.overlaySettings.messageNotificationsEnabled === false) return;
       sendDesktopNotificationRaw(title, body, "message");
     });
+    return true;
   } catch (err) {
     log.warn("[Message] notify failed:", normalizeErrorMessage(err));
+    return false;
   }
 }

@@ -308,5 +308,95 @@ describe("DBWIN and EE.log copies of one game line", () => {
       expect(logs).toHaveLength(2);
       expect(logs[1]).toMatch(/from: DarkNight7659 \(via file, \d+ms stale\)$/);
     });
+
+    describe("when the consumer skips the notification", () => {
+      const flush = () => vi.advanceTimersByTimeAsync(0);
+
+      it("lets a later AddTab notify after the first one was not sent", async () => {
+        onInGameMessage.mockResolvedValueOnce(false); // Warframe was focused
+        hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659", 5));
+        await flush();
+        hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659", 6));
+        expect(onInGameMessage).toHaveBeenCalledTimes(2);
+      });
+
+      it("keeps later AddTabs quiet after a sent notification", async () => {
+        onInGameMessage.mockResolvedValueOnce(true);
+        hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659", 5));
+        await flush();
+        hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659", 6));
+        expect(onInGameMessage).toHaveBeenCalledTimes(1);
+      });
+
+      it("keeps the new open mark when the tab was reopened before the answer", async () => {
+        let resolveFirst: (sent: boolean) => void = () => undefined;
+        onInGameMessage.mockReturnValueOnce(
+          new Promise<boolean>((resolve) => {
+            resolveFirst = resolve;
+          }),
+        );
+        onInGameMessage.mockReturnValueOnce(Promise.resolve(true));
+        hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659"));
+        hoisted.emitDbwinLine?.(tabClose("FDarkNight7659"));
+        hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659"));
+        expect(onInGameMessage).toHaveBeenCalledTimes(2);
+
+        resolveFirst(false); // the first, closed tab's answer arrives late
+        await flush();
+        hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659", 6));
+        expect(onInGameMessage).toHaveBeenCalledTimes(2);
+      });
+
+      it("survives a rejected handler", async () => {
+        onInGameMessage.mockRejectedValueOnce(new Error("boom"));
+        hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659"));
+        await flush();
+        hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659", 6));
+        expect(onInGameMessage).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe("late file-only tab lines", () => {
+      // The tracker learns the stamp-to-clock offset from the first stamped line, so a
+      // fresh baseline makes later stamps read as how late they arrived.
+      const baseline = () => fileCopy(FILLER, "1000.000");
+
+      it("ignores a file-only AddTab that DBWIN's later RemoveTab already outdated", () => {
+        baseline();
+        vi.advanceTimersByTime(20_000);
+        hoisted.emitDbwinLine?.(tabClose("FDarkNight7659"));
+        fileCopy(tabOpen("FDarkNight7659"), "1005.000"); // 15 s late: opened before the close
+        expect(onInGameMessage).not.toHaveBeenCalled();
+        expect(
+          hoisted.logInfo.mock.calls.filter(([t]) => /superseded/i.test(String(t))),
+        ).toHaveLength(1);
+
+        hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659"));
+        expect(onInGameMessage).toHaveBeenCalledTimes(1);
+      });
+
+      it("recovers a reopen that DBWIN suppressed when the missed RemoveTab turns up", () => {
+        baseline();
+        hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659")); // #1
+        vi.advanceTimersByTime(5_000);
+        hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659")); // #2, RemoveTab missed: looks open
+        expect(onInGameMessage).toHaveBeenCalledTimes(1);
+
+        vi.advanceTimersByTime(15_000);
+        fileCopy(tabOpen("FDarkNight7659"), "1000.500"); // #1 copy: paired
+        expect(onInGameMessage).toHaveBeenCalledTimes(1);
+        fileCopy(tabClose("FDarkNight7659"), "1002.000"); // file-only, before #2
+        expect(onInGameMessage).toHaveBeenCalledTimes(2);
+        expect(hoisted.logInfo).toHaveBeenLastCalledWith(
+          expect.stringMatching(/from: DarkNight7659 \(via file, \d+ms stale\)$/),
+        );
+        fileCopy(tabOpen("FDarkNight7659"), "1005.000"); // #2 copy: paired
+        expect(onInGameMessage).toHaveBeenCalledTimes(2);
+
+        // The tab stays open and the recovery fires once.
+        hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659", 6));
+        expect(onInGameMessage).toHaveBeenCalledTimes(2);
+      });
+    });
   });
 });

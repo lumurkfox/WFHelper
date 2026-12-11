@@ -684,7 +684,7 @@ function initGameMonitoring(profileStage: ProfileStage): void {
     onRelicSelectionOpen: () => overlayIpc.onRelicSelectionTrigger("eelog"),
     onRelicSelectionClose: () => overlayIpc.onRelicSelectionClose(),
     onActiveMissionTag: (tag) => rewardOverlayIpc.setActiveMissionTag(tag),
-    onInGameMessage: (playerName) => void messageNotificationIpc.notifyInGameMessage(playerName),
+    onInGameMessage: (playerName) => messageNotificationIpc.notifyInGameMessage(playerName),
     onTradeConfirmed: (trade) => tradeWorkflow.handleConfirmedTrade(trade),
     onRivenSessionOpen: () => rivenOverlayIpc.onRivenSessionOpen(),
     onRivenSessionClose: () => rivenOverlayIpc.onRivenSessionClose(),
