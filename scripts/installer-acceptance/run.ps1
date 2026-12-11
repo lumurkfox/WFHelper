@@ -39,7 +39,6 @@ function Stop-AcceptanceApp {
 try {
   Write-Json (Join-Path $results "result.json") @{ passed = $false; status = "running"; startedAt = (Get-Date).ToUniversalTime().ToString("o") }
   $manifest = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot "manifest.json") | ConvertFrom-Json
-  [IO.File]::WriteAllText((Join-Path $profile "setup-preferences.json"), '{"autoInstallHelper":false}', $utf8)
   [IO.File]::WriteAllText((Join-Path $work "EE.log"), "0.000 Sys [Info]: Main Startup.`n", $utf8)
   $env:WFHELPER_USER_DATA = $profile
   $env:WFHELPER_EE_LOG = Join-Path $work "EE.log"
@@ -64,8 +63,6 @@ try {
     $executable = Join-Path $install "WFHelper.exe"
     $version = (Get-Item -LiteralPath $executable).VersionInfo.FileVersion
     if ($version -ne $entry.version) { throw "$phase installed version '$version', expected '$($entry.version)'" }
-    $preferences = Get-Content -Raw -LiteralPath (Join-Path $profile "setup-preferences.json") | ConvertFrom-Json
-    if ($preferences.autoInstallHelper -ne $false) { throw "$phase installer replaced existing helper preference" }
 
     $runningApp = Start-Process -FilePath $executable -ArgumentList @("--remote-debugging-address=127.0.0.1", "--remote-debugging-port=9223", "--no-sandbox") -PassThru -WindowStyle Hidden
     & (Join-Path $PSScriptRoot "node.exe") (Join-Path $PSScriptRoot "verify.mjs") $phase $results

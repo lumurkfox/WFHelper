@@ -1,9 +1,6 @@
 /** Classification of a trade event. */
 export type TradeType = "sale" | "purchase" | "trade";
 
-/** Download stage for the API helper binary. */
-export type DownloadStage = "resolving" | "downloading" | "done" | "error";
-
 /** Direction of an item in a trade. */
 export type TradeDirection = "given" | "received";
 

@@ -20,13 +20,12 @@ installed.
 
 Inside Windows Sandbox the runner:
 
-1. Keeps a test `autoInstallHelper: false` preference in place during the silent install.
-2. Installs the previous NSIS installer and checks the installed executable's version.
-3. Uses that app's renderer IPC to save non-default scales and import a test
+1. Installs the previous NSIS installer and checks the installed executable's version.
+2. Uses that app's renderer IPC to save non-default scales and import a test
    trade. It also writes a marker to localStorage.
-4. Closes the previous app, runs the current installer into the same folder,
+3. Closes the previous app, runs the current installer into the same folder,
    then checks the installed version and reads the saved state back through the current app.
-5. Saves the state JSON, screenshots, settings and trade files, logs and `result.json` to `results`.
+4. Saves the state JSON, screenshots, settings and trade files, logs and `result.json` to `results`.
 
 Check `result.json` for `passed: true`. If the file is missing, the run did not
 finish. Each run needs a fresh Sandbox session. The runner will not run outside

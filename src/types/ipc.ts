@@ -144,14 +144,6 @@ interface InventoryStatus {
   lastError?: InventoryReadError | null;
 }
 
-export interface HelperDownloadProgress {
-  stage: DownloadStage;
-  percent: number;
-  bytesReceived: number;
-  bytesTotal: number;
-  error?: string;
-}
-
 export type WfmItemsLookup = Record<
   string,
   {
@@ -649,10 +641,6 @@ export interface IpcInvokeMap {
     args: [];
     return: { ok: boolean };
   };
-  downloadHelper: {
-    args: [];
-    return: { ok: boolean; error?: string };
-  };
   getRivens: {
     args: [];
     return: RivenResult;
@@ -912,7 +900,6 @@ export type WfmNotification =
 
 import type {
   DailyStatEntry,
-  DownloadStage,
   SessionStats,
   TradeEvent,
   TradeItem,
@@ -972,7 +959,6 @@ export interface IpcEventMap {
   "relic-db-updated": undefined;
   "app-update-status": AppUpdateState;
   "wfm:notification": WfmNotification;
-  "helper-download-progress": HelperDownloadProgress;
   "trade-recorded": TradeRecordedEvent;
   "world-state-fetch-error": string;
   "arbi-run-saved": ArbiRunRecord;

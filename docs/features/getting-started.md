@@ -23,9 +23,9 @@ You do not need a WFHelper account. You only need a warframe.market sign-in for 
 
 ### Automatic inventory
 
-On Windows, select **warframe-api-helper**, then **Install Helper**. If it is already installed, select **Load Helper Data**. The setup wizard downloads the helper for you.
+Select **Read from the running game**, then **Load Inventory**. The inventory reader is built in, so there is nothing extra to install.
 
-On Linux, select **Read from the running game**. The inventory reader is built in, so there is no separate helper to install. It reads the game's memory, which Ubuntu, Arch and many other distributions block by default; the Linux requirements in the [README](https://github.com/WFHelper/WFHelper#linux-requirements) show how to allow it.
+On Linux it reads the game's memory, which Ubuntu, Arch and many other distributions block by default; the Linux requirements in the [README](https://github.com/WFHelper/WFHelper#linux-requirements) show how to allow it.
 
 Start Warframe and finish logging in. The first inventory can take a couple of minutes to arrive. Once it loads, continue to overlay placement.
 
@@ -33,7 +33,7 @@ While the game is running, automatic refreshes wait ten minutes between runs. Wh
 
 ### Import a file
 
-- **Import inventory JSON** reads an `inventory.json` from warframe-api-helper that you already have.
+- **Import inventory JSON** reads an `inventory.json` you already have, such as one from warframe-api-helper or an earlier export.
 - **Import AlecaFrame cache** reads `lastData.dat` from `%LOCALAPPDATA%\AlecaFrame` on Windows. Pick the cache file itself, not an AlecaFrame stats or trade-history export.
 
 An import shows what is in the file you picked. The automatic helper sync does not replace an imported inventory. You can change your inventory source in **Settings** later.

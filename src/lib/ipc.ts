@@ -94,8 +94,6 @@ const eventApiMap: Record<
     window.api.onAppUpdateStatus(cb as (state: IpcEventMap["app-update-status"]) => void),
   "wfm:notification": (cb) =>
     window.api.onWfmNotification(cb as (n: IpcEventMap["wfm:notification"]) => void),
-  "helper-download-progress": (cb) =>
-    window.api.onHelperDownloadProgress(cb as (p: IpcEventMap["helper-download-progress"]) => void),
   "trade-recorded": (cb) =>
     window.api.onTradeRecorded(cb as (e: IpcEventMap["trade-recorded"]) => void),
   "world-state-fetch-error": (cb) =>

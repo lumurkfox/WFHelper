@@ -128,8 +128,6 @@ import { assertMainRendererSender, handleAuthorized, invokeTimingSummary } from 
 import {
   HELPER_GET_STATUS,
   HELPER_RUN_NOW,
-  HELPER_DOWNLOAD,
-  HELPER_DOWNLOAD_PROGRESS,
   INVENTORY_UPDATED,
   ITEM_DB_UPDATED,
   RELIC_DB_UPDATED,
@@ -583,16 +581,6 @@ function registerIpcHandlers(profileStage: ProfileStage): void {
     attachInventoryAfterHelperRun(ok);
     return { ok };
   });
-  handleAuthorized(HELPER_DOWNLOAD, assertMainRendererSender, async () => {
-    if (inventoryIpc.getInventorySource() === "none") return { ok: false };
-    const ok = await apiHelperRunner.downloadHelper((progress) => {
-      if (ctx.mainWindow) {
-        ctx.mainWindow.webContents.send(HELPER_DOWNLOAD_PROGRESS, progress);
-      }
-    });
-    if (ok) inventorySync.apply("helper download");
-    return { ok };
-  });
 
   profileStage("ipc:register", ipcRegisterStart);
 }
@@ -636,7 +624,6 @@ function initDataSources(profileStage: ProfileStage): void {
 
 function initGameMonitoring(profileStage: ProfileStage): void {
   const inventoryDetectStart = Date.now();
-  apiHelperRunner.init();
   const loadedInventory = inventoryIpc.loadInitialInventory();
   if (loadedInventory) {
     log.info("Loaded inventory at:", loadedInventory.path);

@@ -222,7 +222,6 @@ export interface PreloadAPI {
   ) => Promise<IpcInvokeMap["importTradeLog"]["return"]>;
   getHelperStatus: () => Promise<IpcInvokeMap["getHelperStatus"]["return"]>;
   runHelperNow: () => Promise<IpcInvokeMap["runHelperNow"]["return"]>;
-  downloadHelper: () => Promise<IpcInvokeMap["downloadHelper"]["return"]>;
   getRivens: () => Promise<IpcInvokeMap["getRivens"]["return"]>;
   getRivenWeaponNames: (
     ...args: IpcInvokeMap["getRivenWeaponNames"]["args"]
@@ -244,9 +243,6 @@ export interface PreloadAPI {
   gradeRivenContracts: (
     contracts: IpcInvokeMap["gradeRivenContracts"]["args"][0],
   ) => Promise<IpcInvokeMap["gradeRivenContracts"]["return"]>;
-  onHelperDownloadProgress: (
-    callback: (progress: IpcEventMap["helper-download-progress"]) => void,
-  ) => () => void;
   getArbiRuns: () => Promise<IpcInvokeMap["getArbiRuns"]["return"]>;
   refreshArbiRuns: () => Promise<IpcInvokeMap["refreshArbiRuns"]["return"]>;
   setArbiRunVitus: (
