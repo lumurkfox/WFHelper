@@ -612,6 +612,7 @@ function initDataSources(profileStage: ProfileStage): void {
 }
 
 function initGameMonitoring(profileStage: ProfileStage): void {
+  apiHelperRunner.removeLegacyHelperFiles();
   const inventoryDetectStart = Date.now();
   const loadedInventory = inventoryIpc.loadInitialInventory();
   if (loadedInventory) {

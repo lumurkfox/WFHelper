@@ -117,6 +117,47 @@ function getHelperDir(): string {
   return userDataPath("api-helper");
 }
 
+/**
+ * Files older versions left in userData: the downloaded helper (Windows exe and
+ * Linux ELF), their download temp files, and the installer's preferences file.
+ * An exact list on purpose; the api-helper directory itself still holds
+ * inventory.json and must never be swept.
+ */
+function legacyHelperFilePaths(): string[] {
+  return [
+    userDataPath("api-helper", "warframe-api-helper.exe"),
+    userDataPath("api-helper", "warframe-api-helper.exe.tmp"),
+    userDataPath("api-helper", "warframe-api-helper"),
+    userDataPath("api-helper", "warframe-api-helper.tmp"),
+    userDataPath("setup-preferences.json"),
+  ];
+}
+
+/** Best-effort one-time cleanup of files the removed helper download left behind. Never throws. */
+export function removeLegacyHelperFiles(): void {
+  const removed: string[] = [];
+  try {
+    for (const filePath of legacyHelperFilePaths()) {
+      try {
+        fs.unlinkSync(filePath);
+        removed.push(path.basename(filePath));
+      } catch (err) {
+        const code = err && typeof err === "object" ? (err as { code?: unknown }).code : null;
+        if (code !== "ENOENT") {
+          log.warn(
+            `Could not remove legacy file ${path.basename(filePath)}:`,
+            err instanceof Error ? err.message : String(err),
+          );
+        }
+      }
+    }
+  } catch (err) {
+    log.warn("Legacy helper cleanup failed:", err instanceof Error ? err.message : String(err));
+    return;
+  }
+  if (removed.length > 0) log.info(`Removed legacy helper files: ${removed.join(", ")}`);
+}
+
 function getInventoryTargetPath(): string {
   return path.join(getHelperDir(), "inventory.json");
 }
