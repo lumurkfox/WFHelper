@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import chokidar from "chokidar";
 import { withScope } from "./logger";
-import { createEchoFilter, createLineReconciler } from "./echoFilter";
+import { createLineReconciler } from "./echoFilter";
 import { EeUptimeTracker } from "./eeUptime";
 import { startDbwinWorker, stopDbwinWorker, isDbwinActive } from "./dbwinMonitor";
 
@@ -87,27 +87,48 @@ const TRADE_PARTNER_PATTERN =
 
 // Private chat tabs prefix the username with F; message text is not logged.
 const CHAT_TAB_MARKER = "ChatRedux::AddTab: Adding tab with channel name: ";
+const CHAT_TAB_REMOVE_MARKER = "ChatRedux::RemoveTab: Removing tab with name ";
+
+function whisperSender(channel: string): string | null {
+  if (!channel.startsWith("F")) return null; // only private/whisper tabs
+  // Warframe appends a platform glyph (U+E000). DBWIN delivers it latin1 as
+  // 3 chars, the file poll utf8 as 1 - strip all so both sources agree.
+  return (
+    channel
+      .replace(/[\u0080-\uffff]+$/, "")
+      .slice(1)
+      .trim() || null
+  );
+}
 
 export function parseWhisperUsername(line: string): string | null {
   const start = line.indexOf(CHAT_TAB_MARKER);
   if (start < 0) return null;
-  let name = line.slice(start + CHAT_TAB_MARKER.length);
-  const end = name.indexOf(" to index");
-  if (end < 0) return null;
-  name = name.slice(0, end);
-  if (!name.startsWith("F")) return null; // only private/whisper tabs
-  // Warframe appends a platform glyph (U+E000). DBWIN delivers it latin1 as
-  // 3 chars, the file poll utf8 as 1 - strip all so both sources agree.
-  name = name.replace(/[\u0080-\uffff]+$/, "");
-  return name.slice(1).trim() || null;
+  const rest = line.slice(start + CHAT_TAB_MARKER.length);
+  const end = rest.indexOf(" to index");
+  return end < 0 ? null : whisperSender(rest.slice(0, end));
 }
 
-// The file poll re-delivers DBWIN-handled lines up to ~26 s later (lazy flush), so
-// dedupe per sender; a line DBWIN missed is first seen here and still fires.
-const whisperEchoes = createEchoFilter(30_000);
+export function parseWhisperTabClosed(line: string): string | null {
+  const start = line.indexOf(CHAT_TAB_REMOVE_MARKER);
+  if (start < 0) return null;
+  const rest = line.slice(start + CHAT_TAB_REMOVE_MARKER.length);
+  const end = rest.indexOf(",");
+  return whisperSender(end < 0 ? rest : rest.slice(0, end));
+}
+
+// The game logs one line per tab change, so an open tab is a conversation already
+// announced: a repeat AddTab (or its late file copy) stays quiet until RemoveTab.
+const openWhisperTabs = new Set<string>();
 
 // Pairs each file line with the DBWIN copy that already announced it.
 const reconciler = createLineReconciler();
+
+/** A new game session starts with no pending DBWIN lines and no open chat tabs. */
+function resetLineDedupe(): void {
+  reconciler.clear();
+  openWhisperTabs.clear();
+}
 
 /** Debounce before firing the reward-screen overlay after a log pattern match. */
 const TRIGGER_DELAY_MS = 250;
@@ -305,7 +326,7 @@ function pollReadNewBytes(): void {
           lineRemainder = "";
           lastLoginCompleteAt = 0;
           uptimeTracker.reset();
-          reconciler.clear();
+          resetLineDedupe();
           notifyEeLogReset();
           notifyPtEeLogReset();
         }
@@ -416,6 +437,9 @@ function handleLine(line: string, source: "dbwin" | "file" = "file"): void {
   // False for the late file copy of a line DBWIN already delivered.
   const firstSighting = reconciler.observe(line, source);
 
+  // Tabs from before a relog may never log RemoveTab, so a login starts with none open.
+  if (firstSighting && isLoginCompleteLine(line)) openWhisperTabs.clear();
+
   if (firstSighting && loginCompleteCallback && isLoginCompleteLine(line)) {
     const now = Date.now();
     if (now - lastLoginCompleteAt >= LOGIN_COMPLETE_DEDUP_MS) {
@@ -472,9 +496,17 @@ function handleLine(line: string, source: "dbwin" | "file" = "file"): void {
 
   if (firstSighting && messageCallback) {
     const whisperUser = parseWhisperUsername(line);
-    if (whisperUser && !whisperEchoes.isEcho(whisperUser, Date.now())) {
-      log.info("[EELog] In-game conversation from:", whisperUser);
-      messageCallback(whisperUser);
+    if (whisperUser) {
+      if (!openWhisperTabs.has(whisperUser)) {
+        openWhisperTabs.add(whisperUser);
+        log.info(
+          `[EELog] In-game conversation from: ${whisperUser} (via ${source}, ${stalenessMs}ms stale)`,
+        );
+        messageCallback(whisperUser);
+      }
+    } else {
+      const closedUser = parseWhisperTabClosed(line);
+      if (closedUser) openWhisperTabs.delete(closedUser);
     }
   }
 
@@ -804,7 +836,7 @@ export function startWatching(
     lastSize = 0;
   }
   lineRemainder = "";
-  reconciler.clear();
+  resetLineDedupe();
 
   if (watcher) {
     watcher.close();
@@ -823,7 +855,7 @@ export function startWatching(
     lastSize = 0;
     lineRemainder = "";
     lastLoginCompleteAt = 0;
-    reconciler.clear();
+    resetLineDedupe();
     notifyEeLogReset();
     notifyPtEeLogReset();
   });
@@ -869,6 +901,6 @@ export function stopWatching(): void {
   relicPickerCloseCallback = null;
   resetRivenState();
   lineRemainder = "";
-  reconciler.clear();
+  resetLineDedupe();
   relicPickerSessionOpen = false;
 }

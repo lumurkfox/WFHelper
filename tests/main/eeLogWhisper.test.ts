@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseWhisperUsername } from "../../services/eeLogMonitor";
+import { parseWhisperTabClosed, parseWhisperUsername } from "../../services/eeLogMonitor";
 
 describe("parseWhisperUsername", () => {
   const line = (channel: string) =>
@@ -29,5 +29,34 @@ describe("parseWhisperUsername", () => {
   it("returns null for unrelated log lines", () => {
     expect(parseWhisperUsername("123 Sys [Info]: Pause countdown done")).toBeNull();
     expect(parseWhisperUsername("ChatRedux::AddTab: Adding tab with channel name: F")).toBeNull();
+  });
+});
+
+describe("parseWhisperTabClosed", () => {
+  const line = (name: string) =>
+    `128.688 Script [Info]: ChatRedux.lua: ChatRedux::RemoveTab: Removing tab with name ${name}, pSkipRedraw: nil`;
+
+  it("extracts the username from a whisper tab removal", () => {
+    expect(parseWhisperTabClosed(line("FSomePlayer"))).toBe("SomePlayer");
+  });
+
+  it("strips the platform glyph in utf8 and latin1 form", () => {
+    expect(parseWhisperTabClosed(line("FConsoleDude\ue000"))).toBe("ConsoleDude");
+    expect(parseWhisperTabClosed(line("Ftenno0451î"))).toBe("tenno0451");
+  });
+
+  it("ignores non-whisper tabs", () => {
+    expect(parseWhisperTabClosed(line("Q_EN_NA"))).toBeNull();
+    expect(parseWhisperTabClosed(line("Region"))).toBeNull();
+  });
+
+  it("returns null for other lines and the open-tab line", () => {
+    expect(parseWhisperTabClosed("123 Sys [Info]: Pause countdown done")).toBeNull();
+    expect(
+      parseWhisperTabClosed(
+        "1.0 ChatRedux::AddTab: Adding tab with channel name: FUser to index 4",
+      ),
+    ).toBeNull();
+    expect(parseWhisperTabClosed(line("F"))).toBeNull();
   });
 });

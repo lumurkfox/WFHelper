@@ -10,6 +10,18 @@ const hoisted = vi.hoisted(() => ({
   logPath: "",
   dbwinActive: true,
   emitDbwinLine: null as ((line: string) => void) | null,
+  logInfo: vi.fn(),
+}));
+
+vi.mock("../../services/logger", () => ({
+  withScope: () => ({
+    info: hoisted.logInfo,
+    warn: () => undefined,
+    error: () => undefined,
+    debug: () => undefined,
+    time: () => undefined,
+    timeEnd: () => undefined,
+  }),
 }));
 
 vi.mock("chokidar", () => ({
@@ -33,6 +45,10 @@ vi.mock("../../services/dbwinMonitor", async (importOriginal) => ({
 const ORIGINAL_PLATFORM = process.platform;
 const WHISPER =
   "Script [Info]: ChatRedux.lua: ChatRedux::AddTab: Adding tab with channel name: FDarkNight7659 to index 5";
+const tabOpen = (channel: string, index = 5) =>
+  `Script [Info]: ChatRedux.lua: ChatRedux::AddTab: Adding tab with channel name: ${channel} to index ${index}`;
+const tabClose = (name: string) =>
+  `Script [Info]: ChatRedux.lua: ChatRedux::RemoveTab: Removing tab with name ${name}, pSkipRedraw: nil`;
 const RELIC = "Script [Info]: ThemedProjectionManager.lua: LoadingCompleteEnd";
 const REWARD = "Script [Info]: ProjectionRewardChoice.lua: Pause countdown done";
 const TRADE = "Script [Info]: TradingPost.lua: Starting trade with: SomeTrader";
@@ -65,6 +81,7 @@ describe("DBWIN and EE.log copies of one game line", () => {
     hoisted.dbwinActive = true;
     hoisted.emitDbwinLine = null;
     onInGameMessage.mockClear();
+    hoisted.logInfo.mockClear();
     onRelicSelectionOpen.mockClear();
     onRewardTrigger.mockClear();
     onTradingPartner.mockClear();
@@ -180,5 +197,116 @@ describe("DBWIN and EE.log copies of one game line", () => {
       [TRADE, "dbwin"],
       [`1281.547 ${TRADE}`, "file"],
     ]);
+  });
+
+  describe("whisper tabs", () => {
+    const GLYPH_UTF8 = "\ue000";
+    const GLYPH_LATIN1 = "\u00ee\u0080\u0080"; // the same glyph as DBWIN decodes it
+    const conversationLogs = () =>
+      hoisted.logInfo.mock.calls
+        .map(([text]) => String(text))
+        .filter((t) => /conversation/i.test(t));
+
+    it("stays quiet for a second AddTab while the tab is open", () => {
+      hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659", 5));
+      hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659", 6));
+      expect(onInGameMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it("notifies again after the tab was closed, and ignores the late file copies", () => {
+      hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659"));
+      hoisted.emitDbwinLine?.(tabClose("FDarkNight7659"));
+      hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659"));
+      expect(onInGameMessage).toHaveBeenCalledTimes(2);
+
+      vi.advanceTimersByTime(45_000);
+      fileCopy(tabOpen("FDarkNight7659"), "100.000");
+      fileCopy(tabClose("FDarkNight7659"), "110.000");
+      fileCopy(tabOpen("FDarkNight7659"), "120.000");
+      expect(onInGameMessage).toHaveBeenCalledTimes(2);
+
+      // The tab is still open: a repeat does not notify, a real close then reopen does.
+      hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659"));
+      expect(onInGameMessage).toHaveBeenCalledTimes(2);
+      hoisted.emitDbwinLine?.(tabClose("FDarkNight7659"));
+      hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659"));
+      expect(onInGameMessage).toHaveBeenCalledTimes(3);
+    });
+
+    it("tracks senders independently", () => {
+      hoisted.emitDbwinLine?.(tabOpen("FAlpha"));
+      hoisted.emitDbwinLine?.(tabOpen("FBeta"));
+      hoisted.emitDbwinLine?.(tabClose("FAlpha"));
+      hoisted.emitDbwinLine?.(tabOpen("FBeta"));
+      expect(onInGameMessage.mock.calls).toEqual([["Alpha"], ["Beta"]]);
+    });
+
+    it("notifies for a whisper tab only the file delivered, then closes it from the file", () => {
+      fileCopy(tabOpen("FDarkNight7659"));
+      expect(onInGameMessage).toHaveBeenCalledTimes(1);
+      fileCopy(tabClose("FDarkNight7659"), "1290.000");
+      fileCopy(tabOpen("FDarkNight7659"), "1300.000");
+      expect(onInGameMessage).toHaveBeenCalledTimes(2);
+    });
+
+    it("resolves the platform glyph to the same sender across sources", () => {
+      hoisted.emitDbwinLine?.(tabOpen(`FName${GLYPH_LATIN1}`));
+      expect(onInGameMessage).toHaveBeenLastCalledWith("Name");
+      fileCopy(tabOpen(`FName${GLYPH_UTF8}`)); // late copy of the same line
+      expect(onInGameMessage).toHaveBeenCalledTimes(1);
+
+      fileCopy(tabClose(`FName${GLYPH_UTF8}`), "1290.000");
+      hoisted.emitDbwinLine?.(tabOpen(`FName${GLYPH_LATIN1}`));
+      expect(onInGameMessage).toHaveBeenCalledTimes(2);
+      hoisted.emitDbwinLine?.(tabClose(`FName${GLYPH_LATIN1}`));
+      hoisted.emitDbwinLine?.(tabOpen(`FName${GLYPH_UTF8}`));
+      expect(onInGameMessage).toHaveBeenCalledTimes(3);
+    });
+
+    it("forgets open tabs when the game restarts", () => {
+      hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659"));
+      appendFile(FILLER);
+      expect(onInGameMessage).toHaveBeenCalledTimes(1);
+
+      fs.writeFileSync(hoisted.logPath, "1.000 Sys [Info]: boot\n");
+      vi.advanceTimersByTime(2_500); // the poll checks for truncation every 2 s
+      hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659"));
+      expect(onInGameMessage).toHaveBeenCalledTimes(2);
+    });
+
+    it("forgets open tabs on a new login", () => {
+      hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659"));
+      hoisted.emitDbwinLine?.("Sys [Info]: MainMenu::LoginDone result=true");
+      hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659"));
+      expect(onInGameMessage).toHaveBeenCalledTimes(2);
+    });
+
+    it("ignores non-whisper tabs and keeps whisper state untouched", () => {
+      hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659"));
+      hoisted.emitDbwinLine?.(tabOpen("Q_EN_NA", 2));
+      hoisted.emitDbwinLine?.(tabClose("Q_EN_NA"));
+      hoisted.emitDbwinLine?.(tabOpen("Region", 1));
+      hoisted.emitDbwinLine?.(tabClose("Region"));
+      expect(onInGameMessage).toHaveBeenCalledTimes(1);
+
+      // The whisper tab is still open, so a repeat stays quiet.
+      hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659"));
+      expect(onInGameMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it("logs one info line per notification with sender, source and staleness", () => {
+      hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659"));
+      hoisted.emitDbwinLine?.(tabOpen("FDarkNight7659", 6)); // suppressed: no log
+      fileCopy(tabOpen("FDarkNight7659"), "100.000"); // late copy: no log
+      expect(conversationLogs()).toEqual([
+        "[EELog] In-game conversation from: DarkNight7659 (via dbwin, 0ms stale)",
+      ]);
+
+      hoisted.emitDbwinLine?.(tabClose("FDarkNight7659"));
+      fileCopy(tabOpen("FDarkNight7659"), "200.000");
+      const logs = conversationLogs();
+      expect(logs).toHaveLength(2);
+      expect(logs[1]).toMatch(/from: DarkNight7659 \(via file, \d+ms stale\)$/);
+    });
   });
 });
