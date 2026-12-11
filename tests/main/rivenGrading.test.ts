@@ -525,7 +525,7 @@ describe("gradeRiven", () => {
       { name: "Melee Damage", positive: true, value: 185.3 },
       { name: "Critical Damage", positive: true, value: 105.7 },
       { name: "Attack Speed", positive: true, value: 59.3 },
-      { name: "Impact", positive: false, value: 105.6 },
+      { name: "Impact", positive: false, value: 158.4 },
     ]);
     expect(result).not.toBeNull();
     for (const stat of result!.stats) {
@@ -590,7 +590,7 @@ describe("gradeRiven", () => {
     const result = gradeRiven("Boar", [
       { name: "Multishot", positive: true, value: 178.5 },
       { name: "Critical Chance", positive: true, value: 146.5 },
-      { name: "Slash", positive: false, value: 68 },
+      { name: "Slash", positive: false, value: 102 },
     ]);
     expect(result).not.toBeNull();
     for (const stat of result!.stats) {
@@ -608,7 +608,7 @@ describe("gradeRiven", () => {
       { name: "Critical Damage", positive: true, value: 98.4 },
       { name: "Damage", positive: true, value: 181.3 },
       { name: "Critical Chance", positive: true, value: 111 },
-      { name: "Impact", positive: false, value: 108.4 },
+      { name: "Impact", positive: false, value: 162.6 },
     ]);
 
     expect(result?.stats.map((stat) => stat.grade)).toEqual(["B-", "B-", "S", "B"]);
@@ -822,13 +822,13 @@ describe("unranked cards", () => {
     { name: "Range", positive: true, value: 0.2 },
     { name: "Critical Damage", positive: true, value: 12.3 },
     { name: "Attack Speed", positive: true, value: 7.3 },
-    { name: "Impact", positive: false, value: 12.2 },
+    { name: "Impact", positive: false, value: 18.3 },
   ];
   const UNRANKED_OBEX = [
     { name: "Range", positive: true, value: 0.3 },
     { name: "Electricity", positive: true, value: 10.5 },
     { name: "Status Chance", positive: true, value: 12.2 },
-    { name: "Impact", positive: false, value: 11.9 },
+    { name: "Impact", positive: false, value: 17.9 },
   ];
   const UNRANKED_PANTHERA = [
     { name: "Zoom", positive: true, value: 10.1 },
@@ -957,5 +957,51 @@ describe("a stated rank", () => {
     const nonsense = gradeRiven("Boar", RANK_0_BOAR, 42)!;
 
     expect(nonsense.stats.map((s) => s.grade)).toEqual(searched.stats.map((s) => s.grade));
+  });
+});
+
+describe("Update 45 IPS x1.5", () => {
+  const stat = (name: string, positive: boolean, value: number) => ({ name, positive, value });
+  const grade = (weapon: string, stats: ReturnType<typeof stat>[]) =>
+    gradeRiven(weapon, stats, 8)!.stats.map((s) => ({ name: s.name, f: s.rollFloat, g: s.grade }));
+
+  it("grades both Cedo Prime cards against 2 buffs and 1 curse", () => {
+    const a = grade("Cedo Prime", [
+      stat("Fire Rate", true, 126),
+      stat("Multishot", true, 183.9),
+      stat("Puncture", false, 101.2),
+    ]);
+    const b = grade("Cedo Prime", [
+      stat("Multishot", true, 165),
+      stat("Zoom", true, 60.9),
+      stat("Puncture", false, 101.2),
+    ]);
+    expect(a.map((s) => s.g)).toEqual(["C", "B+", "C+"]);
+    expect(a[0].f).toBeCloseTo(0.2138, 3);
+    expect(a[1].f).toBeCloseTo(0.6729, 3);
+    expect(a[2].f).toBeCloseTo(0.2337, 3);
+    expect(b.map((s) => s.g)).toEqual(["C", "B-", "C+"]);
+    expect(b[0].f).toBeCloseTo(0.1412, 3);
+    expect(b[1].f).toBeCloseTo(0.3829, 3);
+    expect(b[2].g).toBe(a[2].g);
+    expect(b[2].f).toBeCloseTo(a[2].f, 6);
+  });
+
+  it("keeps a Cedo 2+1 card at its scanned shape", () => {
+    const c = grade("Cedo", [
+      stat("Status Chance", true, 129.2),
+      stat("Critical Damage", true, 140.4),
+      stat("Puncture", false, 113.8),
+    ]);
+    expect(c.every((s) => s.f > 0 && s.f < 1)).toBe(true);
+    expect(c.map((s) => s.g)).toEqual(["B-", "A-", "A"]);
+  });
+
+  it("scales IPS entries but leaves the raw value for the suffix ordering", () => {
+    const type = rivenData.resolveRivenType("Cedo")!;
+    const puncture = rivenData.findUpgradeEntry(type, "WeaponArmorPiercingDamageMod")!;
+    const crit = rivenData.findUpgradeEntry(type, "WeaponCritChanceMod")!;
+    expect(puncture.baseValue).toBeCloseTo(puncture.rawBaseValue * 1.5, 9);
+    expect(crit.baseValue).toBe(crit.rawBaseValue);
   });
 });

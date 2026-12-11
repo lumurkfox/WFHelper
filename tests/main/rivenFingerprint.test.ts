@@ -153,3 +153,80 @@ describe("decodeAllRivens veiled challenge groups", () => {
     expect(entry.challengeGroup).toBeUndefined();
   });
 });
+
+describe("decodeAllRivens Update 45 IPS x1.5", () => {
+  const inv = (
+    compat: string,
+    lvl: number | undefined,
+    buffs: [string, number][],
+    curses: [string, number][] = [],
+  ) => ({
+    Upgrades: [
+      {
+        ItemType: "/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare",
+        ItemId: { $oid: "aaaaaaaaaaaaaaaaaaaaaaa1" },
+        UpgradeFingerprint: JSON.stringify({
+          compat,
+          lim: 0,
+          lvlReq: 9,
+          lvl,
+          rerolls: 2,
+          pol: "AP_ATTACK",
+          buffs: buffs.map(([Tag, Value]) => ({ Tag, Value })),
+          curses: curses.map(([Tag, Value]) => ({ Tag, Value })),
+        }),
+      },
+    ],
+  });
+  const shown = (inventory: Record<string, unknown>) =>
+    decodeAllRivens(inventory).unveiled[0].stats.map((s) => [s.displayValue, s.maxRankValue]);
+
+  it("shows a Slash buff at 1.5x and leaves the faction multiplier alone", () => {
+    const stats = shown(
+      inv("/Lotus/Weapons/Grineer/LongGuns/GrineerM16Homage/GrineerM16Rifle", undefined, [
+        ["WeaponFactionDamageCorpus", 172514987],
+        ["WeaponSlashDamageMod", 838673560],
+      ]),
+    );
+    expect(stats[0]).toEqual([1.06, 1.5]);
+    expect(stats[1]).toEqual([25.1, 225.9]);
+  });
+
+  it("leaves non-IPS rivens unchanged (Omicrus)", () => {
+    expect(
+      shown(
+        inv(
+          "/Lotus/Weapons/Tenno/Bows/Omicrus/OmicrusPlayerWep",
+          8,
+          [
+            ["WeaponReloadSpeedMod", 437360904],
+            ["WeaponCritDamageMod", 786126079],
+            ["WeaponCritChanceMod", 937707025],
+          ],
+          [["WeaponClipMaxMod", 879266666]],
+        ),
+      ),
+    ).toEqual([
+      [55.2, 55.2],
+      [141.3, 141.3],
+      [181.3, 181.3],
+      [-47.9, -47.9],
+    ]);
+  });
+
+  it("leaves non-IPS rivens unchanged (Akimbo Soma)", () => {
+    expect(
+      shown(
+        inv("/Lotus/Weapons/Tenno/Pistols/SomaSidearm/AkimboSomaPistols", 8, [
+          ["WeaponClipMaxMod", 448023084],
+          ["WeaponCritDamageMod", 834711359],
+          ["WeaponFireIterationsMod", 976203292],
+        ]),
+      ),
+    ).toEqual([
+      [44.3, 44.3],
+      [85.5, 85.5],
+      [116.5, 116.5],
+    ]);
+  });
+});

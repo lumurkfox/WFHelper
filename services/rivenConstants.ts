@@ -3,6 +3,14 @@ export const NUM_BUFFS_ATTEN = [0, 1, 0.66000003, 0.5, 0.40000001, 0.34999999];
 /** Curse-specific attenuation indexed by number of buffs (NOT curses). */
 export const NUM_BUFFS_CURSE_ATTEN = [0, 1, 0.33000001, 0.5, 1.25, 1.5];
 
+/** Update 45 (Tau): Impact/Puncture/Slash riven bonuses, buffs and curses, get x1.5. */
+export const RIVEN_IPS_MULTIPLIER = 1.5;
+export const RIVEN_IPS_TAGS = new Set([
+  "WeaponImpactDamageMod",
+  "WeaponArmorPiercingDamageMod",
+  "WeaponSlashDamageMod",
+]);
+
 export const SPECIFIC_FIT_ATTEN = 1.5;
 export const BASE_DRAIN = 10;
 

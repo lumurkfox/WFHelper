@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { readPepDict, readPepExport } from "./bundledGameData";
+import { RIVEN_IPS_MULTIPLIER, RIVEN_IPS_TAGS } from "./rivenConstants";
 import { withScope } from "./logger";
 import { levenshteinDistance } from "./rewardScannerUtils";
 import { TAG_TO_WFM_URL_NAME } from "../config/shared/wfmRivenVocabulary";
@@ -13,7 +14,10 @@ interface UpgradeEntry {
   tag: string;
   canBeBuff?: boolean;
   canBeCurse?: boolean;
+  /** Export value with the Update 45 IPS x1.5 applied; every riven formula reads this. */
   baseValue: number;
+  /** Unscaled export value; only RivenParser-compatible ordering may read this. */
+  rawBaseValue: number;
   /** Resolved English display name (e.g. "Critical Chance") */
   displayName: string;
   /** Omega prefix syllable (e.g. "crita") - empty if stat has no name contribution */
@@ -331,7 +335,10 @@ function ensureBuilt(): void {
 
       const entries: UpgradeEntry[] = [];
       for (const ue of mod.upgradeEntries) {
-        const baseValue = ue.upgradeValues?.[0]?.value ?? 0;
+        const rawBaseValue = ue.upgradeValues?.[0]?.value ?? 0;
+        const baseValue = RIVEN_IPS_TAGS.has(ue.tag)
+          ? rawBaseValue * RIVEN_IPS_MULTIPLIER
+          : rawBaseValue;
         const locTag = ue.upgradeValues?.[0]?.locTag;
         let displayName = locTag ? dict[locTag] || "" : "";
         displayName = cleanLocTag(displayName);
@@ -342,6 +349,7 @@ function ensureBuilt(): void {
           canBeBuff: typeof ue.canBeBuff === "boolean" ? ue.canBeBuff : undefined,
           canBeCurse: typeof ue.canBeCurse === "boolean" ? ue.canBeCurse : undefined,
           baseValue,
+          rawBaseValue,
           displayName,
           prefix: resolveSyllable(ue.prefixTag, dict),
           suffix: resolveSyllable(ue.suffixTag, dict),
@@ -507,7 +515,7 @@ export function generateRivenSuffix(
 
   const sorted = [...buffs].sort((a, b) => {
     if (a.value === b.value) {
-      return (findEntry(a.tag)?.baseValue ?? 0) - (findEntry(b.tag)?.baseValue ?? 0);
+      return (findEntry(a.tag)?.rawBaseValue ?? 0) - (findEntry(b.tag)?.rawBaseValue ?? 0);
     }
     return b.value - a.value;
   });
