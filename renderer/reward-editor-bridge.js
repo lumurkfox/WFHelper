@@ -152,6 +152,7 @@
     "GradingRoll",
     "BestAttributes",
     "SimilarListings",
+    "SimilarUnavailable",
     "SimilarAuctions",
   ]) {
     window.rivenOverlay[`on${name}`] = () => () => {};
