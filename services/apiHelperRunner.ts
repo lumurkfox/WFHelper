@@ -346,14 +346,14 @@ async function runOnceWindows(): Promise<boolean> {
     }
     log.warn("Helper did not find the login token - trying the one-match compatibility scan");
   }
-  if(!codexProfile.getCachedAuthz()?.authz){
+  if (!codexProfile.getCachedAuthz()?.authz) {
     const native = await readGameAuthzWin().catch((err) => {
-        log.warn("Native game-memory scan failed:", err instanceof Error ? err.message : String(err));
-        return null;
-      });
-    
-    if(native?.authz) {
-      codexProfile.cacheAuthz(native)
+      log.warn("Native game-memory scan failed:", err instanceof Error ? err.message : String(err));
+      return null;
+    });
+
+    if (native?.authz) {
+      codexProfile.cacheAuthz(native);
     } else {
       const reason = native ? await nativeAuthzReason(native.reason) : "error";
       if (reason === "access-denied") {
@@ -372,7 +372,7 @@ async function runOnceWindows(): Promise<boolean> {
     }
   }
   // We assign here because there's no way to be sure we have it before caching it.
-  const {authz, reason} = codexProfile.getCachedAuthz();
+  const { authz, reason } = codexProfile.getCachedAuthz();
   if (authz) {
     log.info(`Auth acquired from game memory (${reason})`);
     try {
