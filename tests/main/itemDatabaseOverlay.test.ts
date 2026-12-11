@@ -1,11 +1,12 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-// None of these uniqueNames are in the bundled export.
-const SHOCK_COILS = "/Lotus/Upgrades/Mods/Pistol/Event/Nightwave/NightwaveLasGooPistolAugmentMod";
-const LITH_B12 = "/Lotus/Types/Game/Projections/T1VoidProjectionProteaIvaraVaultAGold";
-const LITH_BASE = "/Lotus/Types/Game/Projections/T1VoidProjection";
-const NEW_BLUEPRINT = "/Lotus/Types/Recipes/Components/SurgeEximusBallBlueprint";
-const NEW_RESULT = "/Lotus/Types/Items/Gameplay/Eximus/SurgeEximusBall";
+// Made-up uniqueNames no package will ship; the guard test below fails if a
+// data bump ever adds one, since bundled wins over the overlay on a clash.
+const OVERLAY_MOD = "/Lotus/Upgrades/Mods/Pistol/OverlayOnlyTestPistolAugmentMod";
+const OVERLAY_RELIC = "/Lotus/Types/Game/Projections/OverlayOnlyTestVoidProjectionGold";
+const OVERLAY_RELIC_BASE = "/Lotus/Types/Game/Projections/OverlayOnlyTestProjectionBase";
+const NEW_BLUEPRINT = "/Lotus/Types/Recipes/Components/OverlayOnlyGadgetBlueprint";
+const NEW_RESULT = "/Lotus/Types/Items/Gameplay/OverlayOnlyGadget";
 
 vi.mock("../../services/publicExportSource", () => ({
   loadOverlayFromDisk: () => null,
@@ -13,16 +14,20 @@ vi.mock("../../services/publicExportSource", () => ({
   getOverlay: () => ({
     exports: {
       ExportUpgrades: {
-        [SHOCK_COILS]: {
-          uniqueName: SHOCK_COILS,
-          name: "Prototype Shock Coils",
-          icon: "/Lotus/Interface/Cards/Images/Nightwave/NightwaveLasGooPistolAugmentMod.jpg",
+        [OVERLAY_MOD]: {
+          uniqueName: OVERLAY_MOD,
+          name: "Overlay Only Test Coils",
+          icon: "/Lotus/Interface/Cards/Images/Nightwave/OverlayOnlyTestPistolAugmentMod.jpg",
         },
       },
       ExportResources: {
-        [LITH_B12]: { uniqueName: LITH_B12, name: "Lith B12 Relic", parentName: LITH_BASE },
-        [LITH_BASE]: { uniqueName: LITH_BASE, name: "Void Projection" },
-        [NEW_RESULT]: { uniqueName: NEW_RESULT, name: "Surge Eximus Specter" },
+        [OVERLAY_RELIC]: {
+          uniqueName: OVERLAY_RELIC,
+          name: "Overlay Only Test Relic",
+          parentName: OVERLAY_RELIC_BASE,
+        },
+        [OVERLAY_RELIC_BASE]: { uniqueName: OVERLAY_RELIC_BASE, name: "Void Projection" },
+        [NEW_RESULT]: { uniqueName: NEW_RESULT, name: "Overlay Only Gadget" },
       },
       ExportRecipes: {
         [NEW_BLUEPRINT]: {
@@ -39,7 +44,47 @@ vi.mock("../../services/publicExportSource", () => ({
   }),
 }));
 
+import * as bundled from "../../services/bundledGameData";
 import * as itemDb from "../../services/itemDatabase";
+
+const FIXTURE_NAMES = [OVERLAY_MOD, OVERLAY_RELIC, OVERLAY_RELIC_BASE, NEW_BLUEPRINT, NEW_RESULT];
+const REQUIRED_EXPORTS = ["ExportUpgrades", "ExportRelics", "ExportResources", "ExportRecipes"];
+const BUNDLED_EXPORTS = [
+  "ExportUpgrades",
+  "ExportRelics",
+  "ExportResources",
+  "ExportRecipes",
+  "ExportWarframes",
+  "ExportWeapons",
+  "ExportSentinels",
+  "ExportKeys",
+  "ExportGear",
+  "ExportArcanes",
+  "ExportMisc",
+  "ExportRailjackWeapons",
+  "ExportFusionBundles",
+  "ExportCustoms",
+  "ExportFlavour",
+  "ExportDrones",
+];
+
+describe("overlay fixtures", () => {
+  it("are absent from the real bundled exports", () => {
+    // bundledGameData reads the package files directly, so the publicExportSource mock does not touch it.
+    const clashes: string[] = [];
+    for (const exportName of BUNDLED_EXPORTS) {
+      const table = bundled.readPepExport(exportName);
+      if (REQUIRED_EXPORTS.includes(exportName)) {
+        expect(table, `${exportName} should load`).toBeDefined();
+      }
+      for (const name of FIXTURE_NAMES) {
+        if (table && name in table) clashes.push(`${exportName}: ${name}`);
+      }
+    }
+
+    expect(clashes).toEqual([]);
+  });
+});
 
 describe("itemDatabase DE overlay gap-fill", () => {
   beforeAll(() => {
@@ -47,29 +92,29 @@ describe("itemDatabase DE overlay gap-fill", () => {
   });
 
   it("names a mod the bundled package never shipped", () => {
-    const mod = itemDb.lookupItem(SHOCK_COILS);
+    const mod = itemDb.lookupItem(OVERLAY_MOD);
 
-    expect(mod?.name).toBe("Prototype Shock Coils");
+    expect(mod?.name).toBe("Overlay Only Test Coils");
     expect(mod?.category).toBe("Mod");
     expect(mod?.nameIsFallback).toBeUndefined();
   });
 
   it("names a relic DE lists only under resources", () => {
-    expect(itemDb.lookupItem(LITH_B12)?.name).toBe("Lith B12 Relic");
+    expect(itemDb.lookupItem(OVERLAY_RELIC)?.name).toBe("Overlay Only Test Relic");
   });
 
   it("files a relic DE lists only under resources as a Relic", () => {
-    expect(itemDb.lookupItem(LITH_B12)?.category).toBe("Relic");
+    expect(itemDb.lookupItem(OVERLAY_RELIC)?.category).toBe("Relic");
   });
 
   it("leaves the projection base type a Resource", () => {
-    expect(itemDb.lookupItem(LITH_BASE)?.category).toBe("Resource");
+    expect(itemDb.lookupItem(OVERLAY_RELIC_BASE)?.category).toBe("Resource");
   });
 
   it("takes a recipe from the overlay without calling its blueprint a market offer", () => {
     const built = itemDb.lookupItem(NEW_RESULT);
 
-    expect(built?.name).toBe("Surge Eximus Specter");
+    expect(built?.name).toBe("Overlay Only Gadget");
     expect(itemDb.getRendererLookup()[NEW_BLUEPRINT]?.buildsProduct).toBe(NEW_RESULT);
     expect(built?.marketBuyable).toBeUndefined();
   });

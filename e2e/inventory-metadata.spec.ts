@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+
 import { test, expect as baseExpect } from "@playwright/test";
 
 import { DB_GET_ITEM_DATABASE, DB_GET_WFM_ITEMS } from "../config/shared/ipcChannels";
@@ -17,7 +20,8 @@ const expect = baseExpect.configure({ timeout: 20_000 });
 const FRAME = "/Lotus/Powersuits/Mag/MagPrime";
 // Long past under the scenario's frozen clock as well as the renderer's real one.
 const CLAIMED_LONG_AGO = Date.UTC(2020, 0, 1);
-const ITEM_REF = "/Lotus/Upgrades/Mods/Pistol/Event/Nightwave/NightwaveLasGooPistolAugmentMod";
+// Made-up: no data release ships it, so the item database has no entry for it.
+const ITEM_REF = "/Lotus/Upgrades/Mods/Pistol/Event/Nightwave/OverlayOnlyTestPistolAugmentMod";
 const CATALOG_ITEM = {
   gameRef: ITEM_REF,
   item_name: "Prototype Shock Coils",
@@ -28,6 +32,21 @@ const CATALOG: WfmItemsLookup = {
   [ITEM_REF.toLowerCase()]: CATALOG_ITEM,
   "prototype shock coils": CATALOG_ITEM,
 };
+
+test("inventory fixture mod is absent from the bundled export", () => {
+  const exported = JSON.parse(
+    fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "node_modules",
+        "warframe-public-export-plus",
+        "ExportUpgrades.json",
+      ),
+      "utf8",
+    ),
+  ) as Record<string, unknown>;
+  expect(ITEM_REF in exported).toBe(false);
+});
 
 test("inventory resolves missing Nightwave metadata and keeps catalog entries unowned", async () => {
   test.setTimeout(180_000);

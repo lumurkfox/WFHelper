@@ -28,8 +28,8 @@ type RivenModExport = {
   upgradeEntries?: Array<{ upgradeValues?: Array<{ locTag?: unknown }> }>;
 };
 
-// Stats the game rolls that the bundled export does not list yet (Status Damage,
-// worded as on the Elementalist mods).
+// Fallback only: the labels used when the bundled export cannot be read. With the
+// export present, Status Damage is derived from it like every other stat.
 const EXTRA_LABELS: readonly KoStatLabel[] = [
   { korean: "상태이상피해", english: "Status Damage", valueAfter: false },
 ];

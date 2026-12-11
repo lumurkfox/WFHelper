@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+
 import { test, expect, type Page } from "@playwright/test";
 import { DB_GET_WORLD_STATE } from "../config/shared/ipcChannels";
 import type { WorldStateRaw } from "../services/types/gameData";
@@ -223,6 +226,25 @@ test.describe("World dailies tracker", () => {
   });
 });
 
+// Made-up: no data release ships it, so the export has no metadata for it.
+const UNKNOWN_NIGHTWAVE_CHALLENGE =
+  "/Lotus/Types/Challenges/Seasons/WeeklyHard/SeasonWeeklyHardOverlayOnlyTestChallenge";
+
+test("Nightwave fixture challenge is absent from the bundled export", () => {
+  const exported = JSON.parse(
+    fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "node_modules",
+        "warframe-public-export-plus",
+        "ExportChallenges.json",
+      ),
+      "utf8",
+    ),
+  ) as Record<string, unknown>;
+  expect(UNKNOWN_NIGHTWAVE_CHALLENGE in exported).toBe(false);
+});
+
 test("Nightwave objectives remove icon tokens and distinguish missing metadata", async () => {
   test.setTimeout(180_000);
   let harness: ElectronTestHarness | undefined;
@@ -233,7 +255,7 @@ test("Nightwave objectives remove icon tokens and distinguish missing metadata",
     page.on("pageerror", (error) => errors.push(error.message));
     await evaluateInMain(
       app,
-      ({ app, ipcMain }, channel) => {
+      ({ app, ipcMain }, { channel, challengePath }) => {
         const moduleApi = process.getBuiltinModule("module") as typeof import("node:module");
         const load = moduleApi.createRequire(`${app.getAppPath()}/.electron-build/main.js`);
         const parser = load("./services/worldStateParser.js") as {
@@ -257,8 +279,7 @@ test("Nightwave objectives remove icon tokens and distinguish missing metadata",
               {
                 ...window,
                 _id: { $oid: "unknown" },
-                Challenge:
-                  "/Lotus/Types/Challenges/Seasons/WeeklyHard/SeasonWeeklyHardBattleHardened",
+                Challenge: challengePath,
               },
             ],
           },
@@ -266,7 +287,7 @@ test("Nightwave objectives remove icon tokens and distinguish missing metadata",
         ipcMain.removeHandler(channel);
         ipcMain.handle(channel, () => world);
       },
-      DB_GET_WORLD_STATE,
+      { channel: DB_GET_WORLD_STATE, challengePath: UNKNOWN_NIGHTWAVE_CHALLENGE },
     );
     await setLayoutViewport(page, 1440, 1000);
     await openView(page, "world");
@@ -275,7 +296,7 @@ test("Nightwave objectives remove icon tokens and distinguish missing metadata",
     const radiation = page.locator('[data-task="nw:radiation"]').locator("xpath=ancestor::div[1]");
     await expect(radiation).toContainText("Kill 150 Enemies with Radiation Damage.");
     await expect(radiation).not.toContainText("<DT_");
-    await page.locator("[data-tracker-search]").fill("Battle Hardened");
+    await page.locator("[data-tracker-search]").fill("Overlay Only Test");
     const unknown = page.locator('[data-task="nw:unknown"]').locator("xpath=ancestor::div[1]");
     await expect(unknown).toContainText("Objective unavailable");
     await expect(unknown).toContainText("Unknown standing");
