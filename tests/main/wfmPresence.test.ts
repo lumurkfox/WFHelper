@@ -539,10 +539,12 @@ describe("wfmPresence manual pick after a failed automatic push", () => {
     let failAuto: (err: Error) => void = () => {};
     setStatus.mockImplementationOnce(() => new Promise((_resolve, reject) => (failAuto = reject)));
     const autoPush = presence.syncGameRunning(true);
+    await vi.advanceTimersByTimeAsync(0);
 
-    await presence.setManualStatus("online");
+    const pick = presence.setManualStatus("online");
     failAuto(new Error("WFM WebSocket timeout"));
     await autoPush;
+    await pick;
     setStatus.mockClear();
     await vi.advanceTimersByTimeAsync(120_000);
 
@@ -554,27 +556,54 @@ describe("wfmPresence manual pick after a failed automatic push", () => {
     });
   });
 
-  it("records the status of an automatic push that succeeds after the pick was made", async () => {
+  it("sends the pick only after an automatic push in flight settles, so the pick wins", async () => {
     const presence = await freshPresence();
     presence.setOptions({ autoIngameEnabled: true, holdMinutes: 0 });
     let finishAuto: (value: { status: string; statusUntil: null }) => void = () => {};
     setStatus.mockImplementationOnce(() => new Promise((resolve) => (finishAuto = resolve)));
     const autoPush = presence.syncGameRunning(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setStatus).toHaveBeenCalledTimes(1);
 
-    await presence.setManualStatus("online");
+    const pick = presence.setManualStatus("online");
+    await vi.advanceTimersByTimeAsync(0);
+    // The automatic push has not settled, so the pick has not been sent.
+    expect(setStatus).toHaveBeenCalledTimes(1);
+
     finishAuto({ status: "ingame", statusUntil: null });
     await autoPush;
+    await pick;
     setStatus.mockClear();
     await vi.advanceTimersByTimeAsync(120_000);
 
-    // The server acknowledged ingame last, so that is what the account holds. The
-    // pick still owns the override: no auto flag, no restore, no retry.
+    // The pick reached the server last, so it is what the account holds.
+    // It owns the override: no auto flag, no restore, no retry.
     expect(setStatus).not.toHaveBeenCalled();
     expect(presence.getState()).toMatchObject({
-      status: "ingame",
+      status: "online",
       autoActive: false,
       pushError: null,
     });
+  });
+
+  it("orders the pick after an in-flight push and never sends a queued automatic push", async () => {
+    const presence = await freshPresence();
+    presence.setOptions({ autoIngameEnabled: true, holdMinutes: 0 });
+    let finishFirst: (value: { status: string; statusUntil: null }) => void = () => {};
+    setStatus.mockImplementationOnce(() => new Promise((resolve) => (finishFirst = resolve)));
+    const inFlight = presence.syncGameRunning(true);
+    // A second automatic push (game closed -> restore) queues behind the first.
+    const queued = presence.syncGameRunning(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setStatus).toHaveBeenCalledTimes(1);
+
+    const pick = presence.setManualStatus("online");
+    finishFirst({ status: "ingame", statusUntil: null });
+    await Promise.all([inFlight, queued, pick]);
+    await vi.advanceTimersByTimeAsync(120_000);
+
+    expect(setStatus.mock.calls.map((call) => call[0])).toEqual(["ingame", "online"]);
+    expect(presence.getState()).toMatchObject({ status: "online", autoActive: false });
   });
 
   it("keeps the confirmed automatic status when the pick that superseded it fails", async () => {
@@ -585,13 +614,16 @@ describe("wfmPresence manual pick after a failed automatic push", () => {
     let finishAuto: (value: { status: string; statusUntil: null }) => void = () => {};
     setStatus.mockImplementationOnce(() => new Promise((resolve) => (finishAuto = resolve)));
     const autoPush = presence.syncGameRunning(true);
+    await vi.advanceTimersByTimeAsync(0);
 
     setStatus.mockRejectedValueOnce(new Error("socket closed"));
-    await expect(presence.setManualStatus("online")).rejects.toThrow("socket closed");
+    const pick = presence.setManualStatus("online");
+    const pickFailed = expect(pick).rejects.toThrow("socket closed");
     expect(presence.getState().status).toBeNull();
 
     finishAuto({ status: "ingame", statusUntil: null });
     await autoPush;
+    await pickFailed;
     setStatus.mockClear();
     await vi.advanceTimersByTimeAsync(120_000);
 

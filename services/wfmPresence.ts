@@ -47,9 +47,12 @@ let _idleSeconds = 0;
 let _idleAway = false;
 // A manual pick disarms the away rules; the next idle or game edge re-arms them.
 let _awayArmed = true;
-// Bumped by every manual pick. A push that settles after a newer pick is discarded,
-// so an automatic push still on the wire cannot overwrite the user's choice.
+// Bumped by every manual pick. A push still waiting in the queue when a newer pick
+// happens is dropped unsent. One already on the wire cannot be recalled; the pick's
+// own push is queued behind it, so the pick is the last status WFM receives.
 let _pickEpoch = 0;
+// Pushes run one at a time (each uses its own WebSocket), in request order.
+let _pushChain: Promise<unknown> = Promise.resolve();
 let _pushError: string | null = null;
 let _onChange: ((state: WfmPresenceState) => void) | null = null;
 
@@ -164,13 +167,23 @@ function _durationFor(status: WfmStatus, auto: boolean): number | null {
 }
 
 /** Send a status to WFM and record it as the one we want the account to hold.
- * A manual pick that lands while this is in flight supersedes it: the override
- * and retry bookkeeping is skipped, whether the push succeeded or failed. A push
- * the server confirmed is still a fact about the account, so the last
- * acknowledgement wins and is recorded whatever the epoch. */
-async function _push(status: WfmStatus, auto = false): Promise<PushResult> {
-  if (!wfmSession.getToken()) return { ok: false, reason: null };
+ * Pushes are serialized: this one is sent only after every earlier push settled.
+ * If a manual pick happened after it was requested, it is dropped unsent and
+ * resolves `{ superseded: true }`. A push already on the wire when a pick lands
+ * still completes; the server's acknowledgement is recorded, and the pick's push
+ * follows it. The override and retry bookkeeping is skipped for a superseded push,
+ * whether it succeeded or failed. */
+function _push(status: WfmStatus, auto = false): Promise<PushResult> {
   const epoch = _pickEpoch;
+  const run = _pushChain.then(() => _sendPush(status, auto, epoch));
+  // The chain must survive a rejected push.
+  _pushChain = run.catch(() => undefined);
+  return run;
+}
+
+async function _sendPush(status: WfmStatus, auto: boolean, epoch: number): Promise<PushResult> {
+  if (epoch !== _pickEpoch) return { superseded: true };
+  if (!wfmSession.getToken()) return { ok: false, reason: null };
   try {
     const result = await wfmSession.setStatus(status, _durationFor(status, auto));
     _status = status;
@@ -375,7 +388,8 @@ export async function setManualStatus(status: WfmStatus): Promise<void> {
   _preOverrideStatus = null;
   _awayArmed = false;
   // Without these, a retry queued by a failed automatic push would fire later and
-  // replace this pick; bumping the epoch also voids any automatic push in flight.
+  // replace this pick. Bumping the epoch drops automatic pushes still queued; one
+  // already on the wire finishes first, and this pick's push is sent after it.
   _pickEpoch += 1;
   _clearPushRetry();
   // The failure it described is no longer retried: the pick took over.
