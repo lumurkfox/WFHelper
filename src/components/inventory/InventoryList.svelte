@@ -155,6 +155,12 @@
       if (isSelectable(item)) onToggleSelect(item, event?.shiftKey === true);
       return;
     }
+    // A row click opens the order book, as a card click does, so selling works from here.
+    onSelect(item);
+  }
+
+  function openDetails(item: InventoryViewItem, event: MouseEvent): void {
+    if (selectionMode) return openRow(item, event);
     if (!detailKeys || detailKeys.has(item.internalName)) onExpand(item);
     else onSelect(item);
   }
@@ -288,9 +294,10 @@
                   ? 'text-accent'
                   : 'text-text-primary'}"
                 aria-label={$t("common.openDetailsFor", { name: itemLabel(item) })}
+                data-list-details={item.internalName}
                 onclick={(event) => {
                   event.stopPropagation();
-                  openRow(item, event);
+                  openDetails(item, event);
                 }}
               >
                 {itemLabel(item)}

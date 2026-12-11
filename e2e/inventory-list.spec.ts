@@ -181,13 +181,24 @@ test.describe("Inventory list view", () => {
     ).toBeVisible();
   });
 
-  test("a row click opens the item detail modal", async () => {
+  test("a row click opens the order book, like a card click", async () => {
     await setSearch("braton prime barrel");
     await setMode("list");
     const row = page.locator("[data-list-row]").first();
     await expect(row).toBeVisible();
 
-    await row.click();
+    await row.locator("td").nth(2).click();
+    await expect(page.locator("[data-orderbook-panel]")).toBeVisible();
+    await expect(page.locator(".detail-header")).toHaveCount(0);
+  });
+
+  test("the item name opens the item detail modal", async () => {
+    await setSearch("braton prime barrel");
+    await setMode("list");
+    const row = page.locator("[data-list-row]").first();
+    await expect(row).toBeVisible();
+
+    await row.locator("[data-list-details]").click();
     await expect(page.locator(".detail-header h2")).toHaveText(/Braton Prime Barrel/i, {
       timeout: 15_000,
     });
