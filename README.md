@@ -131,11 +131,9 @@ Good to know:
 The game has no local inventory API, so the first-run wizard offers three
 sources:
 
-- warframe-api-helper (recommended): on Windows it downloads
-  [Sainan/warframe-api-helper](https://github.com/Sainan/warframe-api-helper)
-  and loads its `inventory.json` snapshots while you play. On Linux this option
-  is called "Read from the running game": WFHelper takes the login token from
-  the running game and downloads your inventory itself
+- Read from the running game (recommended): WFHelper takes the login token
+  from the running game and downloads your inventory itself, on Windows and
+  Linux. Nothing extra to install
 - JSON import: open an `inventory.json` export you already have
 - AlecaFrame import: decrypts AlecaFrame's local `lastData.dat` cache
 
@@ -144,8 +142,7 @@ features and the relic reward, riven and arbitration overlays work without
 one. Everything based on what you own (owned counts, the relic planner,
 Foundry, Mastery) needs an inventory, which you can connect later in Settings.
 
-Only the recommended helper ("Read from the running game" on Linux) and the
-optional mission tracking read the game's memory. The JSON and AlecaFrame
+Only "Read from the running game" and the optional mission tracking read the game's memory. The JSON and AlecaFrame
 imports and the overlays never do.
 
 ## Privacy
@@ -181,7 +178,7 @@ pnpm run dist:win   # build the Windows installer (NSIS)
 - [sves' arbi analyzer](https://svesk.github.io/arbi/): the arbitration stats
   model this app's analyzer is ported from
 - [Sainan/warframe-api-helper](https://github.com/Sainan/warframe-api-helper):
-  the inventory snapshot tool
+  the original inventory snapshot tool the built-in reader is based on
 - AlecaFrame: the `lastData.dat` format the import reads
 
 ## Support

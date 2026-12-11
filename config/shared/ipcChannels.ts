@@ -118,8 +118,6 @@ export const TRADE_RECORDED = "trade-recorded";
 
 export const HELPER_GET_STATUS = "helper:get-status";
 export const HELPER_RUN_NOW = "helper:run-now";
-export const HELPER_DOWNLOAD = "helper:download";
-export const HELPER_DOWNLOAD_PROGRESS = "helper-download-progress";
 
 export const RANKED_HOTSET_LOAD = "ranked-hotset:load";
 export const RANKED_HOTSET_SAVE = "ranked-hotset:save";

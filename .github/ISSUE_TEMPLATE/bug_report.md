@@ -17,11 +17,12 @@ What you expected to happen.
 Add screenshots if they help (hide anything personal).
 
 **Environment**
+
 - WFHelper version:
 - Windows version or Linux distribution:
 - On Linux: desktop or compositor, and X11 or Wayland:
 - For overlay or capture problems: display resolution, display scale and game window mode:
-- Inventory source (warframe-api-helper, "Read from the running game" on Linux, JSON import or AlecaFrame):
+- Inventory source ("Read from the running game", JSON import or AlecaFrame):
 
 **Logs**
 If it helps, attach `%APPDATA%\wfhelper\logs\main.log` (remove account names and

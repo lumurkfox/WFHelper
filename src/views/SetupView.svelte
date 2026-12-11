@@ -15,18 +15,17 @@
   } from "../../config/shared/inventoryPayload.js";
   import type { RawInventoryData } from "../types/inventory.js";
   import type { InventorySource } from "../../config/shared/inventorySource.js";
-  import type { HelperDownloadProgress, HelperStatus } from "../types/ipc.js";
+  import type { HelperStatus } from "../types/ipc.js";
   import OverlayPlacementStep from "../components/setup/OverlayPlacementStep.svelte";
   import ConfigureStep from "../components/setup/ConfigureStep.svelte";
   import DocsLink from "../components/DocsLink.svelte";
 
-  type Step = "configure" | "inventory" | "downloading" | "done" | "overlays" | "error";
+  type Step = "configure" | "inventory" | "overlays" | "error";
   type HelperInventoryStatus = "checking" | "found" | "not_found" | "error";
 
   let step: Step = "configure";
   const isLinux = getPlatform() === "linux";
   let inventorySource: InventorySource = "helper";
-  let progress: HelperDownloadProgress | null = null;
   let errorMessage = "";
   let helperStatus: HelperInventoryStatus = "checking";
   let helperPath: string | null = null;
@@ -35,21 +34,10 @@
   let destroyed = false;
   let statusPollTimer: ReturnType<typeof setInterval> | null = null;
   const STATUS_POLL_MS = 5_000;
-  let removeProgressListener: (() => void) | null = null;
   let removeInventoryListener: (() => void) | null = null;
   let pendingInventoryData: unknown = null;
 
   onMount(async () => {
-    removeProgressListener = on("helper-download-progress", (p) => {
-      progress = p;
-      if (p.stage === "done") {
-        step = "done";
-      } else if (p.stage === "error") {
-        step = "error";
-        errorMessage = p.error || $tr("setup.downloadFailedGeneric");
-      }
-    });
-
     removeInventoryListener = on("inventory-updated", async (data) => {
       if (destroyed || loadingApi || inventorySource === "none") return;
       if (step === "configure") {
@@ -67,10 +55,6 @@
     await refreshRunnerStatus();
     if (destroyed) return;
 
-    if (runnerStatus?.installerAutoInstallHelper === false) {
-      inventorySource = "manual";
-    }
-
     await refreshHelperStatus();
     if (destroyed) return;
 
@@ -85,7 +69,6 @@
     destroyed = true;
     if (statusPollTimer) clearInterval(statusPollTimer);
     removeInventoryListener?.();
-    removeProgressListener?.();
   });
 
   async function refreshRunnerStatus(): Promise<void> {
@@ -136,22 +119,6 @@
     await onInventoryLoaded(unwrapped as RawInventoryData);
     if (!destroyed && step !== "overlays") {
       finish();
-    }
-  }
-
-  async function startDownload(): Promise<void> {
-    step = "downloading";
-    progress = null;
-    const result = await invoke("downloadHelper");
-    if (destroyed) return;
-    if (result.ok) {
-      step = "done";
-      await refreshRunnerStatus();
-      return;
-    }
-    if (step === "downloading") {
-      step = "error";
-      errorMessage = result.error || $tr("setup.downloadFailedConnection");
     }
   }
 
@@ -246,11 +213,7 @@
         loadingApi = false;
       }
       if (destroyed) return;
-      if (runnerStatus?.exeFound) {
-        await loadApiHelper(false);
-        return;
-      }
-      await startDownload();
+      await loadApiHelper(false);
       return;
     }
 
@@ -313,7 +276,6 @@
   function retry(): void {
     step = "configure";
     errorMessage = "";
-    progress = null;
   }
 
   // reactive state comes in as parameters so the template re-evaluates these
@@ -339,11 +301,11 @@
   function stepFlags(target: StepTarget, current: Step): { active: boolean; complete: boolean } {
     const active =
       current === target ||
-      (target === "inventory" && (current === "downloading" || current === "error")) ||
+      (target === "inventory" && current === "error") ||
       (target === "done" && current === "overlays");
     const complete =
       (target === "configure" && current !== "configure") ||
-      (target === "inventory" && (current === "done" || current === "overlays"));
+      (target === "inventory" && current === "overlays");
     return { active, complete };
   }
 
@@ -362,11 +324,6 @@
     if (complete) return "bg-success";
     return "bg-text-muted";
   }
-
-  $: progressPercent = progress?.percent ?? 0;
-  $: bytesLabel = progress?.bytesTotal
-    ? `${(progress.bytesReceived / 1024 / 1024).toFixed(1)} / ${(progress.bytesTotal / 1024 / 1024).toFixed(1)} MB`
-    : "";
 </script>
 
 <section class="view active">
@@ -415,7 +372,7 @@
               {$tr("setup.inventory.desc")}
             </p>
 
-            {#if helperStatus === "not_found" && runnerStatus?.exeFound}
+            {#if helperStatus === "not_found"}
               <div class="mb-3 rounded-lg border border-warning bg-warning/10 px-3 py-3">
                 <span
                   class="mb-1 inline-block rounded bg-warning px-2 py-0.5 font-display text-xs font-bold tracking-widest text-text-on-accent"
@@ -467,10 +424,8 @@
                 on:click={() => (inventorySource = "helper")}
               >
                 <div class="flex items-center justify-between gap-3">
-                  <!-- Windows shows the executable's real name on GitHub Releases, never
-                       localised; Linux has no executable, it reads the running game. -->
                   <span class="font-display text-sm font-semibold"
-                    >{isLinux ? $tr("setup.source.helper.linuxTitle") : "warframe-api-helper"}</span
+                    >{$tr("setup.source.helper.title")}</span
                   >
                   <span
                     class="rounded bg-success/15 px-2 py-0.5 font-display text-xs font-bold tracking-widest text-success"
@@ -478,17 +433,15 @@
                   >
                 </div>
                 <div class="mt-1 text-xs leading-snug">
-                  {$tr(isLinux ? "setup.source.helper.linuxDesc" : "setup.source.helper.desc")}
+                  {$tr("setup.source.helper.desc")}
                 </div>
                 <div class="mt-2 text-xs text-text-muted">
                   {#if helperStatus === "checking"}
                     {$tr("setup.source.helper.checking")}
                   {:else if helperStatus === "found"}
                     {$tr("setup.source.helper.found", { path: helperPath ?? "" })}
-                  {:else if runnerStatus?.exeFound}
-                    {$tr(isLinux ? "setup.source.helper.linuxReady" : "setup.source.helper.ready")}
                   {:else}
-                    {$tr("setup.source.helper.notInstalled")}
+                    {$tr("setup.source.helper.ready")}
                   {/if}
                 </div>
               </button>
@@ -534,54 +487,6 @@
                 <div class="mt-1 text-xs leading-snug">{$tr("setup.source.none.desc")}</div>
               </button>
             </div>
-          {:else if step === "downloading"}
-            <h2 class="mb-3 font-display text-lg font-bold tracking-[0.02em]">
-              {$tr("setup.downloading.title")}
-            </h2>
-            <p class="mb-2.5 text-sm leading-[1.55] text-text-secondary">
-              {$tr("setup.downloading.desc")}
-            </p>
-            <div class="my-4">
-              <div class="h-2 overflow-hidden rounded border border-border bg-bg-raised">
-                <div
-                  class="h-full rounded bg-accent transition-[width] duration-300 ease-in-out"
-                  style="width: {progressPercent}%"
-                ></div>
-              </div>
-              <div class="mt-1.5 flex justify-between text-xs text-text-muted">
-                <span>{progressPercent}%</span>
-                <span>{bytesLabel}</span>
-              </div>
-            </div>
-            <p class="!mt-4 !text-xs !text-text-muted">
-              {$tr("setup.downloading.wait")}
-            </p>
-          {:else if step === "done"}
-            <h2 class="mb-3 font-display text-lg font-bold tracking-[0.02em]">
-              {$tr("setup.done.title")}
-            </h2>
-            <p class="mb-2.5 text-sm leading-[1.55] text-text-secondary">
-              {$tr("setup.done.ready")}
-            </p>
-            <p class="mb-2.5 text-sm leading-[1.55] text-text-secondary">
-              {$tr("setup.done.background")}
-            </p>
-            <div class="my-4 flex justify-center text-success">
-              <svg
-                class="h-10 w-10"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.5"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-            </div>
-            <p class="!mt-4 !text-xs !text-text-muted">
-              {$tr("setup.done.clickHint", { button: $tr("common.next") })}
-            </p>
           {:else if step === "error"}
             <h2 class="mb-3 font-display text-lg font-bold tracking-[0.02em]">
               {$tr("setup.error.title")}
@@ -620,7 +525,7 @@
               {#if loadingApi}
                 {$tr("common.loading")}
               {:else if inventorySource === "helper"}
-                {runnerStatus?.exeFound ? $tr("setup.loadHelperData") : $tr("setup.installHelper")}
+                {$tr("setup.loadHelperData")}
               {:else if inventorySource === "manual"}
                 {$tr("setup.importJsonButton")}
               {:else if inventorySource === "aleca"}
@@ -629,8 +534,6 @@
                 {$tr("setup.withoutInventory")}
               {/if}
             </button>
-          {:else if step === "done"}
-            <button class="btn-primary btn-sm" on:click={finish}>{$tr("common.next")}</button>
           {:else if step === "error"}
             <button
               class="btn-secondary btn-sm"

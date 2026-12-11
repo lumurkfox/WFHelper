@@ -112,8 +112,6 @@ import {
   TRADE_RECORDED,
   HELPER_GET_STATUS,
   HELPER_RUN_NOW,
-  HELPER_DOWNLOAD,
-  HELPER_DOWNLOAD_PROGRESS,
   RIVENS_GET,
   RIVENS_GET_WEAPON_NAMES,
   RIVENS_GET_STAT_OPTIONS,
@@ -367,7 +365,6 @@ try {
 
     getHelperStatus: inv<"getHelperStatus">(HELPER_GET_STATUS),
     runHelperNow: inv<"runHelperNow">(HELPER_RUN_NOW),
-    downloadHelper: inv<"downloadHelper">(HELPER_DOWNLOAD),
     getRivens: inv<"getRivens">(RIVENS_GET),
     getRivenWeaponNames: inv<"getRivenWeaponNames">(RIVENS_GET_WEAPON_NAMES),
     getRivenStatOptions: inv<"getRivenStatOptions">(RIVENS_GET_STAT_OPTIONS),
@@ -376,10 +373,6 @@ try {
     getRivenGoodRoll: inv<"getRivenGoodRoll">(RIVENS_GET_GOOD_ROLL),
     refreshRivenGoodRolls: inv<"refreshRivenGoodRolls">(RIVENS_REFRESH_GOOD_ROLLS),
     gradeRivenContracts: inv<"gradeRivenContracts">(RIVENS_GRADE_CONTRACTS),
-    onHelperDownloadProgress: ipcDataBridge<IpcEventMap["helper-download-progress"]>(
-      ipcRenderer,
-      HELPER_DOWNLOAD_PROGRESS,
-    ),
 
     getArbiRuns: inv<"getArbiRuns">(ARBI_GET_RUNS),
     refreshArbiRuns: inv<"refreshArbiRuns">(ARBI_REFRESH_RUNS),

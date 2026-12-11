@@ -5,7 +5,7 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { INVENTORY_EXPORT } from "../../config/shared/ipcChannels";
+import { INVENTORY_EXPORT, INVENTORY_UPDATED } from "../../config/shared/ipcChannels";
 import { makeEvent, makeWindowStub } from "./senderGuardHelpers";
 
 let tmpDir = "";
@@ -217,6 +217,84 @@ describe("findInventoryFile", () => {
 
     const { findInventoryFile } = await loadModule();
     expect(withPlatform("win32", () => findInventoryFile())).toBe(downloads);
+  });
+
+  it("moves from a legacy user-folder file to the helper output after a successful run", async () => {
+    const now = Date.now();
+    const legacy = writeValidInventory(
+      path.join(tmpDir, "downloads", "inventory.json"),
+      "legacy",
+      now - 24 * HOUR,
+    );
+    const inventory = await loadModule();
+    const ctx = (await import("../../ipc/context")).default;
+    const send = vi.fn();
+    ctx.mainWindow = { isDestroyed: () => false, webContents: { send } } as never;
+    expect(withPlatform("win32", () => inventory.loadInitialInventory())?.path).toBe(legacy);
+    expect(ctx.currentInventoryPath).toBe(legacy);
+    chokidarMock.watch.mockClear();
+    chokidarMock.watcher.close.mockClear();
+    send.mockClear();
+
+    const helper = writeValidInventory(
+      path.join(tmpDir, "userData", "api-helper", "inventory.json"),
+      "fresh",
+      now,
+    );
+    withPlatform("win32", () => inventory.adoptHelperOutputAfterRun(true));
+
+    expect(ctx.currentInventoryPath).toBe(helper);
+    expect(chokidarMock.watcher.close).toHaveBeenCalledTimes(1);
+    expect(chokidarMock.watch).toHaveBeenCalledTimes(1);
+    expect(chokidarMock.watch).toHaveBeenCalledWith(helper, expect.anything());
+    expect(send).toHaveBeenCalledWith(
+      INVENTORY_UPDATED,
+      expect.objectContaining({ marker: "fresh" }),
+    );
+  });
+
+  it("does nothing after a failed run or when the current file is already the discovered one", async () => {
+    const helper = writeValidInventory(
+      path.join(tmpDir, "userData", "api-helper", "inventory.json"),
+      "same",
+      Date.now(),
+    );
+    const inventory = await loadModule();
+    const ctx = (await import("../../ipc/context")).default;
+    const send = vi.fn();
+    ctx.mainWindow = { isDestroyed: () => false, webContents: { send } } as never;
+    expect(inventory.loadInitialInventory()?.path).toBe(helper);
+    chokidarMock.watch.mockClear();
+    send.mockClear();
+
+    inventory.adoptHelperOutputAfterRun(false);
+    inventory.adoptHelperOutputAfterRun(true);
+
+    expect(ctx.currentInventoryPath).toBe(helper);
+    expect(chokidarMock.watch).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("attaches the first helper output when nothing was loaded yet", async () => {
+    const inventory = await loadModule();
+    const ctx = (await import("../../ipc/context")).default;
+    const send = vi.fn();
+    ctx.mainWindow = { isDestroyed: () => false, webContents: { send } } as never;
+    expect(inventory.loadInitialInventory()).toBeNull();
+    expect(ctx.currentInventoryPath).toBeNull();
+
+    const helper = writeValidInventory(
+      path.join(tmpDir, "userData", "api-helper", "inventory.json"),
+      "first",
+      Date.now(),
+    );
+    inventory.adoptHelperOutputAfterRun(true);
+
+    expect(ctx.currentInventoryPath).toBe(helper);
+    expect(send).toHaveBeenCalledWith(
+      INVENTORY_UPDATED,
+      expect.objectContaining({ marker: "first" }),
+    );
   });
 
   it("restores a selected AlecaFrame inventory with its decoder", async () => {

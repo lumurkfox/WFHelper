@@ -384,7 +384,7 @@ export function installDownloadedUpdate(): { ok: boolean; message?: string } {
 
   setTimeout(() => {
     // isSilent=true: run the NSIS installer with /S so updates don't re-open
-    // the full install wizard. installer.nsh keeps the helper pref intact.
+    // the full install wizard.
     // Marked first, or tray mode would hide the window instead of closing it
     // and the installer would wait forever for a locked app to exit.
     markQuitting();

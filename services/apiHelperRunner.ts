@@ -1,12 +1,8 @@
-import crypto from "node:crypto";
 import fs from "node:fs";
 import https from "node:https";
 import path from "node:path";
-import zlib from "node:zlib";
-import { app } from "electron";
 
 import type { HelperRunReason, HelperStatus } from "../config/shared/apiHelperTypes";
-import type { DownloadStage } from "../config/shared/statsTypes";
 import { readGameAuthz } from "./gameMemoryAuthz";
 import { readGameAuthzWin } from "./gameMemoryWin";
 import * as codexProfile from "./codexProfile";
@@ -18,66 +14,13 @@ import { getWarframeProcessState, isWarframeRunningCached } from "./warframeStat
 const log = withScope("apiHelperRunner");
 
 const IS_WINDOWS = process.platform === "win32";
-// Upstream ships warframe-api-helper.exe for Windows and a Linux.zip holding a
-// single `warframe-api-helper` ELF binary (works against the Proton game).
-const EXE_NAME = IS_WINDOWS ? "warframe-api-helper.exe" : "warframe-api-helper";
 const DEFAULT_POLL_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes
 // Runs that failed before reaching DE's API (game closed, elevated, or not
 // logged in) never consumed the cooldown, so they may retry much sooner.
 const LOCAL_FAILURE_RETRY_MS = 90 * 1000;
 const NETWORK_TIMEOUT_MS = 30_000;
-const MAX_RELEASE_METADATA_BYTES = 1024 * 1024;
 // Real inventories are already ~0.9 MiB and only grow; keep this well above them.
 const MAX_INVENTORY_RESPONSE_BYTES = 16 * 1024 * 1024;
-const MAX_HELPER_DOWNLOAD_BYTES = 128 * 1024 * 1024;
-const HELPER_RELEASE_TAG = "1.1.1";
-const GITHUB_RELEASES_URL = `https://api.github.com/repos/Sainan/warframe-api-helper/releases/tags/${HELPER_RELEASE_TAG}`;
-
-// Accepted helper binary SHA-256s; anything else is refused. Bump on a new audited release.
-const PINNED_HELPER_SHA256: ReadonlySet<string> = new Set([
-  // 1.1.1 (tag on 'senpai' branch) - verified 2026-04-18
-  "3f883abb1226c9da6d6cb9c2d6675d3daa6b321a192583c646ef8c45cbd5b8f6",
-  // 1.1.1 Linux.zip inner `warframe-api-helper` ELF - user-approved pin 2026-07-21
-  "971b9c00cb95a8cabfc0c3f2ce9d6422f6380c3d83dc380fb9a9df18535b1a5a",
-]);
-
-function sha256OfFile(filePath: string): string {
-  const buf = fs.readFileSync(filePath);
-  return crypto.createHash("sha256").update(buf).digest("hex");
-}
-
-/** Extract the single-file Linux archive without a zip dependency. */
-export function extractSingleZipEntry(zip: Buffer): Buffer {
-  let eocd = -1;
-  const scanFloor = Math.max(0, zip.length - 22 - 65_535);
-  for (let i = zip.length - 22; i >= scanFloor; i--) {
-    if (zip.readUInt32LE(i) === 0x06054b50) {
-      eocd = i;
-      break;
-    }
-  }
-  if (eocd < 0) throw new Error("zip: end-of-central-directory not found");
-  const entryCount = zip.readUInt16LE(eocd + 10);
-  if (entryCount !== 1) throw new Error(`zip: expected exactly 1 entry, got ${entryCount}`);
-  const cdOffset = zip.readUInt32LE(eocd + 16);
-  if (zip.readUInt32LE(cdOffset) !== 0x02014b50) throw new Error("zip: bad central directory");
-  const method = zip.readUInt16LE(cdOffset + 10);
-  const compressedSize = zip.readUInt32LE(cdOffset + 20);
-  const localOffset = zip.readUInt32LE(cdOffset + 42);
-  if (zip.readUInt32LE(localOffset) !== 0x04034b50) throw new Error("zip: bad local header");
-  const nameLen = zip.readUInt16LE(localOffset + 26);
-  const extraLen = zip.readUInt16LE(localOffset + 28);
-  const dataStart = localOffset + 30 + nameLen + extraLen;
-  const data = zip.subarray(dataStart, dataStart + compressedSize);
-  if (method === 0) return Buffer.from(data);
-  if (method === 8) return zlib.inflateRawSync(data);
-  throw new Error(`zip: unsupported compression method ${method}`);
-}
-
-function isPinnedHash(hash: string): boolean {
-  return PINNED_HELPER_SHA256.has(hash.toLowerCase());
-}
-
 let _pollTimer: ReturnType<typeof setTimeout> | null = null;
 let _startupTimer: ReturnType<typeof setTimeout> | null = null;
 let _loginRetryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -86,7 +29,6 @@ let _running = false;
 let _lastRunAt: number | null = null;
 let _lastRunOk: boolean | null = null;
 let _lastRunReason: HelperRunReason | null = null;
-let _exePath: string | null = null;
 let _runAndNotify: (() => void) | null = null;
 let _waitingForGame = false;
 
@@ -170,82 +112,59 @@ async function classifyNotLoggedIn(): Promise<HelperRunReason> {
   return loggedIn ? "token-not-found" : "not-logged-in";
 }
 
-interface DownloadProgress {
-  stage: DownloadStage;
-  percent: number; // 0-100
-  bytesReceived: number;
-  bytesTotal: number;
-  error?: string;
-}
-
-/** Directory where we store the downloaded helper. */
+/** Directory that holds the fetched inventory.json (named for the old external helper). */
 function getHelperDir(): string {
   return userDataPath("api-helper");
 }
 
-function getSetupPreferencesPath(): string {
-  return userDataPath("setup-preferences.json");
-}
-
-function getInstallerAutoInstallHelperPreference(): boolean | null {
-  try {
-    const raw = fs.readFileSync(getSetupPreferencesPath(), "utf-8");
-    const parsed = JSON.parse(raw) as { autoInstallHelper?: unknown };
-    return typeof parsed.autoInstallHelper === "boolean" ? parsed.autoInstallHelper : null;
-  } catch (err) {
-    const code = err && typeof err === "object" ? (err as { code?: unknown }).code : null;
-    if (code !== "ENOENT") {
-      log.warn(
-        "Could not read setup preferences:",
-        err instanceof Error ? err.message : String(err),
-      );
-    }
-    return null;
-  }
-}
-
-function findExePath(): string | null {
-  // Check userData install location first (auto-downloaded).
-  const candidates = [
-    path.join(getHelperDir(), EXE_NAME),
-    path.join(process.cwd(), "api-inventory-data", EXE_NAME),
-    path.join(process.cwd(), EXE_NAME),
-    path.join(app.getPath("downloads"), EXE_NAME),
-    path.join(app.getPath("desktop"), EXE_NAME),
-    path.join(app.getPath("documents"), EXE_NAME),
-    path.join(app.getPath("home"), EXE_NAME),
+/**
+ * Files older versions left in userData: the downloaded helper (Windows exe and
+ * Linux ELF), their download temp files, and the installer's preferences file.
+ * An exact list on purpose; the api-helper directory itself still holds
+ * inventory.json and must never be swept.
+ */
+function legacyHelperFilePaths(): string[] {
+  return [
+    userDataPath("api-helper", "warframe-api-helper.exe"),
+    userDataPath("api-helper", "warframe-api-helper.exe.tmp"),
+    userDataPath("api-helper", "warframe-api-helper"),
+    userDataPath("api-helper", "warframe-api-helper.tmp"),
+    userDataPath("setup-preferences.json"),
   ];
-
-  for (const p of candidates) {
-    try {
-      if (!fs.existsSync(p)) continue;
-      const hash = sha256OfFile(p);
-      if (isPinnedHash(hash)) return p;
-      log.warn(
-        `Refusing helper at ${p}: SHA-256 ${hash} not in pin set (possibly outdated or tampered).`,
-      );
-    } catch (err) {
-      log.warn(`Could not hash helper at ${p}:`, err instanceof Error ? err.message : String(err));
-    }
-  }
-  return null;
 }
 
-// Keep helper-produced and compatibility JSON at the same watched path.
-function getInventoryDir(): string {
-  return _exePath ? path.dirname(_exePath) : getHelperDir();
+/** Best-effort one-time cleanup of files the removed helper download left behind. Never throws. */
+export function removeLegacyHelperFiles(): void {
+  const removed: string[] = [];
+  try {
+    for (const filePath of legacyHelperFilePaths()) {
+      try {
+        fs.unlinkSync(filePath);
+        removed.push(path.basename(filePath));
+      } catch (err) {
+        const code = err && typeof err === "object" ? (err as { code?: unknown }).code : null;
+        if (code !== "ENOENT") {
+          log.warn(
+            `Could not remove legacy file ${path.basename(filePath)}:`,
+            err instanceof Error ? err.message : String(err),
+          );
+        }
+      }
+    }
+  } catch (err) {
+    log.warn("Legacy helper cleanup failed:", err instanceof Error ? err.message : String(err));
+    return;
+  }
+  if (removed.length > 0) log.info(`Removed legacy helper files: ${removed.join(", ")}`);
 }
 
 function getInventoryTargetPath(): string {
-  return path.join(getInventoryDir(), "inventory.json");
+  return path.join(getHelperDir(), "inventory.json");
 }
 
 function getInventoryMtime(): number | null {
-  const dir = getInventoryDir();
-  if (!dir) return null;
-  const inventoryPath = path.join(dir, "inventory.json");
   try {
-    const stats = fs.statSync(inventoryPath);
+    const stats = fs.statSync(getInventoryTargetPath());
     return stats.mtimeMs;
   } catch {
     return null;
@@ -254,20 +173,16 @@ function getInventoryMtime(): number | null {
 
 export function getStatus(): HelperStatus {
   return {
-    // Both platforms read game memory directly, so the "helper" is always available.
-    exeFound: true,
     running: _running,
     lastRunAt: _lastRunAt,
     lastRunOk: _lastRunOk,
     lastRunReason: _lastRunReason,
     inventoryLastModified: getInventoryMtime(),
-    installerAutoInstallHelper: getInstallerAutoInstallHelperPreference(),
   };
 }
 
-/** Run the helper without showing a console window. */
-// Linux: skip the external ELF entirely - read the auth query from game memory
-// and reuse the same inventory fetch as Windows.
+// Linux reads the auth query from game memory and reuses the same inventory
+// fetch as Windows.
 async function runOnceLinux(): Promise<boolean> {
   _running = true;
   log.info("Reading inventory auth from game memory...");
@@ -294,14 +209,14 @@ async function runOnceLinux(): Promise<boolean> {
   }
 
   log.info(`Auth acquired from game memory (${result.reason})`);
-  const dir = getHelperDir();
+  const dest = getInventoryTargetPath();
   try {
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
   } catch {
     // dir already exists or cannot be created - fetch will surface any write error
   }
   try {
-    await fetchInventoryWithAuthz(result.authz, path.join(dir, "inventory.json"));
+    await fetchInventoryWithAuthz(result.authz, dest);
     return settleRun(true);
   } catch (err) {
     log.error("Inventory fetch failed:", err instanceof Error ? err.message : String(err));
@@ -315,9 +230,9 @@ export function runOnce(): Promise<boolean> {
   return runOnceWindows();
 }
 
-// Sainan's helper exe is no longer run: since build 2026.12.08.23.26 the game keeps
-// fewer than the three copies of the auth string it waits for, so it always failed
-// after a full scan of its own. Our scan also reads login.php's response.
+// The external warframe-api-helper exe is no longer used: since build 2026.12.08.23.26
+// the game keeps fewer than the three copies of the auth string it waits for. Our
+// scan also reads login.php's response.
 async function runOnceWindows(): Promise<boolean> {
   _running = true;
 
@@ -434,8 +349,6 @@ export function startPolling(
   // flight, so the timers alone cannot guard against a second chain.
   if (_pollingActive) return;
 
-  // Only locates an existing install's inventory.json; the exe itself is not run.
-  if (IS_WINDOWS) _exePath = findExePath();
   log.info("Inventory auth is read directly from game memory (no external helper).");
   _pollingActive = true;
 
@@ -596,224 +509,4 @@ function httpsGetBuffer(
     });
     request.on("error", reject);
   });
-}
-
-/** Stream a download to disk and follow one GitHub asset redirect. */
-function httpsDownloadToFile(
-  url: string,
-  destPath: string,
-  onProgress: (received: number, total: number) => void,
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const resolveOnce = () => {
-      if (settled) return;
-      settled = true;
-      resolve();
-    };
-    const rejectOnce = (error: unknown) => {
-      if (settled) return;
-      settled = true;
-      reject(error);
-    };
-
-    const doRequest = (reqUrl: string, redirectsLeft: number) => {
-      let absUrl: string;
-      try {
-        assertHttps(reqUrl);
-        absUrl = reqUrl;
-      } catch (err) {
-        rejectOnce(err);
-        return;
-      }
-      const request = https.get(absUrl, { headers: { "User-Agent": "WFHelper" } }, (res) => {
-        // Follow redirect - but only to https:// targets. Resolve relative
-        // locations against the current URL before re-validating.
-        if (
-          (res.statusCode === 301 || res.statusCode === 302) &&
-          res.headers.location &&
-          redirectsLeft > 0
-        ) {
-          res.resume(); // drain
-          let next: string;
-          try {
-            next = new URL(res.headers.location, absUrl).toString();
-            assertHttps(next);
-          } catch (err) {
-            rejectOnce(err instanceof Error ? err : new Error(String(err)));
-            return;
-          }
-          doRequest(next, redirectsLeft - 1);
-          return;
-        }
-        if (res.statusCode !== 200) {
-          res.resume();
-          rejectOnce(new Error(`Download failed: HTTP ${res.statusCode}`));
-          return;
-        }
-        const total = parseInt(String(res.headers["content-length"] || "0"), 10);
-        if (total > MAX_HELPER_DOWNLOAD_BYTES) {
-          res.resume();
-          rejectOnce(new Error("Helper download exceeded 128 MiB"));
-          return;
-        }
-        let received = 0;
-        const fileStream = fs.createWriteStream(destPath);
-        res.on("data", (chunk: Buffer) => {
-          received += chunk.length;
-          if (received > MAX_HELPER_DOWNLOAD_BYTES) {
-            res.destroy(new Error("Helper download exceeded 128 MiB"));
-            fileStream.destroy();
-            fs.unlink(destPath, () => {});
-            return;
-          }
-          onProgress(received, total);
-        });
-        res.pipe(fileStream);
-        fileStream.on("finish", () => {
-          fileStream.close();
-          resolveOnce();
-        });
-        fileStream.on("error", (err: Error) => {
-          fs.unlink(destPath, () => {}); // clean up partial
-          rejectOnce(err);
-        });
-        res.on("error", (err: Error) => {
-          fs.unlink(destPath, () => {});
-          rejectOnce(err);
-        });
-      });
-      request.setTimeout(NETWORK_TIMEOUT_MS, () => {
-        request.destroy(new Error("Helper download timed out"));
-      });
-      request.on("error", rejectOnce);
-    };
-    doRequest(url, 3);
-  });
-}
-
-interface GitHubAsset {
-  name: string;
-  browser_download_url: string;
-  size: number;
-}
-
-interface GitHubRelease {
-  tag_name: string;
-  assets: GitHubAsset[];
-}
-
-/** Download the pinned helper binary into userData. */
-export async function downloadHelper(
-  onProgress: (progress: DownloadProgress) => void,
-): Promise<boolean> {
-  try {
-    onProgress({ stage: "resolving", percent: 0, bytesReceived: 0, bytesTotal: 0 });
-
-    const releaseRes = await httpsGetBuffer(
-      GITHUB_RELEASES_URL,
-      { "User-Agent": "WFHelper", Accept: "application/vnd.github+json" },
-      MAX_RELEASE_METADATA_BYTES,
-    );
-
-    if (releaseRes.statusCode !== 200) {
-      throw new Error(`GitHub API returned ${releaseRes.statusCode}`);
-    }
-
-    const release: GitHubRelease = JSON.parse(releaseRes.body.toString("utf-8"));
-
-    const exeAsset = IS_WINDOWS
-      ? release.assets.find((a) => a.name.toLowerCase().endsWith(".exe"))
-      : release.assets.find(
-          (a) => a.name.toLowerCase().startsWith("linux") && a.name.toLowerCase().endsWith(".zip"),
-        );
-    if (!exeAsset) {
-      throw new Error(`No ${IS_WINDOWS ? ".exe" : "Linux .zip"} asset found in release`);
-    }
-
-    log.info(`Downloading ${exeAsset.name} (${release.tag_name}, ${exeAsset.size} bytes)...`);
-
-    const helperDir = getHelperDir();
-    fs.mkdirSync(helperDir, { recursive: true });
-
-    const destPath = path.join(helperDir, EXE_NAME);
-    const tempPath = destPath + ".tmp";
-
-    onProgress({
-      stage: "downloading",
-      percent: 0,
-      bytesReceived: 0,
-      bytesTotal: exeAsset.size,
-    });
-
-    await httpsDownloadToFile(exeAsset.browser_download_url, tempPath, (received, total) => {
-      const pct = total > 0 ? Math.round((received / total) * 100) : 0;
-      onProgress({
-        stage: "downloading",
-        percent: pct,
-        bytesReceived: received,
-        bytesTotal: total || exeAsset.size,
-      });
-    });
-
-    // Validate the extracted executable against the same pin used at launch.
-    let binaryBytes: Buffer = fs.readFileSync(tempPath);
-    if (!IS_WINDOWS) binaryBytes = extractSingleZipEntry(binaryBytes);
-    const magicOk = IS_WINDOWS
-      ? binaryBytes.length >= 2 && binaryBytes[0] === 0x4d && binaryBytes[1] === 0x5a
-      : binaryBytes.length >= 4 && binaryBytes.readUInt32BE(0) === 0x7f454c46;
-    if (!magicOk) {
-      fs.unlinkSync(tempPath);
-      throw new Error(
-        IS_WINDOWS
-          ? "Downloaded file is not a valid PE executable (missing MZ header)"
-          : "Downloaded file is not a valid ELF executable",
-      );
-    }
-    const sha256 = crypto.createHash("sha256").update(binaryBytes).digest("hex");
-    if (!isPinnedHash(sha256)) {
-      fs.unlinkSync(tempPath);
-      throw new Error(
-        `Refusing helper: SHA-256 ${sha256} not in pin set. Upstream release may have changed - bump PINNED_HELPER_SHA256 after audit.`,
-      );
-    }
-    log.info(`Helper SHA-256 pin verified: ${sha256}`);
-
-    // atomic swap into place (on linux the temp file holds zip bytes; replace
-    // them with the extracted binary and make it executable first)
-    if (!IS_WINDOWS) {
-      fs.writeFileSync(tempPath, Buffer.from(binaryBytes));
-      fs.chmodSync(tempPath, 0o755);
-    }
-    try {
-      fs.unlinkSync(destPath);
-    } catch {
-      // fine if it doesn't exist yet
-    }
-    fs.renameSync(tempPath, destPath);
-
-    _exePath = destPath;
-
-    log.info("Helper downloaded to:", destPath);
-    onProgress({
-      stage: "done",
-      percent: 100,
-      bytesReceived: exeAsset.size,
-      bytesTotal: exeAsset.size,
-    });
-    return true;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    log.error("Helper download failed:", msg);
-    onProgress({ stage: "error", percent: 0, bytesReceived: 0, bytesTotal: 0, error: msg });
-    return false;
-  }
-}
-
-export function init(): boolean {
-  _exePath = findExePath();
-  if (_exePath) {
-    log.info("Found warframe-api-helper at:", _exePath);
-  }
-  return _exePath !== null;
 }

@@ -7,11 +7,9 @@ export type HelperRunReason =
   | "error";
 
 export interface HelperStatus {
-  exeFound: boolean;
   running: boolean;
   lastRunAt: number | null;
   lastRunOk: boolean | null;
   lastRunReason: HelperRunReason | null;
   inventoryLastModified: number | null;
-  installerAutoInstallHelper: boolean | null;
 }
