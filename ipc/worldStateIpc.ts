@@ -219,8 +219,9 @@ const _toastChildren = new Map<string, ChildProcess>();
 const TOAST_DISMISS_MS = 5_000;
 
 /** Added to the dismiss delay for the Action Center expiry: the process removes
- *  the toast itself, the expiry only matters if that process never gets to. */
-const TOAST_EXPIRY_SLACK_MS = 10_000;
+ *  the toast itself, the expiry is the guarantee if that process dies with main
+ *  (crash, kill), so a stranded toast clears about this long after its dismiss. */
+const TOAST_EXPIRY_SLACK_MS = 3_000;
 
 /** Added to the dismiss delay for the process timeout: a cold PowerShell start
  *  plus the show come before the sleep. */
@@ -341,7 +342,8 @@ function releaseQueuedToasts(cancelled: boolean): void {
 }
 
 // Fire and forget: whatever an earlier run left behind (crash, kill) is pulled
-// here, since only a clean quit reaches removeOutstandingToasts.
+// here, since only a clean quit reaches removeOutstandingToasts. Each toast's
+// expiry usually clears it first; this catches one that has not expired yet.
 function sweepStaleToasts(): void {
   if (process.platform !== "win32") return;
   const generation = ++_startupSweepGeneration;
@@ -368,12 +370,13 @@ function sweepStaleToasts(): void {
 }
 
 // A shown toast lives in Windows, not in this process, so an exit before its own
-// process removes it would strand it on screen. The cleanup child outlives us on purpose.
+// process removes it would strand it on screen. The cleanup child is best effort: it
+// may not finish before we exit, and each toast's expiry is the guarantee.
 function removeOutstandingToasts(): void {
   releaseQueuedToasts(true);
   if (_outstandingToastTags.size === 0) return;
   // Kill first so a sleeping toast process cannot hold the app up, then clear:
-  // the kill errors those processes' callbacks, which must not start a retry.
+  // the killed processes' exit handlers must not start a retry.
   for (const child of _toastChildren.values()) {
     try {
       child.kill();
@@ -386,7 +389,6 @@ function removeOutstandingToasts(): void {
   try {
     const child = spawn("powershell.exe", [...POWERSHELL_ARGS, "-Command", REMOVE_GROUP_COMMAND], {
       windowsHide: true,
-      detached: true,
       stdio: "ignore",
     });
     child.unref();
@@ -420,39 +422,73 @@ function retryToastRemove(tag: string, attempt: number): void {
   );
 }
 
+// Accepted cost: one sleeping PowerShell process per visible toast, for the dismiss
+// delay plus start-up. It is memory, not CPU, and a quit kills them all. A separate
+// remove process was rejected because it can race the show.
 function launchToast(
   tag: string,
   xmlPath: string,
   showScriptPath: string,
   dismissMs: number,
 ): void {
-  const child = execFile(
-    "powershell.exe",
-    [
-      ...POWERSHELL_ARGS,
-      "-File",
-      showScriptPath,
-      xmlPath,
-      tag,
-      TOAST_GROUP,
-      APP_USER_MODEL_ID,
-      String(dismissMs),
-    ],
-    { windowsHide: true, timeout: dismissMs + TOAST_PROCESS_HEADROOM_MS },
-    (err) => {
-      fs.unlink(xmlPath, () => {});
-      fs.unlink(showScriptPath, () => {});
-      _toastChildren.delete(tag);
-      if (!err) {
-        // The process removed the toast itself before it exited.
-        _outstandingToastTags.delete(tag);
-        return;
-      }
-      log.warn("[WorldState] toast error:", normalizeErrorMessage(err));
-      retryToastRemove(tag, 1);
-    },
-  );
-  if (child) _toastChildren.set(tag, child);
+  let settled = false;
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // null reason: the process exited 0 after removing its own toast.
+  const settle = (failure: string | null): void => {
+    if (settled) return;
+    settled = true;
+    if (timer) clearTimeout(timer);
+    fs.unlink(xmlPath, () => {});
+    fs.unlink(showScriptPath, () => {});
+    _toastChildren.delete(tag);
+    if (failure === null) {
+      _outstandingToastTags.delete(tag);
+      return;
+    }
+    log.warn("[WorldState] toast error:", failure);
+    retryToastRemove(tag, 1);
+  };
+
+  // Not detached: PowerShell under DETACHED_PROCESS has no console and exits without
+  // running the script. So it dies with main on a crash or kill; the toast's expiry
+  // and the next start's sweep then clear it. A clean quit kills it in
+  // removeOutstandingToasts. Not unref'd, so exit still reaches us.
+  let child: ChildProcess;
+  try {
+    child = spawn(
+      "powershell.exe",
+      [
+        ...POWERSHELL_ARGS,
+        "-File",
+        showScriptPath,
+        xmlPath,
+        tag,
+        TOAST_GROUP,
+        APP_USER_MODEL_ID,
+        String(dismissMs),
+      ],
+      { windowsHide: true, stdio: "ignore" },
+    );
+  } catch (err) {
+    settle(normalizeErrorMessage(err));
+    return;
+  }
+  _toastChildren.set(tag, child);
+  timer = setTimeout(() => {
+    timedOut = true;
+    try {
+      child.kill();
+    } catch (err) {
+      log.warn("[WorldState] toast process kill failed:", normalizeErrorMessage(err));
+    }
+  }, dismissMs + TOAST_PROCESS_HEADROOM_MS);
+  child.once("error", (err) => settle(normalizeErrorMessage(err)));
+  child.once("exit", (code, signal) => {
+    if (timedOut) settle("timed out");
+    else if (code === 0) settle(null);
+    else settle(signal ? `killed by ${signal}` : `exit code ${String(code)}`);
+  });
 }
 
 // incomingCall is what gets a toast past Focus Assist while a game runs fullscreen,

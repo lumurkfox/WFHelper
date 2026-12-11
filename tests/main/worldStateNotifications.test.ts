@@ -1,4 +1,6 @@
 import type { BrowserWindow } from "electron";
+import { EventEmitter } from "node:events";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("node:child_process", () => ({
@@ -381,14 +383,29 @@ describe("windows toast audio and lifetime", () => {
   type FakeChild = { kill: ReturnType<typeof vi.fn> };
   type Launch = { args: string[]; timeout: number; done: ExecCallback; child: FakeChild };
 
+  // The show process is spawned, not exec'd: a child that emits exit/error like the real one.
+  type SpawnedChild = EventEmitter & {
+    kill: ReturnType<typeof vi.fn>;
+    unref: ReturnType<typeof vi.fn>;
+  };
+  type ShowLaunch = {
+    args: string[];
+    options: { windowsHide?: boolean; detached?: boolean; stdio?: unknown };
+    child: SpawnedChild;
+    /** Ends the process the way Windows would: a code, or a signal when it was killed. */
+    exit: (code: number | null, signal?: string) => void;
+  };
+
   let launches: Launch[] = [];
+  let showSpawns: ShowLaunch[] = [];
+  let showSpawnError: Error | null = null;
 
   function sweepLaunches(): Launch[] {
     return launches.filter((l) => l.args.includes("-Command"));
   }
 
-  function showLaunches(): Launch[] {
-    return launches.filter((l) => l.args.some((a) => a.includes("wfc-toast-show-")));
+  function showLaunches(): ShowLaunch[] {
+    return showSpawns;
   }
 
   function removeLaunches(): Launch[] {
@@ -428,8 +445,12 @@ describe("windows toast audio and lifetime", () => {
     return vi.mocked(execFile).mock.calls.map((call) => (call[1] as unknown as string[]) ?? []);
   }
 
+  // Only the quit-time RemoveGroup spawns; the per-toast show spawns are showLaunches().
   function spawnArgs(): string[][] {
-    return vi.mocked(spawn).mock.calls.map((call) => (call[1] as unknown as string[]) ?? []);
+    return vi
+      .mocked(spawn)
+      .mock.calls.map((call) => (call[1] as unknown as string[]) ?? [])
+      .filter((args) => args.includes("-Command"));
   }
 
   beforeEach(() => {
@@ -456,7 +477,29 @@ describe("windows toast audio and lifetime", () => {
       launches.push({ args, timeout: options.timeout ?? 0, done, child });
       return child;
     }) as unknown as typeof execFile);
-    vi.mocked(spawn).mockClear();
+    showSpawns = [];
+    showSpawnError = null;
+    vi.mocked(spawn).mockReset();
+    vi.mocked(spawn).mockImplementation(((
+      _file: string,
+      args: string[],
+      options: ShowLaunch["options"],
+    ) => {
+      const child = Object.assign(new EventEmitter(), {
+        kill: vi.fn(),
+        unref: vi.fn(),
+      }) as SpawnedChild;
+      if (args.includes("-File")) {
+        if (showSpawnError) throw showSpawnError;
+        showSpawns.push({
+          args,
+          options,
+          child,
+          exit: (code, signal) => child.emit("exit", code, signal ?? null),
+        });
+      }
+      return child;
+    }) as unknown as typeof spawn);
     vi.spyOn(fs, "writeFileSync").mockImplementation(((filePath: string, data: string) => {
       written.push({ path: String(filePath), data: String(data) });
     }) as unknown as typeof fs.writeFileSync);
@@ -627,21 +670,36 @@ describe("windows toast audio and lifetime", () => {
     expect(spawnArgs()[0]?.join(" ")).toContain("History.RemoveGroup('wfc', 'com.wfhelper.app')");
   });
 
+  it("spawns the quit cleanup attached and hidden, not detached", () => {
+    const onQuit = registerWithQuitHook();
+    worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Test notification", "app");
+
+    onQuit();
+
+    const call = vi
+      .mocked(spawn)
+      .mock.calls.find((c) => ((c[1] as string[]) ?? []).includes("-Command"));
+    const options = call?.[2] as { detached?: boolean; windowsHide?: boolean; stdio?: unknown };
+    expect(options.detached).not.toBe(true);
+    expect(options.windowsHide).toBe(true);
+    expect(options.stdio).toBe("ignore");
+  });
+
   it("does not shell out on quit when no toast is outstanding", () => {
     const onQuit = registerWithQuitHook();
     onQuit();
-    expect(spawn).not.toHaveBeenCalled();
+    expect(spawnArgs()).toHaveLength(0);
   });
 
   it("stops tracking a toast once its own process has removed it", () => {
     const onQuit = registerWithQuitHook();
     worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Test notification", "app");
 
-    showLaunches()[0]?.done(null);
+    showLaunches()[0]?.exit(0);
 
     expect(removeLaunches()).toHaveLength(0);
     onQuit();
-    expect(spawn).not.toHaveBeenCalled();
+    expect(spawnArgs()).toHaveLength(0);
   });
 
   it("removes the toast in the process that shows it, never from a separate timer", () => {
@@ -666,10 +724,19 @@ describe("windows toast audio and lifetime", () => {
     expect(script.indexOf("$ErrorActionPreference = 'Stop'")).toBeGreaterThan(-1);
     expect(script.indexOf("$ErrorActionPreference = 'Stop'")).toBeLessThan(shown);
 
-    // The dismiss delay is a script argument, and the process timeout leaves room to finish it.
+    // The dismiss delay is a script argument.
+    expect(showLaunches()[0]?.args.at(-1)).toBe("5000");
+  });
+
+  it("gives the show process its dismiss delay plus headroom before killing it", () => {
+    registerWithQuitHook();
+    worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Test notification", "app");
     const launch = showLaunches()[0];
-    expect(launch?.args.at(-1)).toBe("5000");
-    expect(launch?.timeout).toBe(5_000 + 15_000);
+
+    vi.advanceTimersByTime(5_000 + 15_000 - 1);
+    expect(launch?.child.kill).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(launch?.child.kill).toHaveBeenCalledTimes(1);
   });
 
   it("uses the configured dismiss delay for the sleep and the process timeout", () => {
@@ -682,7 +749,88 @@ describe("windows toast audio and lifetime", () => {
 
     const launch = showLaunches()[0];
     expect(launch?.args.at(-1)).toBe("12000");
-    expect(launch?.timeout).toBe(12_000 + 15_000);
+    vi.advanceTimersByTime(12_000 + 15_000 - 1);
+    expect(launch?.child.kill).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(launch?.child.kill).toHaveBeenCalledTimes(1);
+  });
+
+  it("spawns the show process attached and hidden, and keeps its handle", () => {
+    registerWithQuitHook();
+    worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Test notification", "app");
+
+    const launch = showLaunches()[0];
+    expect(showLaunches()).toHaveLength(1);
+    // DETACHED_PROCESS leaves PowerShell without a console, and it exits without running.
+    expect(launch?.options.detached).not.toBe(true);
+    expect(launch?.options.windowsHide).toBe(true);
+    // Output is not read, and the process may outlive main, so no pipes.
+    expect(launch?.options.stdio).toBe("ignore");
+    // Not unref'd: its exit must still reach main while main is alive.
+    expect(launch?.child.unref).not.toHaveBeenCalled();
+  });
+
+  it("kills a show process that outlives its timeout, then retries the remove once it exits", () => {
+    registerWithQuitHook();
+    worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Test notification", "app");
+    const launch = showLaunches()[0];
+
+    vi.advanceTimersByTime(5_000 + 15_000);
+    expect(launch?.child.kill).toHaveBeenCalledTimes(1);
+    // Killing it is not the end: the retry waits for the process to be gone.
+    expect(removeLaunches()).toHaveLength(0);
+
+    launch?.exit(null, "SIGTERM");
+    expect(removeLaunches()).toHaveLength(1);
+    expect(warned.some((line) => line.includes("timed out"))).toBe(true);
+
+    // A late duplicate event must not start a second retry.
+    launch?.exit(null, "SIGTERM");
+    vi.advanceTimersByTime(60_000);
+    expect(removeLaunches()).toHaveLength(1);
+  });
+
+  it("does not kill a show process that exited in time", () => {
+    registerWithQuitHook();
+    worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Test notification", "app");
+    const launch = showLaunches()[0];
+
+    launch?.exit(0);
+    vi.advanceTimersByTime(60_000);
+
+    expect(launch?.child.kill).not.toHaveBeenCalled();
+    expect(removeLaunches()).toHaveLength(0);
+  });
+
+  it("retries the remove and cleans up the temp files when the show process cannot start", () => {
+    const unlinked: string[] = [];
+    vi.spyOn(fs, "unlink").mockImplementation(((filePath: string) => {
+      unlinked.push(String(filePath));
+    }) as unknown as typeof fs.unlink);
+    registerWithQuitHook();
+    worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Test notification", "app");
+    const launch = showLaunches()[0];
+
+    launch?.child.emit("error", new Error("spawn powershell.exe ENOENT"));
+
+    expect(removeLaunches()).toHaveLength(1);
+    expect(unlinked.some((f) => f.endsWith(".xml"))).toBe(true);
+    expect(unlinked.some((f) => f.includes("wfc-toast-show-"))).toBe(true);
+    expect(warned.some((line) => line.includes("ENOENT"))).toBe(true);
+  });
+
+  it("takes the same failure path when spawn throws, and tracks no child", () => {
+    const onQuit = registerWithQuitHook();
+    showSpawnError = new Error("spawn EPERM");
+    worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Test notification", "app");
+
+    expect(showLaunches()).toHaveLength(0);
+    expect(removeLaunches()).toHaveLength(1);
+    expect(warned.some((line) => line.includes("EPERM"))).toBe(true);
+
+    // The failed toast is still outstanding for the quit-time group removal; nothing to kill.
+    expect(() => onQuit()).not.toThrow();
+    expect(spawnArgs()).toHaveLength(1);
   });
 
   it("sets an expiry past the dismiss delay as an Action Center backstop", () => {
@@ -692,7 +840,7 @@ describe("windows toast audio and lifetime", () => {
     const script = showScript();
     // Guarded, so a backstop that throws under 'Stop' cannot cost the toast itself.
     expect(script).toContain(
-      "try { $t.ExpirationTime = [DateTimeOffset]::Now.AddMilliseconds($DismissMs + 10000) } catch {}",
+      "try { $t.ExpirationTime = [DateTimeOffset]::Now.AddMilliseconds($DismissMs + 3000) } catch {}",
     );
     expect(script.indexOf("ExpirationTime")).toBeLessThan(script.indexOf(".Show("));
   });
@@ -701,7 +849,7 @@ describe("windows toast audio and lifetime", () => {
     const onQuit = registerWithQuitHook();
     worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Test notification", "app");
 
-    showLaunches()[0]?.done(new Error("timed out"));
+    showLaunches()[0]?.exit(1);
     expect(removeLaunches()).toHaveLength(1);
     const first = removeLaunches()[0];
     expect(first?.args.join(" ")).toContain("com.wfhelper.app");
@@ -726,13 +874,13 @@ describe("windows toast audio and lifetime", () => {
     const onQuit = registerWithQuitHook();
     worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Test notification", "app");
 
-    showLaunches()[0]?.done(new Error("exit 1"));
+    showLaunches()[0]?.exit(1);
     removeLaunches()[0]?.done(null);
     vi.advanceTimersByTime(60_000);
 
     expect(removeLaunches()).toHaveLength(1);
     onQuit();
-    expect(spawn).not.toHaveBeenCalled();
+    expect(spawnArgs()).toHaveLength(0);
   });
 
   it("runs the startup sweep once at register on Windows", () => {
@@ -804,8 +952,8 @@ describe("windows toast audio and lifetime", () => {
     expect(spawnArgs()[0]?.join(" ")).toContain("History.RemoveGroup('wfc', 'com.wfhelper.app')");
 
     // The killed processes report an error; that must not start a remove after quit.
-    first?.done(new Error("killed"));
-    second?.done(new Error("killed"));
+    first?.exit(null, "SIGTERM");
+    second?.exit(null, "SIGTERM");
     vi.advanceTimersByTime(60_000);
     expect(removeLaunches()).toHaveLength(0);
   });
