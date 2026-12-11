@@ -43,6 +43,7 @@ import {
   refreshWfmClearance,
   request,
   requestWithClearanceInfo,
+  requestPublicGet,
   clearCsrfToken,
   __test__,
 } from "../../services/wfmClient";
@@ -230,6 +231,85 @@ describe("API calls go out honest, clearance only on a Cloudflare block", () => 
     expect(state.requests[0]["Cookie"]).toContain("cf_clearance=held");
     expect(state.requests[1]["User-Agent"]).toBe(HONEST_UA);
     expect(state.requests[1]["Cookie"] ?? "").not.toContain("cf_clearance");
+  });
+});
+
+describe("public reads: honest, a held clearance only on a Cloudflare block, never a window", () => {
+  beforeEach(() => {
+    state.scripted.length = 0;
+    state.requests.length = 0;
+    state.hosts.length = 0;
+    __test__.setClearanceForTest(null, null);
+    __test__.setChallengeSolverForTest(null);
+    __test__.resetClearanceCooldownForTest();
+    __test__.resetClearanceLatchForTest();
+    clearCsrfToken();
+    __schedulerTest__.reset();
+  });
+
+  it("goes honest even while a clearance is held", async () => {
+    __test__.setClearanceForTest("cf_clearance=held", "UA-held");
+    state.scripted.push({ status: 200, body: '{"ok":true}' });
+
+    await expect(requestPublicGet("v2", "/items/x")).resolves.toEqual({
+      status: 200,
+      body: { ok: true },
+    });
+
+    expect(state.requests).toHaveLength(1);
+    expect(state.requests[0]["User-Agent"]).toBe(HONEST_UA);
+    expect(state.requests[0]["Cookie"] ?? "").not.toContain("cf_clearance");
+  });
+
+  it("retries a Cloudflare block once with the held clearance and latches it", async () => {
+    __test__.setClearanceForTest("cf_clearance=held", "UA-held");
+    const solver = freshSolver();
+    __test__.setChallengeSolverForTest(solver);
+    state.scripted.push(CF_BLOCK, { status: 200, body: '{"ok":true}' });
+
+    await expect(requestPublicGet("v2", "/items/x")).resolves.toEqual({
+      status: 200,
+      body: { ok: true },
+    });
+
+    expect(solver).not.toHaveBeenCalled();
+    expect(state.requests).toHaveLength(2);
+    expect(state.requests[1]["User-Agent"]).toBe("UA-held");
+    expect(state.requests[1]["Cookie"]).toContain("cf_clearance=held");
+    expect(__test__.isClearanceLatchedForTest()).toBe(true);
+
+    state.requests.length = 0;
+    state.scripted.push({ status: 200, body: '{"ok":true}' });
+    await requestPublicGet("v2", "/items/y");
+    expect(state.requests).toHaveLength(1);
+    expect(state.requests[0]["User-Agent"]).toBe("UA-held");
+  });
+
+  it("returns a Cloudflare block as data without a window when no clearance is held", async () => {
+    const solver = freshSolver();
+    __test__.setChallengeSolverForTest(solver);
+    state.scripted.push(CF_BLOCK);
+
+    await expect(requestPublicGet("v2", "/items/x")).resolves.toEqual({
+      status: 403,
+      body: null,
+    });
+
+    expect(solver).not.toHaveBeenCalled();
+    expect(state.requests).toHaveLength(1);
+  });
+
+  it("keeps a plain 403 honest, without the held clearance", async () => {
+    __test__.setClearanceForTest("cf_clearance=held", "UA-held");
+    state.scripted.push({ status: 403, body: '{"error":"forbidden"}' });
+
+    await expect(requestPublicGet("v1", "/items/x/statistics")).resolves.toEqual({
+      status: 403,
+      body: null,
+    });
+
+    expect(state.requests).toHaveLength(1);
+    expect(state.requests[0]["User-Agent"]).toBe(HONEST_UA);
   });
 });
 
