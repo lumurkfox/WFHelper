@@ -73,6 +73,17 @@ describe("relic view helpers", () => {
     expect(simpleRelicFor(withRewards, {}, ownership)).toBeNull();
   });
 
+  it("takes the breakdown's vault status so the two popups agree", () => {
+    const vaultedDb = { ...itemDb, [INTACT]: { ...itemDb[INTACT], vaulted: true } };
+    expect(simpleRelicFor({ ...withRewards, vaulted: false }, vaultedDb, ownership)?.vaulted).toBe(
+      false,
+    );
+    expect(simpleRelicFor({ ...withRewards, vaulted: true }, itemDb, ownership)?.vaulted).toBe(
+      true,
+    );
+    expect(simpleRelicFor(withRewards, vaultedDb, ownership)?.vaulted).toBe(true);
+  });
+
   it("redirects an item popup only when the breakdown is remembered and has rewards", () => {
     expect(redirectItemToRelic("auto", item(INTACT), relicDb)).toBeNull();
     expect(redirectItemToRelic("simple", item(INTACT), relicDb)).toBeNull();
