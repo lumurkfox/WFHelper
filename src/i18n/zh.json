@@ -2300,6 +2300,8 @@
   "syndicates.initiationIncluded": "包含加入费用",
   "syndicates.ownedOfNeeded": "{owned} / {needed}",
   "syndicates.totalsTitle": "仍然需要的一切",
+  "syndicates.costUnknown": "费用尚未公布",
+  "syndicates.totalsMissingCost": "总计未包含费用尚未公布的段位",
   "syndicates.noGoals": "尚未选择目标等级。",
   "syndicates.missingAmount": "还差 {amount}",
   "syndicates.alignmentWarning": "{a} 与 {b} 会互相扣除声望。",

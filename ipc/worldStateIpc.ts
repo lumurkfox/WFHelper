@@ -63,6 +63,13 @@ let _worldNotificationSnapshot: {
 // keyed by "{cycle}:{expiryIso}" so we don't repeat within the same cycle.
 const _cyclePreNotified = new Set<string>();
 
+/** Dedupe key for a fissure; the node id survives the display label changing mid-session. */
+function fissureKey(fr: Record<string, unknown>): string {
+  const node = str(fr.nodeId) || str(fr.node) || "";
+  const isHard = fr.isHard === true ? "1" : "0";
+  return `${str(fr.tier) ?? ""}|${node}|${str(fr.expiry) ?? ""}|${isHard}`;
+}
+
 function str(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
@@ -107,10 +114,7 @@ function buildNotificationSnapshot(state: unknown) {
     rawFissures
       .map(asRecord)
       .filter((fr): fr is Record<string, unknown> => fr !== null && fr.expired !== true)
-      .map((fr) => {
-        const isHard = fr.isHard === true ? "1" : "0";
-        return `${str(fr.tier) ?? ""}|${str(fr.node) ?? ""}|${str(fr.expiry) ?? ""}|${isHard}`;
-      }),
+      .map(fissureKey),
   );
 
   return {
@@ -690,9 +694,8 @@ function maybeNotifyWorldEvents(state: unknown): void {
 
       const tier = str(fr.tier) ?? "";
       const node = str(fr.node) ?? "";
-      const expiry = str(fr.expiry) ?? "";
       const isHard = fr.isHard === true;
-      const fissureId = `${tier}|${node}|${expiry}|${isHard ? "1" : "0"}`;
+      const fissureId = fissureKey(fr);
 
       // Only notify for newly appeared fissures
       if (prev.fissureIds.has(fissureId)) continue;

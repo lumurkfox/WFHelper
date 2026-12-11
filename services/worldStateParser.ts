@@ -18,6 +18,7 @@ import { readPepExport } from "./bundledGameData";
 import { toIconMirrorUrl } from "./itemDatabase";
 import {
   factionLabel,
+  liveNodeName,
   loadRegionTranslation,
   localizedDictValue,
   nodeLabel,
@@ -300,7 +301,7 @@ function formatNodeLabel(nodeId: string): string {
   if (typeof nodeId !== "string" || nodeId.length === 0) {
     return "Unknown";
   }
-  const region = REGION_TRANSLATION.regions[nodeId];
+  const region = REGION_TRANSLATION.regions[nodeId] ?? liveNodeName(nodeId);
   if (!region) {
     return nodeId;
   }

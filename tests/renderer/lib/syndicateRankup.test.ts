@@ -330,6 +330,33 @@ describe("aggregateNeeds", () => {
     expect(needs.items).toEqual([]);
     expect(needs.standing).toEqual([]);
     expect(needs.credits.needed).toBe(0);
+    expect(needs.unknownCosts).toEqual([]);
+  });
+
+  it("reports a rank whose cost is unknown and leaves it out of the totals", () => {
+    const unknown: SyndicateMeta = {
+      ...VENTKIDS,
+      tag: "UnknownCostSyndicate",
+      titles: VENTKIDS.titles.map((title, index, all) =>
+        index === all.length - 1 ? { ...title, costUnknown: true } : title,
+      ),
+    };
+    const top = Math.max(...unknown.titles.map((title) => title.level));
+    const needs = aggregateNeeds([plan(unknown, top)], INVENTORY, OWNED);
+    expect(needs.unknownCosts).toEqual([
+      {
+        tag: "UnknownCostSyndicate",
+        level: top,
+        title: unknown.titles[unknown.titles.length - 1].name,
+      },
+    ]);
+    const known = aggregateNeeds([plan(VENTKIDS, top)], INVENTORY, OWNED);
+    expect(needs.credits.needed).toBe(known.credits.needed);
+  });
+
+  it("reports no unknown costs when every cost is known", () => {
+    const needs = aggregateNeeds([plan(ARBITERS, 3), plan(ENTRATI, 2)], INVENTORY, OWNED);
+    expect(needs.unknownCosts).toEqual([]);
   });
 });
 

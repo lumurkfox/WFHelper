@@ -2320,6 +2320,8 @@
   "syndicates.initiationIncluded": "Includes the joining cost",
   "syndicates.ownedOfNeeded": "{owned} of {needed}",
   "syndicates.totalsTitle": "Everything you still need",
+  "syndicates.costUnknown": "Cost not yet known",
+  "syndicates.totalsMissingCost": "Totals leave out ranks whose cost is not yet known",
   "syndicates.noGoals": "No target ranks picked yet.",
   "syndicates.missingAmount": "{amount} short",
   "syndicates.alignmentWarning": "{a} and {b} take standing from each other.",

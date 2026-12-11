@@ -23,8 +23,12 @@ interface SyndicateTitle {
   name: string;
   minStanding: number;
   maxStanding: number;
-  /** Absent where ranking up costs only standing (Ventkids). */
+  /** Absent where ranking up costs only standing (Ventkids). Never use absence
+   *  for a cost nobody knows yet; set `costUnknown` instead. */
   sacrifice?: SyndicateSacrifice;
+  /** The rank-up cost is not known yet (community data), so the planner must
+   *  say so instead of treating the rank as free. */
+  costUnknown?: true;
 }
 
 /** Game-language names by tag; titles are keyed by rank level. */

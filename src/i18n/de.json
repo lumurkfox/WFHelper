@@ -2300,6 +2300,8 @@
   "syndicates.initiationIncluded": "Enthält die Beitrittskosten",
   "syndicates.ownedOfNeeded": "{owned} von {needed}",
   "syndicates.totalsTitle": "Alles, was noch fehlt",
+  "syndicates.costUnknown": "Kosten noch nicht bekannt",
+  "syndicates.totalsMissingCost": "Die Summen lassen Ränge aus, deren Kosten noch nicht bekannt sind",
   "syndicates.noGoals": "Noch keine Zielränge gewählt.",
   "syndicates.missingAmount": "{amount} zu wenig",
   "syndicates.alignmentWarning": "{a} und {b} nehmen sich gegenseitig Ansehen.",

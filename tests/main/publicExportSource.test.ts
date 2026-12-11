@@ -29,6 +29,7 @@ const indexText = [
   "ExportUpgrades_en.json!00_up",
   "ExportRelicArcane_en.json!00_ra",
   "ExportManifest.json!00_img",
+  "ExportRegions_en.json!00_rg",
 ].join("\n");
 
 let compressedIndex: Buffer;
@@ -84,6 +85,25 @@ const fetchMock = vi.fn(async (url: string) => {
         { uniqueName: SUIT, textureLocation: SUIT_TEXTURE },
         { uniqueName: NEW_MOD, textureLocation: NEW_MOD_TEXTURE },
         { uniqueName: BUNDLED_MOD, textureLocation: "/Lotus/Interface/Bundled.png!00_zzz" },
+      ],
+    });
+  if (url === `${MANIFEST_BASE}ExportRegions_en.json!00_rg`)
+    return jsonResponse({
+      ExportRegions: [
+        // Really in the bundled package, so the live set must not carry it.
+        { uniqueName: "SolNode1", name: "Galatea Live", systemName: "Neptune" },
+        // DE's own spellings from the Tau update: trailing space, ALL CAPS.
+        {
+          uniqueName: "TauNode155",
+          name: "Coral ",
+          systemName: "Perita",
+          systemIndex: 26,
+          minEnemyLevel: 70,
+          maxEnemyLevel: 75,
+          missionIndex: 8,
+        },
+        { uniqueName: "TauNode124", name: "SURVIVAL", systemName: "FORNAX", systemIndex: 25 },
+        { uniqueName: "TauNode999", name: "", systemName: "Perita" },
       ],
     });
   throw new Error(`unexpected fetch ${url}`);
@@ -267,6 +287,100 @@ describe("publicExportSource", () => {
     const written = JSON.parse(fs.readFileSync(cachePath, "utf8"));
     expect(Object.keys(written.index)).not.toContain("ExportSentinels_en.json");
     expect(written.exports.ExportWarframes[SUIT].name).toBe("Test Suit");
+  });
+
+  it("names nodes the bundled region table lacks, tidying DE's spelling", async () => {
+    const service = await importService();
+    await service.refreshOverlayFromDE();
+
+    expect(service.getLiveRegions()).toEqual({
+      TauNode155: { name: "Coral", systemName: "Perita" },
+      TauNode124: { name: "Survival", systemName: "Fornax" },
+    });
+  });
+
+  it("keeps live regions from the cache without re-downloading them", async () => {
+    const first = await importService();
+    await first.refreshOverlayFromDE();
+
+    const second = await importService();
+    expect(second.loadOverlayFromDisk()).not.toBeNull();
+    expect(second.getLiveRegions().TauNode155?.name).toBe("Coral");
+    await second.refreshOverlayFromDE();
+
+    expect(callsTo(`${MANIFEST_BASE}ExportRegions_en.json!00_rg`)).toBe(1);
+    expect(second.getLiveRegions().TauNode124?.systemName).toBe("Fornax");
+  });
+
+  it("keeps item gaps when the region manifest fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("ExportRegions_en.json")) throw new Error("region outage");
+        return fetchMock(url);
+      }),
+    );
+
+    const service = await importService();
+    const { changed } = await service.refreshOverlayFromDE();
+
+    expect(changed).toBe(true);
+    expect(service.getOverlay()?.exports.ExportWarframes?.[SUIT]?.name).toBe("Test Suit");
+    expect(service.getLiveRegions()).toEqual({});
+  });
+
+  it("keeps a region refresh that succeeded when the image manifest fails", async () => {
+    const failImages = () =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) => {
+          if (url.includes("ExportManifest.json")) throw new Error("image outage");
+          return fetchMock(url);
+        }),
+      );
+    failImages();
+
+    const service = await importService();
+    const { changed } = await service.refreshOverlayFromDE();
+
+    expect(changed).toBe(false);
+    expect(service.getLiveRegions().TauNode155).toEqual({ name: "Coral", systemName: "Perita" });
+  });
+
+  it("persists regions onto a cache that predates them when items fail", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("ExportRegions_en.json")) throw new Error("region outage");
+        return fetchMock(url);
+      }),
+    );
+    const first = await importService();
+    await first.refreshOverlayFromDE();
+    const before = JSON.parse(fs.readFileSync(cachePath, "utf8")) as { regions?: unknown };
+    expect(before.regions).toBeUndefined();
+    // Drop the images so the second refresh has to download the (failing) image manifest.
+    delete (before as { images?: unknown; imagesIndex?: unknown }).images;
+    delete (before as { images?: unknown; imagesIndex?: unknown }).imagesIndex;
+    fs.writeFileSync(cachePath, JSON.stringify(before));
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("ExportManifest.json")) throw new Error("image outage");
+        return fetchMock(url);
+      }),
+    );
+    const second = await importService();
+    await second.refreshOverlayFromDE();
+
+    expect(second.getLiveRegions().TauNode155).toEqual({ name: "Coral", systemName: "Perita" });
+    const after = JSON.parse(fs.readFileSync(cachePath, "utf8")) as {
+      regions?: Record<string, unknown>;
+      exports?: Record<string, unknown>;
+    };
+    expect(after.regions?.TauNode155).toEqual({ name: "Coral", systemName: "Perita" });
+    expect(after.exports?.ExportWarframes).toBeDefined();
   });
 
   it("gives up on a stalled download and can refresh again afterwards", async () => {

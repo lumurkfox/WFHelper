@@ -75,6 +75,7 @@ const SAFE_MODE_LAUNCH =
 
 import * as itemDb from "./services/itemDatabase";
 import * as publicExportSource from "./services/publicExportSource";
+import { setLiveNodeNames } from "./services/regionNames";
 import * as dropData from "./services/dropData";
 import * as wfmCatalog from "./services/wfmCatalog";
 import * as wfmSession from "./services/wfmSession";
@@ -577,6 +578,7 @@ function registerIpcHandlers(profileStage: ProfileStage): void {
 function initDataSources(profileStage: ProfileStage): void {
   const itemDbStart = Date.now();
   publicExportSource.loadOverlayFromDisk();
+  setLiveNodeNames(publicExportSource.getLiveRegions());
   itemDb.buildDatabase();
   profileStage("item-db:build", itemDbStart);
 
@@ -584,6 +586,8 @@ function initDataSources(profileStage: ProfileStage): void {
   void publicExportSource
     .refreshOverlayFromDE()
     .then(({ changed }) => {
+      const named = setLiveNodeNames(publicExportSource.getLiveRegions());
+      if (named) log.info(`[Regions] ${named} node(s) named from DE's live export`);
       if (changed) {
         itemDb.buildDatabase();
         popoutIpc.broadcastToRenderers(ITEM_DB_UPDATED);

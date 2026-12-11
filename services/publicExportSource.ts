@@ -1,6 +1,7 @@
 // Use live DE exports so new items do not wait for a package release.
 
 import { withAbortTimeout } from "../config/shared/fetchWithTimeout";
+import { titleCase } from "../config/shared/textNormalize";
 import { readPepExport } from "./bundledGameData";
 import { createJsonCache } from "./jsonCache";
 import { withScope } from "./logger";
@@ -14,6 +15,9 @@ const MANIFEST_BASE = "https://content.warframe.com/PublicExport/Manifest/";
 
 // DE's item exports omit icon paths; this manifest maps uniqueName -> texture.
 const IMAGE_MANIFEST = "ExportManifest.json";
+
+// DE's region table names nodes (new star systems) before a package release does.
+const REGION_MANIFEST = "ExportRegions_en.json";
 
 // Per request, covering the body: the image manifest is several MB.
 const FETCH_TIMEOUT_MS = 60_000;
@@ -117,6 +121,12 @@ const KEPT_FIELDS = [
   "ingredients",
 ] as const;
 
+/** A node the bundled region table lacks, named from DE's live export. */
+export interface LiveRegion {
+  name: string;
+  systemName: string;
+}
+
 interface PublicExportOverlay {
   /** Per-export item maps keyed by uniqueName, ready to merge into itemDatabase. */
   exports: Partial<Record<OverlayKey, KeyedExport>>;
@@ -130,9 +140,12 @@ interface CachePayload {
   exports: Partial<Record<OverlayKey, KeyedExport>>;
   imagesIndex?: string;
   images?: Record<string, string>;
+  regionsIndex?: string;
+  regions?: Record<string, LiveRegion>;
 }
 
 let overlay: PublicExportOverlay | null = null;
+let liveRegions: Record<string, LiveRegion> = {};
 let refreshPromise: Promise<{ changed: boolean }> | null = null;
 
 const cache = createJsonCache<CachePayload>("public-export-cache.json", (raw) => {
@@ -150,6 +163,11 @@ const cache = createJsonCache<CachePayload>("public-export-cache.json", (raw) =>
     exports: parsed.exports,
     imagesIndex: typeof parsed.imagesIndex === "string" ? parsed.imagesIndex : undefined,
     images: parsed.images && typeof parsed.images === "object" ? parsed.images : undefined,
+    regionsIndex: typeof parsed.regionsIndex === "string" ? parsed.regionsIndex : undefined,
+    regions:
+      parsed.regions && typeof parsed.regions === "object" && !Array.isArray(parsed.regions)
+        ? parsed.regions
+        : undefined,
   };
 });
 
@@ -254,12 +272,74 @@ function enrichIconsFromImages(
   }
 }
 
+/** DE's live names come untrimmed and sometimes ALL CAPS ("Coral ", "FORNAX"). */
+function tidyDeName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const name = value.replace(/\s+/g, " ").trim();
+  if (!name) return null;
+  return /[a-z]/.test(name) ? name : titleCase(name);
+}
+
+function liveRegionOf(raw: Record<string, unknown>): LiveRegion | null {
+  const name = tidyDeName(raw.name);
+  const systemName = tidyDeName(raw.systemName);
+  if (!name || !systemName) return null;
+  return { name, systemName };
+}
+
+function bundledRegionIds(): Set<string> {
+  try {
+    return new Set(Object.keys(readPepExport("ExportRegions") ?? {}));
+  } catch (err) {
+    log.warn("bundled ExportRegions unreadable, keeping every DE region", err);
+    return new Set();
+  }
+}
+
+interface RegionRefresh {
+  regionsIndex?: string;
+  regions?: Record<string, LiveRegion>;
+  changed: boolean;
+}
+
+/** Only nodes the bundled table lacks are kept; a failure keeps the cached set. */
+async function refreshRegions(
+  index: Map<string, string>,
+  previous: CachePayload | null,
+): Promise<RegionRefresh> {
+  const kept: RegionRefresh = {
+    regionsIndex: previous?.regionsIndex,
+    regions: previous?.regions,
+    changed: false,
+  };
+  const hashed = index.get(REGION_MANIFEST);
+  if (!hashed || (hashed === previous?.regionsIndex && previous.regions)) return kept;
+  try {
+    const manifest = await fetchManifest(hashed, REGION_MANIFEST);
+    const rows = manifest.ExportRegions;
+    if (!Array.isArray(rows)) throw new Error(`${REGION_MANIFEST} has no ExportRegions array`);
+    const bundled = bundledRegionIds();
+    const regions: Record<string, LiveRegion> = {};
+    for (const raw of rows as Record<string, unknown>[]) {
+      const id = raw?.uniqueName;
+      if (typeof id !== "string" || !id || bundled.has(id)) continue;
+      const region = liveRegionOf(raw);
+      if (region) regions[id] = region;
+    }
+    return { regionsIndex: hashed, regions, changed: true };
+  } catch (err) {
+    log.warn("DE region export fetch failed - keeping cached regions", err);
+    return kept;
+  }
+}
+
 /** Sync read of the cached DE overlay, for use during the initial DB build. */
 export function loadOverlayFromDisk(): PublicExportOverlay | null {
   if (overlay) return overlay;
   const cached = cache.read();
   if (!cached) return null;
   overlay = { exports: cached.exports, images: cached.images || null };
+  liveRegions = cached.regions ?? {};
   return overlay;
 }
 
@@ -267,13 +347,21 @@ export function getOverlay(): PublicExportOverlay | null {
   return overlay;
 }
 
+/** Nodes DE's live export names that the bundled region table lacks. */
+export function getLiveRegions(): Record<string, LiveRegion> {
+  return liveRegions;
+}
+
 export async function refreshOverlayFromDE(): Promise<{ changed: boolean }> {
   if (refreshPromise) return refreshPromise;
 
   refreshPromise = (async () => {
     const previous = cache.read();
+    let regionsPending: Promise<RegionRefresh> | null = null;
     try {
       const index = await fetchIndex();
+      // Never rejects, so it runs beside the item manifests without holding them up.
+      regionsPending = refreshRegions(index, previous);
       const bundled = bundledExports();
       const nextIndex: Record<string, string> = {};
       const nextExports: Partial<Record<OverlayKey, KeyedExport>> = {};
@@ -328,18 +416,22 @@ export async function refreshOverlayFromDE(): Promise<{ changed: boolean }> {
         changed = true;
       }
       enrichIconsFromImages(nextExports, nextImages);
+      const regionRefresh = await regionsPending;
 
       overlay = { exports: nextExports, images: nextImages || null };
+      liveRegions = regionRefresh.regions ?? {};
       // A manifest DE stops listing changes the cache without setting `changed`.
       const listed = new Set(Object.keys(nextIndex));
       const dropped = Object.keys(previous?.index ?? {}).some((file) => !listed.has(file));
-      if (changed || dropped || !previous) {
+      if (changed || regionRefresh.changed || dropped || !previous) {
         cache.write({
           updatedAt: new Date().toISOString(),
           index: nextIndex,
           exports: nextExports,
           imagesIndex: nextImagesIndex,
           images: nextImages,
+          regionsIndex: regionRefresh.regionsIndex,
+          regions: regionRefresh.regions,
         });
       }
 
@@ -351,8 +443,19 @@ export async function refreshOverlayFromDE(): Promise<{ changed: boolean }> {
       );
       return { changed };
     } catch (err) {
+      // A region refresh that succeeded must outlive an item or image failure.
+      const regionRefresh = regionsPending ? await regionsPending : null;
+      if (regionRefresh) liveRegions = regionRefresh.regions ?? previous?.regions ?? liveRegions;
+      if (previous && regionRefresh?.changed) {
+        cache.write({
+          ...previous,
+          regionsIndex: regionRefresh.regionsIndex,
+          regions: regionRefresh.regions,
+        });
+      }
       if (previous) {
         overlay = { exports: previous.exports, images: previous.images || null };
+        if (!regionRefresh) liveRegions = previous.regions ?? liveRegions;
         log.warn("DE public export fetch failed - using cached overlay", err);
       } else {
         log.warn("DE public export fetch failed - no cache, using bundled package", err);

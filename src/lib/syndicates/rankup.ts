@@ -49,6 +49,9 @@ export interface RankUpStep {
   items: SyndicateSacrificeItem[];
   /** True when this step also pays the one-time initiation (rank 0 -> 1). */
   initiation: boolean;
+  /** True when the cost of reaching this rank is not known yet, so credits and
+   *  items above leave it out rather than meaning "free". */
+  costUnknown: boolean;
 }
 
 export interface SyndicateGoalPlan {
@@ -80,6 +83,8 @@ interface AggregateNeeds {
   credits: CreditsRow;
   items: NeededItem[];
   standing: StandingNeed[];
+  /** Steps whose cost is unknown; the totals above leave them out. */
+  unknownCosts: { tag: string; level: number; title: string }[];
 }
 
 interface AlignmentConflict {
@@ -204,6 +209,7 @@ export function planSteps(
       credits,
       items: [...items.values()],
       initiation,
+      costUnknown: titleAt(meta, level)?.costUnknown === true,
     });
     previousThreshold = threshold;
   }
@@ -221,12 +227,16 @@ export function aggregateNeeds(
   const dailyCap = dailyStandingCap(inv);
   const items = new Map<string, NeededItem>();
   const standing = new Map<string, StandingNeed>();
+  const unknownCosts: AggregateNeeds["unknownCosts"] = [];
   let creditsNeeded = 0;
 
   for (const plan of plans) {
     let planStanding = 0;
     for (const step of plan.steps) {
       creditsNeeded += step.credits;
+      if (step.costUnknown) {
+        unknownCosts.push({ tag: plan.meta.tag, level: step.level, title: step.title });
+      }
       planStanding += step.standingNeeded;
       for (const item of step.items) {
         const existing = items.get(item.itemType);
@@ -276,6 +286,7 @@ export function aggregateNeeds(
       (a, b) => b.missing - a.missing || a.name.localeCompare(b.name),
     ),
     standing: [...standing.values()],
+    unknownCosts,
   };
 }
 

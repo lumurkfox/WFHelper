@@ -225,7 +225,11 @@
                         </div>
 
                         <div class="flex flex-wrap items-start gap-x-2 gap-y-2">
-                          {#if step.credits > 0}
+                          {#if step.costUnknown}
+                            <span class="text-xs text-text-muted" data-step-cost-unknown>
+                              {$tr("syndicates.costUnknown")}
+                            </span>
+                          {:else if step.credits > 0}
                             <ItemTile
                               tileKey="credits"
                               imageUrl={CREDITS_ICON_URL}
@@ -303,6 +307,12 @@
                 </span>
               {/if}
             </div>
+
+            {#if totals.unknownCosts.length > 0}
+              <p class="m-0 text-xs text-text-muted" data-totals-cost-unknown>
+                {$tr("syndicates.totalsMissingCost")}
+              </p>
+            {/if}
 
             {#if totals.items.length > 0}
               <ul class="m-0 flex list-none flex-col gap-1 p-0">

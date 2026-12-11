@@ -155,6 +155,54 @@ describe("world state desktop notifications", () => {
     expect(sent[0]?.body).toContain("Marduk (Void)");
   });
 
+  it("does not re-alert a fissure whose display label changed mid-session", async () => {
+    ctx.overlaySettings = {
+      ...OVERLAY_SETTINGS_DEFAULTS,
+      cycleAlertMinutesBefore: 0,
+      fissureAlerts: [
+        { id: "any", tier: "any", missionType: "any", steelPath: "any", planet: "any" },
+      ],
+    };
+    const sent: Array<{ title: string; body: string }> = [];
+    worldStateIpc.__test__.setDesktopNotificationSender((title, body) => {
+      sent.push({ title, body });
+    });
+    const fissure = (node: string, nodeId: string, expiry: string) => ({
+      tier: "Axi",
+      missionType: "Capture",
+      node,
+      nodeId,
+      expiry,
+      isHard: false,
+      expired: false,
+    });
+    vi.spyOn(worldStateParser, "fetchAndParse")
+      .mockResolvedValueOnce({
+        fissures: [fissure("TauNode155", "TauNode155", "2026-04-29T12:00:00.000Z")],
+      })
+      .mockResolvedValueOnce({
+        fissures: [fissure("Coral, Perita", "TauNode155", "2026-04-29T12:00:00.000Z")],
+      })
+      .mockResolvedValueOnce({
+        fissures: [
+          fissure("Coral, Perita", "TauNode155", "2026-04-29T12:00:00.000Z"),
+          fissure("Coral, Perita", "TauNode155", "2026-04-29T13:00:00.000Z"),
+        ],
+      });
+
+    const handler = registerWorldStateHandler();
+    await handler(makeAuthorizedEvent());
+    worldStateIpc.__test__.expireCache();
+    await handler(makeAuthorizedEvent());
+    expect(sent.filter((n) => n.title === "Fissure Alert")).toHaveLength(0);
+
+    worldStateIpc.__test__.expireCache();
+    await handler(makeAuthorizedEvent());
+    const alerts = sent.filter((n) => n.title === "Fissure Alert");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.body).toContain("Coral, Perita");
+  });
+
   it("fires for a rule saved with the old Extermination wording", async () => {
     ctx.overlaySettings = {
       ...OVERLAY_SETTINGS_DEFAULTS,

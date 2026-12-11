@@ -61,6 +61,35 @@ export function loadRegionTranslation(): RegionTranslation {
   return _translation;
 }
 
+interface LiveNodeName {
+  name: string;
+  systemName: string;
+}
+
+let _liveNodeNames = new Map<string, LiveNodeName>();
+
+/** Names for nodes the bundled table lacks (a new star system), from DE's live
+ *  region export. Only the node labels read these, and only for ids the bundled
+ *  table does not know, so nothing else that walks the region table changes.
+ *  Returns how many nodes gained a name. */
+export function setLiveNodeNames(live: Record<string, Partial<LiveNodeName>>): number {
+  const { regions } = loadRegionTranslation();
+  const next = new Map<string, LiveNodeName>();
+  for (const [nodeId, entry] of Object.entries(live)) {
+    if (!nodeId || Object.prototype.hasOwnProperty.call(regions, nodeId)) continue;
+    const { name, systemName } = entry ?? {};
+    if (typeof name !== "string" || !name || typeof systemName !== "string") continue;
+    next.set(nodeId, { name, systemName });
+  }
+  _liveNodeNames = next;
+  return next.size;
+}
+
+/** The live name of a node the bundled table lacks, if DE's export has one. */
+export function liveNodeName(nodeId: string): LiveNodeName | undefined {
+  return _liveNodeNames.get(nodeId);
+}
+
 function loadLocaleDict(code: string): Record<string, string> {
   const cached = _localeDicts.get(code);
   if (cached) return cached;
@@ -100,7 +129,7 @@ export function localizedDictValue(value: unknown): string | null {
 /** "Pacific (Earth)", or the raw id when DE has no entry for the node. */
 export function nodeLabel(translation: RegionTranslation, nodeId: string): string {
   if (!nodeId) return "Unknown";
-  const region = translation.regions[nodeId];
+  const region = translation.regions[nodeId] ?? liveNodeName(nodeId);
   const nodeName = resolveDict(translation.dict, region?.name) || nodeId;
   const systemName = resolveDict(translation.dict, region?.systemName) || "";
   return systemName ? `${nodeName} (${systemName})` : nodeName;
