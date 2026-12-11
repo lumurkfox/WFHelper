@@ -2,6 +2,7 @@
   import { FORMA_ICON_URL } from "../lib/assetUrls.js";
   import { reportDegradedIcon } from "../stores/devMode.js";
   import { tr } from "../lib/i18n.js";
+  import { deImageFallbacks } from "../lib/deImageFallback.js";
 
   export let src: string | null = null;
   export let alt = "";
@@ -28,10 +29,12 @@
     useFormaFallback = false;
     useFallbackSrc = false;
   }
+  // A caller's own fallback wins; otherwise DE's copy of an item texture the mirror lacks.
+  $: secondSrc = fallbackSrc ?? (src ? ($deImageFallbacks.get(src) ?? null) : null);
   $: effectiveSrc = useFormaFallback
     ? FORMA_ICON_URL
     : useFallbackSrc
-      ? fallbackSrc
+      ? secondSrc
       : src || (isFormaIcon ? FORMA_ICON_URL : null);
 
   $: mergedImageClass = `${imageBase} ${cls}`.trim();
@@ -47,7 +50,7 @@
       failed = false;
       return;
     }
-    if (fallbackSrc && !useFallbackSrc && fallbackSrc !== src) {
+    if (secondSrc && !useFallbackSrc && secondSrc !== src) {
       useFallbackSrc = true;
       return;
     }

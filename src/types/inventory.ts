@@ -50,6 +50,8 @@ export interface ItemDbEntry {
   /** Art is the framed wiki card, so a marketplace thumbnail must not replace it. */
   cardArt?: true;
   imageUrl?: string | null;
+  /** DE manifest texture to try when imageUrl fails to load. */
+  deTexture?: string;
   category?: string;
   productCategory?: string;
   type?: string;
