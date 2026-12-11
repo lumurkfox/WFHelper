@@ -49,3 +49,14 @@ export function isRewardNeeded(reward: RelicReward, ctx: RewardNeedContext): boo
 
   return !heldOrMastered(uniqueName, ctx);
 }
+
+/** What the planner's reward icon shows: "held" for a copy in the inventory,
+ *  "notNeeded" when the Needed filter would skip it (the item it builds is owned,
+ *  building or mastered), and nothing for consumables or parts still wanted. */
+export type RewardMark = "held" | "notNeeded" | null;
+
+export function rewardMark(reward: RelicReward, ctx: RewardNeedContext): RewardMark {
+  if (ctx.ownedByName(reward)) return "held";
+  if (isConsumableRelicReward(reward)) return null;
+  return isRewardNeeded(reward, ctx) ? null : "notNeeded";
+}

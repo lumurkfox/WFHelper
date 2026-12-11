@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { relicGroupHasMatchingReward } from "../../../../config/shared/relicSearch.js";
 import { buildSafetyContext } from "../../../../src/lib/inventory/safetyRules.js";
-import { isRewardNeeded, type RewardNeedContext } from "../../../../src/lib/relic/rewardNeed.js";
+import {
+  isRewardNeeded,
+  rewardMark,
+  type RewardNeedContext,
+} from "../../../../src/lib/relic/rewardNeed.js";
 import type { ItemDbEntry, MasteryStatus } from "../../../../src/types/inventory.js";
 import type { RelicGroup, RelicReward } from "../../../../src/types/relics.js";
 
@@ -306,5 +310,33 @@ describe("a relic whose only unheld reward is a consumable", () => {
     };
     const ctx = makeContext(settled);
     expect(relicGroupHasMatchingReward(group, (reward) => isRewardNeeded(reward, ctx))).toBe(false);
+  });
+});
+
+// The planner's reward icons: the report was a Citrine part left grey while
+// Citrine Prime itself was built and mastered.
+describe("rewardMark", () => {
+  it("marks a part held when the inventory has a copy", () => {
+    expect(rewardMark(makeReward(), makeContext({ ownedByName: true }))).toBe("held");
+  });
+
+  it("marks a part not needed once the item it builds is owned or mastered", () => {
+    expect(rewardMark(makeReward(), makeContext({ owned: { [SARYN_PRIME]: 1 } }))).toBe(
+      "notNeeded",
+    );
+    expect(rewardMark(makeReward(), makeContext({ mastery: { [SARYN_PRIME]: "mastered" } }))).toBe(
+      "notNeeded",
+    );
+  });
+
+  it("leaves a still-wanted part and a consumable unmarked", () => {
+    expect(rewardMark(makeReward(), makeContext())).toBeNull();
+    const forma = makeReward({
+      name: "Forma Blueprint",
+      uniqueName: FORMA_BP,
+      urlName: "forma_blueprint",
+      ducats: null,
+    });
+    expect(rewardMark(forma, makeContext())).toBeNull();
   });
 });

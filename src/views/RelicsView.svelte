@@ -58,7 +58,12 @@
   import { defaultSortDirection } from "../lib/filters.js";
   import { foundryBuildProducts } from "../lib/inventory/foundryResources.js";
   import { buildMasteryLookup } from "../lib/masteryLookup.js";
-  import { isRewardNeeded, type RewardNeedContext } from "../lib/relic/rewardNeed.js";
+  import {
+    isRewardNeeded,
+    rewardMark as rewardMarkIn,
+    type RewardMark,
+    type RewardNeedContext,
+  } from "../lib/relic/rewardNeed.js";
   import { inventorySafetyContext } from "../stores/inventorySafety.js";
   import { stripQuantityPrefix } from "../../config/shared/quantityPrefix.js";
   import {
@@ -524,9 +529,12 @@
     return Boolean(names[normalizeOwnedRewardName(reward.name)]);
   }
 
-  function isOwnedReward(reward: RelicReward): boolean {
-    return isOwnedRewardIn(reward, rewardGameRefBySlug, ownedRewardInternalNames, ownedRewardNames);
+  function makeRewardMark(context: RewardNeedContext): (reward: RelicReward) => RewardMark {
+    return (reward) => rewardMarkIn(reward, context);
   }
+
+  // Rebuilt with needContext so the icons repaint when inventory or mastery changes.
+  $: rewardMark = makeRewardMark(needContext);
 
   function rewardIconSrc(reward: RelicReward): string | null {
     const slug = rewardSlug(reward);
@@ -806,7 +814,7 @@
               {selected}
               {rewardIcons}
               {ownedCount}
-              {isOwnedReward}
+              {rewardMark}
               {rewardIconSrc}
               {rewardTooltip}
               {setOwnedQuality}

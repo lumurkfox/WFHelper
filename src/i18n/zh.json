@@ -1252,6 +1252,8 @@
   "relics.qualityShort.intact": "完整",
   "relics.qualityShort.radiant": "光辉",
   "relics.qualityTitle": "用于计算期望值的遗物品质",
+  "relics.rewardHeld": "已在库存中",
+  "relics.rewardNotNeeded": "不需要：所属物品已拥有或已精通",
   "relics.rewardTooltip": "{name}（{rarity}，{chance}%）",
   "relics.searchPlaceholder": "搜索遗物...",
   "relics.selectedEv": "所选期望值：{quality}",

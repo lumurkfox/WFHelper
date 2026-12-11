@@ -1264,6 +1264,8 @@
   "relics.qualityShort.intact": "Int",
   "relics.qualityShort.radiant": "Rad",
   "relics.qualityTitle": "Relic quality for EV",
+  "relics.rewardHeld": "In your inventory",
+  "relics.rewardNotNeeded": "Not needed: the item it builds is owned or mastered",
   "relics.rewardTooltip": "{name} ({rarity}, {chance}%)",
   "relics.searchPlaceholder": "Search relics...",
   "relics.selectedEv": "Selected EV: {quality}",

@@ -15,6 +15,7 @@
   import { tr, type MessageKey } from "../../lib/i18n.js";
   import type { RelicGroup, RelicQuality, RelicReward } from "../../types/relics.js";
   import type { RelicQualityMode } from "../../stores/relics.js";
+  import type { RewardMark } from "../../lib/relic/rewardNeed.js";
 
   interface RowEvData {
     plat: number | null;
@@ -30,7 +31,7 @@
   export let rewardIcons: RelicReward[] = [];
   export let plain = false;
   export let ownedCount: (group: RelicGroup, quality: RelicQuality) => number;
-  export let isOwnedReward: (reward: RelicReward) => boolean;
+  export let rewardMark: (reward: RelicReward) => RewardMark;
   export let rewardIconSrc: (reward: RelicReward) => string | null;
   export let rewardTooltip: (reward: RelicReward) => string;
   export let setOwnedQuality: (group: RelicGroup, quality: RelicQuality) => void;
@@ -56,12 +57,16 @@
     radiant: $tr(RELIC_QUALITY_SHORT_KEY.radiant),
   };
 
+  $: rewardMarks = rewardIcons.map((reward) => rewardMark(reward));
   $: partMastery = sharedPartMasteryResolver($itemDb, $masteryData, $foundryData);
   // Keep $tr in this reactive statement so tooltip marks follow language changes.
   $: rewardTitles = rewardIcons.map((reward) => {
     const marks = itemMarksFor(partMastery({ name: reward.name }));
+    const mark = rewardMark(reward);
     return [
       rewardTooltip(reward),
+      ...(mark === "held" ? [$tr("relics.rewardHeld")] : []),
+      ...(mark === "notNeeded" ? [$tr("relics.rewardNotNeeded")] : []),
       ...($showMasteredBadges && marks.mastered ? [$tr("common.mastered")] : []),
       ...($showOwnedParentBadges && marks.crafted ? [$tr("common.parentItemOwned")] : []),
     ].join(" · ");
@@ -152,7 +157,9 @@
     {#each rewardIcons as reward, rewardIndex}
       <span
         class="relic-reward-preview-icon inline-flex min-h-8 items-center justify-center rounded-[var(--radius-md)] border border-[var(--ui-control-border)] bg-[color-mix(in_oklab,var(--bg-raised)_86%,var(--bg-base))] p-1"
-        class:owned={isOwnedReward(reward)}
+        class:owned={rewardMarks[rewardIndex] === "held"}
+        class:notNeeded={rewardMarks[rewardIndex] === "notNeeded"}
+        data-reward-mark={rewardMarks[rewardIndex] ?? undefined}
         title={rewardTitles[rewardIndex]}
       >
         <ItemImage
@@ -276,6 +283,15 @@
     border-color: color-mix(in oklab, var(--success) 56%, transparent);
     background: color-mix(in oklab, var(--success) 18%, var(--bg-raised));
     box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--success) 24%, transparent);
+  }
+  /* Same green, fainter and dashed: covered by a built or mastered item, not held. */
+  .relic-reward-preview-icon.notNeeded {
+    border-style: dashed;
+    border-color: color-mix(in oklab, var(--success) 46%, transparent);
+    background: color-mix(in oklab, var(--success) 7%, var(--bg-raised));
+  }
+  .relic-reward-preview-icon.notNeeded :global(img) {
+    opacity: 0.72;
   }
 
   .relic-quality-inline-pill.active {
