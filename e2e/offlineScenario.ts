@@ -4,6 +4,8 @@ import path from "node:path";
 
 import { expect, type ElectronApplication, type Page } from "@playwright/test";
 
+import { RIVEN_GOOD_ROLLS_SHEET_ID } from "../config/shared/rivenGoodRolls";
+
 interface ScenarioResponse {
   pattern: string;
   status: number;
@@ -145,8 +147,7 @@ export function createOfflineScenario(
       },
       { pattern: "^https://drops\\.warframestat\\.us/data/info\\.json$", status: 503, body: {} },
       {
-        pattern:
-          "^https://docs\\.google\\.com/spreadsheets/d/1LJ83e4x_xIVgjZg049PKrDgTex2MIuaiX0FFZi9mH-Q/export\\?format=csv&gid=0$",
+        pattern: `^https://docs\\.google\\.com/spreadsheets/d/${RIVEN_GOOD_ROLLS_SHEET_ID}/export\\?format=csv&gid=\\d+$`,
         status: 503,
         body: {},
       },
