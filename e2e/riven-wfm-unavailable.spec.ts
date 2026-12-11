@@ -38,9 +38,9 @@ function similarListing(id: string, isDirectSell: boolean) {
     sellerStatus: "ingame",
     platinum: isDirectSell ? 200 : 90,
     stats: [
-      { name: "Critical Damage", value: 110, positive: true },
-      { name: "Multishot", value: 80, positive: true },
-      { name: "Zoom", value: -30, positive: false },
+      { urlName: "critical_damage", name: "Critical Damage", value: 110, positive: true },
+      { urlName: "multishot", name: "Multishot", value: 80, positive: true },
+      { urlName: "zoom", name: "Zoom", value: -30, positive: false },
     ],
     rerolls: 5,
     startingPrice: isDirectSell ? null : 90,
