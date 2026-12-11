@@ -1,5 +1,9 @@
 <script lang="ts">
   import { tr } from "../../lib/i18n.js";
+  import {
+    classifyWfmStatusFailure,
+    WFM_STATUS_FAILURE_REASON_KEYS,
+  } from "../../lib/wfm/statusFailure.js";
   import { marketSession, marketViewState } from "../../stores/market.js";
   import WfmPresenceBar from "./WfmPresenceBar.svelte";
 
@@ -22,6 +26,10 @@
   const label = $derived(status ? $tr(STATUS_LABEL_KEYS[status]) : $tr("common.unknown"));
   const dotClass = $derived(status ? STATUS_DOT_CLASSES[status] : "bg-text-muted");
   const pushError = $derived($marketViewState.statusPushError);
+  // Raw transport detail stays in main's log; the tooltip names the cause.
+  const pushFailureReason = $derived(
+    pushError ? $tr(WFM_STATUS_FAILURE_REASON_KEYS[classifyWfmStatusFailure(pushError)]) : "",
+  );
   const autoNote = $derived(
     $marketViewState.statusAutoActive
       ? $tr("market.followingGame")
@@ -53,7 +61,7 @@
         ? 'border-warning bg-warning/10'
         : 'border-border-subtle bg-surface-hover hover:border-border'}"
       title={pushError
-        ? $tr("market.statusPushFailedPill", { error: pushError })
+        ? $tr("market.statusPushFailedPill", { error: pushFailureReason })
         : $tr("market.wfmTitle")}
       aria-haspopup="dialog"
       aria-expanded={open}

@@ -4,6 +4,10 @@
   import { tr } from "../../lib/i18n.js";
   import { log } from "../../lib/log.js";
   import { setWfmStatus } from "../../lib/wfm/presence.js";
+  import {
+    classifyWfmStatusFailure,
+    WFM_STATUS_FAILURE_REASON_KEYS,
+  } from "../../lib/wfm/statusFailure.js";
   import { marketViewState } from "../../stores/market.js";
   import { applyOverlaySettingsResponse, overlaySettings } from "../../stores/overlaySettings.js";
   import {
@@ -30,6 +34,16 @@
   const awayClosedEnabled = $derived($overlaySettings.wfmAwayWhenClosedEnabled === true);
   const holdDeadline = $derived($marketViewState.statusExpiresAt);
   const holdRemaining = $derived(formatHoldRemaining(holdDeadline, holdNow));
+  // Raw transport detail stays in main's log; the warning names the cause.
+  const pushFailureReason = $derived(
+    $marketViewState.statusPushError
+      ? $tr(
+          WFM_STATUS_FAILURE_REASON_KEYS[
+            classifyWfmStatusFailure($marketViewState.statusPushError)
+          ],
+        )
+      : "",
+  );
   const holdIdle = $derived(!$marketViewState.status || $marketViewState.status === "invisible");
   const holdLabels = $derived(
     WFM_STATUS_HOLD_MINUTES.map((minutes) => {
@@ -159,12 +173,12 @@
       class="m-0 flex w-full min-w-0 flex-wrap gap-x-1 rounded-r border-l-2 border-warning bg-warning/10 px-2 py-1 font-display text-xs text-text-primary"
       role="alert"
       data-wfm-push-error
-      title={$marketViewState.statusPushError}
+      title={pushFailureReason}
     >
       <span>{$tr("market.statusPushFailed")}</span>
       <span
         class="min-w-0 max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-text-secondary"
-        >{$tr("market.statusPushFailedReason", { error: $marketViewState.statusPushError })}</span
+        >{$tr("market.statusPushFailedReason", { error: pushFailureReason })}</span
       >
     </p>
   {/if}

@@ -109,8 +109,9 @@ describe("wfm presence helper", () => {
     const toast = mocks.addToast.mock.calls[0][0];
     expect(toast.level).toBe("warning");
     expect(toast.title).toBe("Status not changed");
-    expect(toast.message).toContain("rate limited");
-    expect(toast.message).toContain("try again");
+    expect(toast.message).not.toContain("Couldn't update");
+    expect(toast.message).toContain("too many requests");
+    expect(toast.message).toContain("Try again");
     expect(mocks.invoke).toHaveBeenCalledWith("wfmPresenceState");
     // The re-read shows what warframe.market really holds, not the pick.
     const state = get(marketViewState);
@@ -118,9 +119,8 @@ describe("wfm presence helper", () => {
     expect(state.statusAutoActive).toBe(true);
   });
 
-  it("joins the error and the next step with exactly one period", async () => {
+  it("names the cause in plain words instead of the raw transport error", async () => {
     mocks.invoke.mockResolvedValue(presence({ status: "online" }));
-    const next = "Make sure you are signed in on the Market tab, then try again in a minute.";
 
     setMarketViewState({ status: "online" });
     mocks.tradeInvoke.mockResolvedValue({
@@ -128,14 +128,14 @@ describe("wfm presence helper", () => {
     });
     await setWfmStatus("invisible");
     expect(mocks.addToast.mock.calls[0][0].message).toBe(
-      `Couldn't update your warframe.market status: Unexpected server response: 403. ${next}`,
+      "warframe.market's site protection blocked the connection. Wait a few minutes, then try again.",
     );
 
     mocks.addToast.mockReset();
     mocks.tradeInvoke.mockResolvedValue({ error: "Not logged in to Warframe.market. " });
     await setWfmStatus("invisible");
     expect(mocks.addToast.mock.calls[0][0].message).toBe(
-      `Not logged in to Warframe.market. ${next}`,
+      "You are signed out of warframe.market. Sign in again on the Market tab, then try again.",
     );
   });
 

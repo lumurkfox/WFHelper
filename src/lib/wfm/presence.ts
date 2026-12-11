@@ -7,12 +7,7 @@ import { log } from "../log.js";
 import { marketViewState, setMarketViewState } from "../../stores/market.js";
 import { addToast } from "../../stores/toasts.js";
 import type { WfmStatus } from "../../types/market.js";
-
-/** The toast template adds its own sentence break after the error. */
-function trimTrailingPeriods(text: string): string {
-  const trimmed = text.replace(/[\s.]+$/, "");
-  return trimmed || text.trim();
-}
+import { classifyWfmStatusFailure, WFM_STATUS_FAILURE_TOAST_KEYS } from "./statusFailure.js";
 
 /** Manual presence pick. Shared so the Market tab and the titlebar pill cannot
  *  drift on what a pick does to the auto rules. The store never takes the pick
@@ -28,10 +23,13 @@ export async function setWfmStatus(status: WfmStatus): Promise<void> {
     failure = error instanceof Error ? error.message : String(error);
   }
   if (failure !== null) {
+    // The raw transport detail is for the log; the player gets the cause and what to do.
+    log.warn("[Market] status change refused:", failure);
+    const kind = classifyWfmStatusFailure(failure);
     addToast({
       level: "warning",
       title: get(tr)("market.statusNotChangedTitle"),
-      message: get(tr)("market.statusNotChanged", { error: trimTrailingPeriods(failure) }),
+      message: get(tr)(WFM_STATUS_FAILURE_TOAST_KEYS[kind]),
       durationMs: 10000,
     });
   }
