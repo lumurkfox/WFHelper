@@ -233,10 +233,23 @@ async function _shouldReSolveClearance(res: WfmResponseLike): Promise<boolean> {
   return /just a moment|cf-chl|challenge-platform/i.test(text);
 }
 
-async function _reSolveClearance(label: string): Promise<boolean> {
+let _reSolve: Promise<boolean> | null = null;
+
+// Single-flight: a caller arriving mid-solve (the status socket while the
+// listener's solve runs) waits for that result instead of hitting the cooldown
+// and seeing the cleared clearance as a failure.
+function _reSolveClearance(label: string): Promise<boolean> {
+  if (_reSolve) return _reSolve;
   const now = Date.now();
-  if (now - _lastClearanceSolveAt < CLEARANCE_RESOLVE_COOLDOWN_MS) return false;
+  if (now - _lastClearanceSolveAt < CLEARANCE_RESOLVE_COOLDOWN_MS) return Promise.resolve(false);
   _lastClearanceSolveAt = now;
+  _reSolve = _runReSolve(label).finally(() => {
+    _reSolve = null;
+  });
+  return _reSolve;
+}
+
+async function _runReSolve(label: string): Promise<boolean> {
   log.warn(
     `[${label}] Cloudflare block with ${_clearanceCookie ? "stale" : "no"} clearance - re-running challenge`,
   );

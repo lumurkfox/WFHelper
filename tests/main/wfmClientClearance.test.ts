@@ -34,7 +34,7 @@ vi.mock("node:https", () => {
   return { default: { request }, request };
 });
 
-import { request, __test__ } from "../../services/wfmClient";
+import { refreshWfmClearance, request, __test__ } from "../../services/wfmClient";
 
 function freshSolver() {
   return vi.fn(async () => {
@@ -88,6 +88,24 @@ describe("stale Cloudflare clearance recovery", () => {
     await expect(request("GET", "/items")).rejects.toMatchObject({ status: 403 });
     expect(solver).toHaveBeenCalledTimes(1);
     expect(state.requests).toHaveLength(3);
+  });
+
+  it("shares one in-flight solve between concurrent refreshes", async () => {
+    __test__.setClearanceForTest("cf_clearance=stale", "UA-old");
+    let finish: (ok: boolean) => void = () => {};
+    const solver = vi.fn(() => new Promise<boolean>((resolve) => (finish = resolve)));
+    __test__.setChallengeSolverForTest(solver);
+
+    const first = refreshWfmClearance();
+    const second = refreshWfmClearance();
+    finish(true);
+
+    await expect(Promise.all([first, second])).resolves.toEqual([true, true]);
+    expect(solver).toHaveBeenCalledTimes(1);
+
+    // Once the solve is done the cooldown applies again.
+    await expect(refreshWfmClearance()).resolves.toBe(false);
+    expect(solver).toHaveBeenCalledTimes(1);
   });
 
   it("leaves plain API 403s alone when no clearance is held", async () => {
