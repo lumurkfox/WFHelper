@@ -2,46 +2,33 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanGitEnv } from "./policyGitEnv";
 
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const COMMIT_CHECK = path.join(REPO_ROOT, "scripts", "check-commit-msg.mjs");
-const EMPTY_GIT_CONFIG = path.join(os.tmpdir(), "wfh-policy-empty.gitconfig");
-const EMPTY_XDG_CONFIG = path.join(os.tmpdir(), "wfh-policy-xdg");
-fs.writeFileSync(EMPTY_GIT_CONFIG, "");
-fs.mkdirSync(EMPTY_XDG_CONFIG, { recursive: true });
-
-// Git hooks export GIT_DIR, GIT_INDEX_FILE and friends. Inherited, they would aim the temp-repo
-// commands at the repository running the suite, so every GIT_* variable is dropped.
-function cleanGitEnv(): Record<string, string | undefined> {
-  const env: Record<string, string | undefined> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (!/^GIT_/i.test(key)) env[key] = value;
-  }
-  return {
-    ...env,
-    GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG,
-    GIT_CONFIG_NOSYSTEM: "1",
-    XDG_CONFIG_HOME: EMPTY_XDG_CONFIG,
-  };
-}
-
 const tempDirs: string[] = [];
 
-function git(cwd: string, args: string[]): string {
-  return execFileSync("git", args, { cwd, encoding: "utf8", env: cleanGitEnv() }).trim();
+type GitEnvBuilder = typeof cleanGitEnv;
+
+function git(cwd: string, args: string[], buildEnv: GitEnvBuilder = cleanGitEnv): string {
+  return execFileSync("git", args, { cwd, encoding: "utf8", env: buildEnv() }).trim();
 }
 
-function initRepo(subject = "[test] - seed repository", source = "export const seed = 1;\n") {
+function initRepo(
+  subject = "[test] - seed repository",
+  source = "export const seed = 1;\n",
+  buildEnv: GitEnvBuilder = cleanGitEnv,
+) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "wfh-policy-"));
   tempDirs.push(cwd);
-  git(cwd, ["init", "--initial-branch=main"]);
-  git(cwd, ["config", "user.name", "Policy Test"]);
-  git(cwd, ["config", "user.email", "policy@example.invalid"]);
+  git(cwd, ["init", "--initial-branch=main"], buildEnv);
+  git(cwd, ["config", "user.name", "Policy Test"], buildEnv);
+  git(cwd, ["config", "user.email", "policy@example.invalid"], buildEnv);
   fs.writeFileSync(path.join(cwd, "sample.ts"), source);
-  git(cwd, ["add", "sample.ts"]);
-  git(cwd, ["commit", "--no-verify", "-m", subject]);
-  git(cwd, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+  git(cwd, ["add", "sample.ts"], buildEnv);
+  git(cwd, ["commit", "--no-verify", "-m", subject], buildEnv);
+  git(cwd, ["update-ref", "refs/remotes/origin/main", "HEAD"], buildEnv);
   return cwd;
 }
 
@@ -151,17 +138,12 @@ describe("CI range fallback", () => {
 });
 
 describe("git hook environment", () => {
-  const hookVars = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] as const;
-  const saved = hookVars.map((key) => [key, process.env[key]] as const);
-
   afterEach(() => {
-    for (const [key, value] of saved) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
+    vi.unstubAllEnvs();
+    vi.resetModules();
   });
 
-  it("does not let inherited GIT_* variables reach the temp repository", () => {
+  it("does not let inherited GIT_* variables reach the temp repository", async () => {
     const bystander = fs.mkdtempSync(path.join(os.tmpdir(), "wfh-policy-bystander-"));
     tempDirs.push(bystander);
     git(bystander, ["init", "--initial-branch=main"]);
@@ -173,10 +155,14 @@ describe("git hook environment", () => {
     });
     const before = snapshot();
 
-    process.env.GIT_DIR = bystanderGitDir;
-    process.env.GIT_WORK_TREE = bystander;
-    process.env.GIT_INDEX_FILE = path.join(bystanderGitDir, "index");
-    const cwd = initRepo("[test] - hook environment isolation");
+    // A real pre-push hook exports these before vitest starts, so they must exist before the
+    // env builder module is evaluated. Re-import it fresh to reproduce that load order.
+    vi.stubEnv("GIT_DIR", bystanderGitDir);
+    vi.stubEnv("GIT_WORK_TREE", bystander);
+    vi.stubEnv("GIT_INDEX_FILE", path.join(bystanderGitDir, "index"));
+    vi.resetModules();
+    const { cleanGitEnv: hookTimeEnv } = await import("./policyGitEnv");
+    const cwd = initRepo("[test] - hook environment isolation", undefined, hookTimeEnv);
 
     expect(snapshot()).toEqual(before);
     expect(git(bystander, ["rev-list", "--all", "--count"])).toBe("0");

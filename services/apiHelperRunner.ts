@@ -320,40 +320,68 @@ export function runOnce(): Promise<boolean> {
 // after a full scan of its own. Our scan also reads login.php's response.
 async function runOnceWindows(): Promise<boolean> {
   _running = true;
-  log.info("Reading inventory auth from game memory...");
 
+  // The cache exists so low-CPU machines skip the expensive game-memory scan.
+  const cached = codexProfile.getCachedAuthz();
+  let authz = cached.authz;
+  let reason = cached.reason;
+  let fromCache = Boolean(authz);
+  if (!authz) {
+    const scanned = await scanAuthzWindows();
+    if ("failure" in scanned) return settleRun(false, scanned.failure);
+    ({ authz, reason } = scanned);
+  }
+
+  for (;;) {
+    log.info(`Auth acquired from ${fromCache ? "cache" : "game memory"} (${reason})`);
+    try {
+      const dest = getInventoryTargetPath();
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      await fetchInventoryWithAuthz(authz, dest);
+      return settleRun(true);
+    } catch (err) {
+      codexProfile.invalidateCachedAuthz();
+      log.error("Inventory fetch failed:", err instanceof Error ? err.message : String(err));
+      if (!fromCache) return settleRun(false, "api-failed");
+    }
+    // A cached token goes stale when the game restarts; rescan once before giving up.
+    log.warn("Cached auth rejected - rescanning game memory.");
+    const scanned = await scanAuthzWindows();
+    if ("failure" in scanned) return settleRun(false, scanned.failure);
+    ({ authz, reason } = scanned);
+    fromCache = false;
+  }
+}
+
+/** Scan game memory, cache a found token, and classify a miss into a run reason. */
+async function scanAuthzWindows(): Promise<
+  { authz: string; reason: string } | { failure: HelperRunReason }
+> {
+  log.info("Reading inventory auth from game memory...");
   const native = await readGameAuthzWin().catch((err) => {
     log.warn("Native game-memory scan failed:", err instanceof Error ? err.message : String(err));
     return null;
   });
 
   if (native?.authz) {
-    log.info(`Auth acquired from game memory (${native.reason})`);
-    try {
-      const dest = getInventoryTargetPath();
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      await fetchInventoryWithAuthz(native.authz, dest);
-      return settleRun(true);
-    } catch (err) {
-      log.error("Inventory fetch failed:", err instanceof Error ? err.message : String(err));
-      return settleRun(false, "api-failed");
-    }
+    // Write-through only: the caller uses the scanned token, not a disk re-read.
+    codexProfile.cacheAuthz(native);
+    return { authz: native.authz, reason: native.reason };
   }
-
-  const reason = native ? await nativeAuthzReason(native.reason) : "error";
-  if (reason === "access-denied") {
+  const failure = native ? await nativeAuthzReason(native.reason) : "error";
+  if (failure === "access-denied") {
     log.error(
       "Warframe is likely running as administrator - WFHelper cannot read an " +
         "elevated game. Restart Warframe without admin rights.",
     );
   }
-  if (reason === "token-not-found") {
+  if (failure === "token-not-found") {
     log.error(
       "EE.log shows a login, so the game is running and logged in - the auth " +
         "token just was not found in game memory.",
     );
   }
-  return settleRun(false, reason);
+  return { failure };
 }
 
 async function nativeAuthzReason(reason: string): Promise<HelperRunReason> {

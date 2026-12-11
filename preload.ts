@@ -24,6 +24,9 @@ import {
   DROP_ITEM_SOURCES,
   SPAWN_NODES_GET,
   DB_GET_WFM_ITEMS,
+  DB_GET_SYNDICATE_NAMES,
+  DB_GET_RIVEN_STAT_NAMES,
+  DB_GET_RIVEN_WEAPON_LABELS,
   DB_GET_MASTERY,
   DB_GET_CODEX_SCANS,
   PERSONAL_PROFILE_GET,
@@ -43,6 +46,7 @@ import {
   WFM_SET_VISIBLE,
   WFM_SEARCH_ITEMS,
   WFM_LOOKUP_ITEM,
+  WFM_PUBLIC_GET,
   MARKET_STATS_HISTORY_MERGE,
   WFM_GET_ME,
   WFM_SET_STATUS,
@@ -215,6 +219,9 @@ try {
     getRelicDatabase: inv<"getRelicDatabase">(DB_GET_RELIC_DATABASE),
     getRelicDataInfo: inv<"getRelicDataInfo">(DB_GET_RELIC_DATA_INFO),
     getWfmItems: inv<"getWfmItems">(DB_GET_WFM_ITEMS),
+    getSyndicateNames: inv<"getSyndicateNames">(DB_GET_SYNDICATE_NAMES),
+    getRivenStatNames: inv<"getRivenStatNames">(DB_GET_RIVEN_STAT_NAMES),
+    getRivenWeaponLabels: inv<"getRivenWeaponLabels">(DB_GET_RIVEN_WEAPON_LABELS),
 
     wfmSignIn: inv<"wfmSignIn">(WFM_SIGNIN),
     wfmSignOut: inv<"wfmSignOut">(WFM_SIGNOUT),
@@ -225,6 +232,7 @@ try {
       ipcRenderer.invoke(WFM_SEARCH_ITEMS, { query, limit }),
     wfmLookupItemBySlug: (slug): Ret<"wfmLookupItemBySlug"> =>
       ipcRenderer.invoke(WFM_LOOKUP_ITEM, { slug }),
+    wfmPublicGet: inv<"wfmPublicGet">(WFM_PUBLIC_GET),
     marketStatsHistoryMerge: (slug, points, mode): Ret<"marketStatsHistoryMerge"> =>
       ipcRenderer.invoke(MARKET_STATS_HISTORY_MERGE, { slug, points, mode }),
     wfmGetMe: inv<"wfmGetMe">(WFM_GET_ME),

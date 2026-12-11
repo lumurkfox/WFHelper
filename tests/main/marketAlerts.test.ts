@@ -630,6 +630,108 @@ describe("riven rule evaluation", () => {
     await runMarketAlertTickForTest();
     expect(mocks.dispatchMock).not.toHaveBeenCalled();
   });
+
+  it("scales faction multipliers around 1.0 and formats multiplier and flat stats", async () => {
+    mocks.requestMock.mockResolvedValue(
+      auctionPayload([
+        // 1.06 at rank 0 is 1 + (0.06 * 9) = 1.54 at rank 8.
+        {
+          id: "orokin-r0",
+          modRank: 0,
+          attributes: [
+            { url_name: "damage_to_orokin", value: 1.06, positive: true },
+            { url_name: "magazine_reloaded_s_when_holstered", value: 12, positive: true },
+            { url_name: "punch_through", value: 2.1, positive: true },
+          ],
+        },
+      ]),
+    );
+    saveOk(
+      rivenRuleRaw({
+        riven: {
+          requirePositive: ["damage_to_orokin"],
+          statBounds: [{ attribute: "damage_to_orokin", min: 1.5, max: 1.6 }],
+        },
+      }),
+    );
+    initEngine();
+    await runMarketAlertTickForTest();
+
+    const hits = getMarketAlertHits();
+    expect(hits).toHaveLength(1);
+    expect(hits[0].detail).toContain(
+      "x1.06 Damage To Orokin, +12% Magazine Reloaded/s when Holstered, +2.1 Punch Through",
+    );
+  });
+
+  it("matches spliceable ingredient rivens when includeSpliceable is enabled", async () => {
+    mocks.requestMock.mockResolvedValue(
+      auctionPayload([
+        {
+          id: "spliceable-via-neg",
+          attributes: [
+            { url_name: "critical_chance", value: 120, positive: true },
+            { url_name: "toxin_damage", value: 80, positive: true },
+            { url_name: "cold_damage", value: -45, positive: false },
+          ],
+        },
+        {
+          id: "already-spliced-other",
+          attributes: [
+            { url_name: "critical_chance", value: 120, positive: true },
+            { url_name: "gas", value: 90, positive: true },
+            { url_name: "toxin_damage", value: 80, positive: true },
+            { url_name: "cold_damage", value: -45, positive: false },
+          ],
+        },
+      ]),
+    );
+    saveOk(
+      rivenRuleRaw({
+        riven: {
+          requirePositive: ["critical_chance", "viral"],
+          includeSpliceable: true,
+        },
+      }),
+    );
+    initEngine();
+    await runMarketAlertTickForTest();
+
+    const requestPath = mocks.requestMock.mock.calls[0][1] as string;
+    expect(requestPath).toContain("positive_stats=critical_chance");
+    expect(requestPath).not.toContain("viral");
+    const hits = getMarketAlertHits();
+    expect(hits).toHaveLength(1);
+    expect(hits[0].url).toContain("spliceable-via-neg");
+  });
+
+  it("filters out already-spliced rivens when excludeSpliced is enabled", async () => {
+    mocks.requestMock.mockResolvedValue(
+      auctionPayload([
+        {
+          id: "spliced",
+          attributes: [
+            { url_name: "critical_chance", value: 120, positive: true },
+            { url_name: "viral", value: 95, positive: true },
+          ],
+        },
+        {
+          id: "unspliced",
+          attributes: [
+            { url_name: "critical_chance", value: 120, positive: true },
+            { url_name: "critical_damage", value: 90, positive: true },
+          ],
+        },
+      ]),
+    );
+    saveOk(rivenRuleRaw({ riven: { excludeSpliced: true } }));
+    initEngine();
+    await runMarketAlertTickForTest();
+
+    const hits = getMarketAlertHits();
+    expect(hits).toHaveLength(1);
+    expect(hits[0].url).toContain("unspliced");
+  });
 });
 
 describe("cooldown and dedup", () => {

@@ -152,6 +152,24 @@ function collectCodexIconUrls(urls) {
   if (Array.isArray(sources)) for (const source of sources) addUrl(urls, source);
 }
 
+// Calendar packs and 3-day boosters live in ExportBoosterPacks/ExportBundles
+// rather than itemDatabase; mirror them so calendar chips load from assets.wfhelper.com.
+function collectCalendarRewardUrls(urls) {
+  const pepRoot = path.join(repoRoot, "node_modules", "warframe-public-export-plus");
+  for (const file of ["ExportBoosterPacks.json", "ExportBundles.json"]) {
+    const filePath = path.join(pepRoot, file);
+    if (!fs.existsSync(filePath)) continue;
+    const data = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+    for (const [key, entry] of Object.entries(data)) {
+      if (!/Calendar|Booster3Day|Resource(?:Amount|DropChance)3Day/.test(key)) continue;
+      if (typeof entry?.icon === "string" && entry.icon.trim()) {
+        const icon = entry.icon.trim();
+        addUrl(urls, icon.startsWith("http") ? icon : `https://browse.wf${icon}`);
+      }
+    }
+  }
+}
+
 function collectRelicDatabaseUrls(urls) {
   const relicService = requireCompiled("services/relicService.js");
   const relicDb = relicService.getRelicDatabase();
@@ -232,6 +250,7 @@ await loadOverlayFromDE();
 collectItemDatabaseUrls(urls);
 collectRelicDatabaseUrls(urls);
 collectCodexIconUrls(urls);
+collectCalendarRewardUrls(urls);
 
 const entries = [...urls].sort().map((sourceUrl) => {
   const parsed = new URL(sourceUrl);

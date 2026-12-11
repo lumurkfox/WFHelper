@@ -291,3 +291,173 @@ test("Nightwave objectives remove icon tokens and distinguish missing metadata",
     await closeElectronTestHarness(harness);
   }
 });
+
+test("1999 Calendar shows all season reward days with full month dates and clean labels", async () => {
+  test.setTimeout(180_000);
+  let harness: ElectronTestHarness | undefined;
+  try {
+    harness = await launchElectronTestHarness("wfh-calendar-1999-");
+    const { app, page } = harness;
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await evaluateInMain(
+      app,
+      ({ app, ipcMain }, channel) => {
+        const moduleApi = process.getBuiltinModule("module") as typeof import("node:module");
+        const load = moduleApi.createRequire(`${app.getAppPath()}/.electron-build/main.js`);
+        const parser = load("./services/worldStateParser.js") as {
+          parseRaw: (raw: WorldStateRaw) => WorldState;
+        };
+        const world = parser.parseRaw({
+          KnownCalendarSeasons: [
+            {
+              Activation: { $date: { $numberLong: String(Date.now() - 60_000) } },
+              Expiry: { $date: { $numberLong: String(Date.now() + 86_400_000) } },
+              Season: "CST_FALL",
+              Days: [
+                {
+                  day: 285,
+                  events: [
+                    {
+                      type: "CET_REWARD",
+                      reward: "/Lotus/StoreItems/Types/BoosterPacks/CalendarArtifactPack",
+                    },
+                    {
+                      type: "CET_REWARD",
+                      reward: "/Lotus/StoreItems/Types/Items/MiscItems/WeaponPrimaryArcaneUnlocker",
+                    },
+                  ],
+                },
+                {
+                  day: 294,
+                  events: [
+                    {
+                      type: "CET_REWARD",
+                      reward: "/Lotus/StoreItems/Types/Recipes/Components/FormaAuraBlueprint",
+                    },
+                    {
+                      type: "CET_REWARD",
+                      reward: "/Lotus/StoreItems/Types/Recipes/Components/OrokinCatalystBlueprint",
+                    },
+                  ],
+                },
+                {
+                  day: 315,
+                  events: [
+                    {
+                      type: "CET_REWARD",
+                      reward: "/Lotus/StoreItems/Types/Items/MiscItems/WeaponMeleeArcaneUnlocker",
+                    },
+                    {
+                      type: "CET_REWARD",
+                      reward:
+                        "/Lotus/StoreItems/Types/Items/MiscItems/WeaponSecondaryArcaneUnlocker",
+                    },
+                  ],
+                },
+                {
+                  day: 333,
+                  events: [
+                    {
+                      type: "CET_REWARD",
+                      reward: "/Lotus/StoreItems/Types/Gameplay/NarmerSorties/ArchonCrystalNira",
+                    },
+                    {
+                      type: "CET_REWARD",
+                      reward: "/Lotus/StoreItems/Types/Recipes/Components/OrokinCatalystBlueprint",
+                    },
+                  ],
+                },
+                {
+                  day: 350,
+                  events: [
+                    {
+                      type: "CET_CHALLENGE",
+                      challenge: "/Lotus/Types/Challenges/Calendar1999/CalendarKillEnemiesEasy",
+                    },
+                  ],
+                },
+                {
+                  day: 356,
+                  events: [
+                    {
+                      type: "CET_REWARD",
+                      reward: "/Lotus/StoreItems/Types/BoosterPacks/CalendarMajorArtifactPack",
+                    },
+                    {
+                      type: "CET_REWARD",
+                      reward: "/Lotus/Types/StoreItems/Boosters/ModDropChanceBooster3DayStoreItem",
+                    },
+                  ],
+                },
+                {
+                  day: 359,
+                  events: [{ type: "CET_UPGRADE", upgrade: "/Lotus/Upgrades/Calendar/Armor" }],
+                },
+                {
+                  day: 364,
+                  events: [
+                    {
+                      type: "CET_REWARD",
+                      reward:
+                        "/Lotus/StoreItems/Upgrades/Mods/FusionBundles/CircuitSilverSteelPathFusionBundle",
+                    },
+                    {
+                      type: "CET_REWARD",
+                      reward: "/Lotus/StoreItems/Types/Items/MiscItems/UtilityUnlocker",
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        });
+        ipcMain.removeHandler(channel);
+        ipcMain.handle(channel, () => world);
+      },
+      DB_GET_WORLD_STATE,
+    );
+    await setLayoutViewport(page, 1440, 1000);
+    await openView(page, "world");
+    await page.locator('[data-tour-tab="dailies"]').click();
+    await page.locator("[data-tracker-search]").fill("1999");
+    const row = page.locator('[data-task="calendar1999"]').locator("xpath=ancestor::div[1]");
+    await expect(row).toContainText("Fall");
+    await row.locator('[data-task-expand="calendar1999"]').click();
+    const cal = page.locator(".dailies-cal");
+    await expect(cal).toBeVisible();
+    await expect(cal).toContainText("October 12");
+    await expect(cal).toContainText("1x Hex Arcane");
+    await expect(cal).toContainText("December 22");
+    await expect(cal).toContainText("2x Hex Arcanes");
+    await expect(cal).toContainText("3 Day Mod Drop Chance Booster");
+    await expect(cal).toContainText("December 30");
+    await expect(cal).toContainText("6,000 Endo");
+    await expect(cal).toContainText("Exilus Warframe Adapter");
+    await expect(cal).not.toContainText("Even the Odds");
+    await expect(cal).not.toContainText("Armor");
+    await expect(cal).not.toContainText("DAY");
+    await cal.scrollIntoViewIfNeeded();
+    await expect
+      .poll(async () =>
+        cal.locator("img.dailies-cal-icon").evaluateAll((imgs) => {
+          const loaded = imgs.filter(
+            (img) =>
+              (img as HTMLImageElement).complete && (img as HTMLImageElement).naturalWidth > 0,
+          );
+          return { total: imgs.length, loaded: loaded.length };
+        }),
+      )
+      .toEqual({ total: 12, loaded: 12 });
+    await page
+      .locator(".dailies-cal")
+      .locator("xpath=ancestor::div[1]")
+      .screenshot({
+        path: test.info().outputPath("calendar-1999.png"),
+        animations: "disabled",
+      });
+    expect(errors).toEqual([]);
+  } finally {
+    await closeElectronTestHarness(harness);
+  }
+});

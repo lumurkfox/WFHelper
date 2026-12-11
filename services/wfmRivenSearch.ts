@@ -1,5 +1,6 @@
 /** Cache main-process WFM riven searches for ten minutes. */
 
+import { wfmAttributeLabel } from "../config/shared/wfmRivenVocabulary";
 import { withScope } from "./logger";
 import type {
   WfmRawAuction,
@@ -17,8 +18,9 @@ interface WfmRivenListing {
   seller: string;
   sellerStatus: string | null;
   platinum: number;
-  stats: { name: string; value: number; positive: boolean }[];
+  stats: { urlName: string; name: string; value: number; positive: boolean }[];
   rerolls: number;
+  modRank?: number;
   startingPrice: number | null;
   buyoutPrice: number | null;
   isDirectSell: boolean;
@@ -55,13 +57,15 @@ function parseAuctions(auctions: WfmRawAuction[]): WfmRivenListing[] {
       _loggedWfmName = true;
     }
 
-    const stats = a.item.attributes.map((attr) => ({
-      name: String(attr.url_name || "")
-        .replace(/_/g, " ")
-        .replace(/\b\w/g, (c: string) => c.toUpperCase()),
-      value: typeof attr.value === "number" ? attr.value : 0,
-      positive: attr.positive !== false,
-    }));
+    const stats = a.item.attributes.map((attr) => {
+      const urlName = String(attr.url_name || "");
+      return {
+        urlName,
+        name: wfmAttributeLabel(urlName),
+        value: typeof attr.value === "number" ? attr.value : 0,
+        positive: attr.positive !== false,
+      };
+    });
 
     listings.push({
       id: a.id || "",
@@ -70,6 +74,7 @@ function parseAuctions(auctions: WfmRawAuction[]): WfmRivenListing[] {
       platinum: a.buyout_price ?? a.starting_price ?? 0,
       stats,
       rerolls: a.item?.re_rolls ?? 0,
+      modRank: typeof a.item?.mod_rank === "number" ? a.item.mod_rank : undefined,
       startingPrice: a.starting_price ?? null,
       buyoutPrice: a.buyout_price ?? null,
       isDirectSell: !!a.is_direct_sell,
@@ -169,8 +174,8 @@ export async function searchSimilarRivens(
     const quickAuctions = quickPayload?.auctions || [];
     addAuctions(quickAuctions);
 
-    if (fullCoverage && quickAuctions.length >= 490) {
-      // Likely more than 500 total - split by polarity and sort for full coverage.
+    if (fullCoverage && quickAuctions.length >= 95) {
+      // WFM caps /auctions/search at 100 results - split by polarity and sort for wider coverage.
       for (const pol of RIVEN_POLARITIES) {
         for (const sort of ["price_asc", "price_desc"] as const) {
           const path =
@@ -183,7 +188,7 @@ export async function searchSimilarRivens(
         }
       }
     } else if (quickAuctions.length > 0) {
-      // Small pool - also fetch price_desc just in case (cheap, already under 500).
+      // Small pool - also fetch price_desc just in case (under WFM's 100-result cap).
       const descPath = `/auctions/search?type=riven&weapon_url_name=${encodeURIComponent(weaponSlug)}${statParams}&sort_by=price_desc`;
       const descPayload = unwrapWfmResponse<WfmAuctionSearchPayload>(
         await wfmClient.request("GET", descPath),

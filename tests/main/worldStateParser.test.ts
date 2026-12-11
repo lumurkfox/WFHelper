@@ -1,4 +1,4 @@
-﻿import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { MISSION_TYPE_LABELS } from "../../config/shared/missionTypes";
 import * as parser from "../../services/worldStateParser";
@@ -38,8 +38,8 @@ interface ParsedDailies {
       events: Array<{
         kind: string;
         label: string;
-        description?: string;
         uniqueName?: string;
+        icon?: string;
       }>;
     }>;
   } | null;
@@ -450,9 +450,25 @@ describe("worldStateParser sortie, archon hunt, nightwave and alerts", () => {
     parseDailies({ KnownCalendarSeasons: [{ ...window, Season: "CST_WINTER", Days: days }] })
       .calendarSeason?.days ?? [];
 
-  it("resolves calendar days to structured events", () => {
+  it("keeps only calendar rewards and drops challenges, upgrades, and empty days", () => {
     const days = calendarDays([
       { day: 9, events: [] },
+      {
+        day: 11,
+        events: [
+          {
+            type: "CET_CHALLENGE",
+            challenge: "/Lotus/Types/Challenges/Calendar1999/CalendarKillEnemiesEasy",
+          },
+        ],
+      },
+      {
+        day: 12,
+        events: [
+          { type: "CET_UPGRADE", upgrade: "/Lotus/Upgrades/Calendar/Armor" },
+          { type: "CET_UNKNOWN" },
+        ],
+      },
       {
         day: 13,
         events: [
@@ -461,32 +477,14 @@ describe("worldStateParser sortie, archon hunt, nightwave and alerts", () => {
             type: "CET_CHALLENGE",
             challenge: "/Lotus/Types/Challenges/Calendar1999/CalendarKillEnemiesEasy",
           },
+          { type: "CET_UPGRADE", upgrade: "/Lotus/Upgrades/Calendar/AbilityStrength" },
         ],
       },
     ]);
-    // The empty day drops; the filled one keeps one entry per event.
     expect(days).toHaveLength(1);
     expect(days[0]?.day).toBe(13);
-    expect(days[0]?.events).toHaveLength(2);
-    expect(days[0]?.events.map((event) => event.kind)).toEqual(["reward", "challenge"]);
-    expect(days[0]?.events.every((event) => event.label.length > 0)).toBe(true);
-  });
-
-  it("gives a calendar challenge both its title and its objective", () => {
-    const [day] = calendarDays([
-      {
-        day: 20,
-        events: [
-          {
-            type: "CET_CHALLENGE",
-            challenge: "/Lotus/Types/Challenges/Calendar1999/CalendarKillEnemiesEasy",
-          },
-        ],
-      },
-    ]);
-    expect(day?.events[0]?.label).toBe("Even the Odds");
-    // |COUNT| resolves from the export's requiredCount, as nightwave acts do.
-    expect(day?.events[0]?.description).toBe("Kill 250 Enemies");
+    expect(days[0]?.events).toHaveLength(1);
+    expect(days[0]?.events[0]?.kind).toBe("reward");
   });
 
   it("keeps the reward path and strips dict icon tags from its name", () => {
@@ -522,6 +520,52 @@ describe("worldStateParser sortie, archon hunt, nightwave and alerts", () => {
     expect(day?.events[0]?.label).toBe("Archon Shard");
   });
 
+  it("maps internal calendar packs, fusion bundles, and boosters to clean labels with mirrored icons", () => {
+    const [day] = calendarDays([
+      {
+        day: 356,
+        events: [
+          {
+            type: "CET_REWARD",
+            reward: "/Lotus/StoreItems/Types/BoosterPacks/CalendarMajorArtifactPack",
+          },
+          {
+            type: "CET_REWARD",
+            reward: "/Lotus/StoreItems/Types/BoosterPacks/CalendarArtifactPack",
+          },
+          {
+            type: "CET_REWARD",
+            reward:
+              "/Lotus/StoreItems/Upgrades/Mods/FusionBundles/CircuitSilverSteelPathFusionBundle",
+          },
+          {
+            type: "CET_REWARD",
+            reward: "/Lotus/Types/StoreItems/Boosters/ModDropChanceBooster3DayStoreItem",
+          },
+          {
+            type: "CET_REWARD",
+            reward: "/Lotus/Types/StoreItems/Packages/Calendar/CalendarKuvaBundleLarge",
+          },
+          {
+            type: "CET_REWARD",
+            reward: "/Lotus/Types/StoreItems/Packages/Calendar/CalendarVosforPack",
+          },
+        ],
+      },
+    ]);
+    expect(day?.events.map((event) => event.label)).toEqual([
+      "2x Hex Arcanes",
+      "1x Hex Arcane",
+      "6,000 Endo",
+      "3 Day Mod Drop Chance Booster",
+      "6,000 Kuva",
+      "200 Vosfor",
+    ]);
+    for (const event of day?.events ?? []) {
+      expect(event.icon).toMatch(/^https:\/\/assets\.wfhelper\.com\/icons\/[a-f0-9]+\.png$/);
+    }
+  });
+
   it("prettifies a store item the exports do not carry", () => {
     const [day] = calendarDays([
       {
@@ -529,29 +573,12 @@ describe("worldStateParser sortie, archon hunt, nightwave and alerts", () => {
         events: [
           {
             type: "CET_REWARD",
-            reward: "/Lotus/StoreItems/Types/Boosters/ModDropChanceBooster3DayStoreItem",
+            reward: "/Lotus/StoreItems/Types/Unknown/CustomSeasonalBundleStoreItem",
           },
         ],
       },
     ]);
-    expect(day?.events[0]?.label).toBe("Mod Drop Chance Booster 3 Day");
-  });
-
-  it("emits calendar perk choices as upgrade events", () => {
-    const [day] = calendarDays([
-      {
-        day: 24,
-        events: [
-          { type: "CET_UPGRADE", upgrade: "/Lotus/Upgrades/Calendar/Armor" },
-          { type: "CET_UPGRADE", upgrade: "/Lotus/Upgrades/Calendar/AbilityStrength" },
-          { type: "CET_UNKNOWN" },
-        ],
-      },
-    ]);
-    // The unknown kind drops rather than rendering a blank row.
-    expect(day?.events).toHaveLength(2);
-    expect(day?.events.map((event) => event.kind)).toEqual(["upgrade", "upgrade"]);
-    expect(day?.events.map((event) => event.label)).toEqual(["Armor", "Ability Strength"]);
+    expect(day?.events[0]?.label).toBe("Custom Seasonal Bundle");
   });
 
   it("resolves nightwave acts, flags elites and degrades unknown challenges", () => {

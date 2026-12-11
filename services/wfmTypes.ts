@@ -29,6 +29,7 @@ export interface WfmRawAuction {
     name: string;
     weapon_url_name: string;
     re_rolls: number;
+    mod_rank?: number;
     attributes: WfmRawAuctionAttribute[];
   };
 }
