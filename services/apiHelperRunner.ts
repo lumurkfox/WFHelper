@@ -320,8 +320,8 @@ export function runOnce(): Promise<boolean> {
 // after a full scan of its own. Our scan also reads login.php's response.
 async function runOnceWindows(): Promise<boolean> {
   _running = true;
-  log.info("Reading inventory auth from game memory...");
 
+  // The cache exists so low-CPU machines skip the expensive game-memory scan.
   const cached = codexProfile.getCachedAuthz();
   let authz = cached.authz;
   let reason = cached.reason;
@@ -357,6 +357,7 @@ async function runOnceWindows(): Promise<boolean> {
 async function scanAuthzWindows(): Promise<
   { authz: string; reason: string } | { failure: HelperRunReason }
 > {
+  log.info("Reading inventory auth from game memory...");
   const native = await readGameAuthzWin().catch((err) => {
     log.warn("Native game-memory scan failed:", err instanceof Error ? err.message : String(err));
     return null;
