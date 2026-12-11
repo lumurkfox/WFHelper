@@ -546,17 +546,6 @@ function registerIpcHandlers(profileStage: ProfileStage): void {
   inventorySelectionIpc.register();
   missionRewardsIpc.register();
 
-  const attachInventoryAfterHelperRun = (ok: boolean) => {
-    if (!ok || ctx.currentInventoryPath || inventoryIpc.getInventorySource() !== "helper") return;
-    const discovered = inventoryIpc.findInventoryFile();
-    if (!discovered) return;
-    ctx.currentInventoryPath = discovered;
-    inventoryIpc.watchInventoryFile(discovered);
-    log.info("First inventory load detected at:", discovered);
-    const data = inventoryIpc.readInventory(discovered);
-    if (data) popoutIpc.broadcastToRenderers(INVENTORY_UPDATED, data);
-  };
-
   inventorySync.init({
     // Named members, not the namespace: the runner surface stays visible to
     // static analysis instead of looking like dead code.
@@ -567,7 +556,7 @@ function registerIpcHandlers(profileStage: ProfileStage): void {
     },
     getSource: () => inventoryIpc.getInventorySource(),
     isAutoSyncEnabled: () => ctx.overlaySettings.autoInventorySyncEnabled !== false,
-    onRunComplete: attachInventoryAfterHelperRun,
+    onRunComplete: inventoryIpc.adoptHelperOutputAfterRun,
   });
 
   // Helper runner IPC
@@ -578,7 +567,7 @@ function registerIpcHandlers(profileStage: ProfileStage): void {
   handleAuthorized(HELPER_RUN_NOW, assertMainRendererSender, async () => {
     if (inventoryIpc.getInventorySource() === "none") return { ok: false };
     const ok = await apiHelperRunner.runOnce();
-    attachInventoryAfterHelperRun(ok);
+    inventoryIpc.adoptHelperOutputAfterRun(ok);
     return { ok };
   });
 

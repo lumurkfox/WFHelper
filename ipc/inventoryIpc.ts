@@ -50,10 +50,11 @@ const USER_INVENTORY_DIRECTORIES = [
   app.getPath("userData"),
 ];
 
-// The Windows helper exe may sit in Downloads and write next to itself. The
-// Linux reader writes only under userData, so a user-folder inventory.json was
-// never ours there; adopting it hides the waiting-for-data step behind a file
-// the wizard then fails to load.
+// Legacy fallback on Windows only: older versions wrote inventory.json next to
+// the helper exe, so those files are still found once after an upgrade (the
+// first successful fetch then moves the app to userData/api-helper). Linux never
+// wrote there, and adopting a stray user-folder file would hide the
+// waiting-for-data step behind a file the wizard then fails to load.
 function userInventoryDirectories(): string[] {
   return process.platform === "linux" ? [] : USER_INVENTORY_DIRECTORIES;
 }
@@ -561,9 +562,29 @@ function reattachHelperInventory(): void {
     _activeInventorySource = "helper";
     return;
   }
+  attachHelperFile(filePath);
+}
+
+function attachHelperFile(filePath: string): void {
   watchInventoryFile(filePath, "helper");
   const data = readInventory(filePath, "helper");
   if (data) broadcastToRenderers(INVENTORY_UPDATED, data);
+}
+
+/** After a successful helper run, follows discovery to the file it now finds:
+ *  the first load, or a move from a stale legacy user-folder file to the fresh
+ *  userData/api-helper output. */
+function adoptHelperOutputAfterRun(ok: boolean): void {
+  if (!ok || _trustedInventorySource !== "helper") return;
+  const discovered = findInventoryFile();
+  if (!discovered || discovered === ctx.currentInventoryPath) return;
+  log.info(
+    ctx.currentInventoryPath
+      ? "Switching to newer helper inventory:"
+      : "First inventory load detected at:",
+    discovered,
+  );
+  attachHelperFile(discovered);
 }
 
 /** Records the user's explicit pick and re-applies the auto-sync gate.
@@ -733,6 +754,7 @@ export {
   watchInventoryFile,
   stopInventoryWatcher,
   readInventory,
+  adoptHelperOutputAfterRun,
   getInventorySource,
   getInventoryStatus,
   setInventorySource,
