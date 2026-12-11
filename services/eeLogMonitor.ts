@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import chokidar from "chokidar";
 import { withScope } from "./logger";
-import { createEchoFilter } from "./echoFilter";
+import { createEchoFilter, createLineReconciler } from "./echoFilter";
 import { EeUptimeTracker } from "./eeUptime";
 import { startDbwinWorker, stopDbwinWorker, isDbwinActive } from "./dbwinMonitor";
 
@@ -105,6 +105,9 @@ export function parseWhisperUsername(line: string): string | null {
 // The file poll re-delivers DBWIN-handled lines up to ~26 s later (lazy flush), so
 // dedupe per sender; a line DBWIN missed is first seen here and still fires.
 const whisperEchoes = createEchoFilter(30_000);
+
+// Pairs each file line with the DBWIN copy that already announced it.
+const reconciler = createLineReconciler();
 
 /** Debounce before firing the reward-screen overlay after a log pattern match. */
 const TRIGGER_DELAY_MS = 250;
@@ -302,6 +305,7 @@ function pollReadNewBytes(): void {
           lineRemainder = "";
           lastLoginCompleteAt = 0;
           uptimeTracker.reset();
+          reconciler.clear();
           notifyEeLogReset();
           notifyPtEeLogReset();
         }
@@ -409,8 +413,10 @@ function handleLine(line: string, source: "dbwin" | "file" = "file"): void {
   // DBWIN lines are real-time; file lines can trail the event by the engine's
   // lazy flush (10s+ at quiet moments) - measure it from the uptime prefix.
   const stalenessMs = source === "file" ? uptimeTracker.observe(line, Date.now()) : 0;
+  // False for the late file copy of a line DBWIN already delivered.
+  const firstSighting = reconciler.observe(line, source);
 
-  if (loginCompleteCallback && isLoginCompleteLine(line)) {
+  if (firstSighting && loginCompleteCallback && isLoginCompleteLine(line)) {
     const now = Date.now();
     if (now - lastLoginCompleteAt >= LOGIN_COMPLETE_DEDUP_MS) {
       lastLoginCompleteAt = now;
@@ -418,7 +424,7 @@ function handleLine(line: string, source: "dbwin" | "file" = "file"): void {
     }
   }
 
-  if (REWARD_TRIGGER_PATTERNS.some((pattern) => pattern.test(line))) {
+  if (firstSighting && REWARD_TRIGGER_PATTERNS.some((pattern) => pattern.test(line))) {
     const isFlushEcho =
       source === "file" &&
       realtimeSourceActive() &&
@@ -430,28 +436,32 @@ function handleLine(line: string, source: "dbwin" | "file" = "file"): void {
     }
   }
 
-  if (rewardUiReadyCallback && REWARD_UI_READY_PATTERN.test(line)) {
+  if (firstSighting && rewardUiReadyCallback && REWARD_UI_READY_PATTERN.test(line)) {
     rewardUiReadyCallback();
   }
 
   // The consumer re-reads EE.cfg and pushes the current value, so the DBWIN
   // line plus its file-poll echo firing twice is harmless.
-  if (eeConfigSavedCallback && isEeConfigSavedLine(line)) {
+  if (firstSighting && eeConfigSavedCallback && isEeConfigSavedLine(line)) {
     eeConfigSavedCallback();
   }
 
-  if (rewardScreenCloseCallback && REWARD_SCREEN_CLOSE_PATTERN.test(line)) {
+  if (firstSighting && rewardScreenCloseCallback && REWARD_SCREEN_CLOSE_PATTERN.test(line)) {
     rewardScreenCloseCallback(stalenessMs);
   }
 
   // Skip delayed file echoes while DBWIN is active to prevent phantom reopens.
   const skipRelicFromFilePoll = realtimeSourceActive() && source === "file";
 
-  if (!skipRelicFromFilePoll && RELIC_PICKER_PATTERNS.some((pattern) => pattern.test(line))) {
+  if (
+    firstSighting &&
+    !skipRelicFromFilePoll &&
+    RELIC_PICKER_PATTERNS.some((pattern) => pattern.test(line))
+  ) {
     scheduleTrigger("relic_picker", source, stalenessMs);
   }
 
-  const tradeMatch = TRADE_PARTNER_PATTERN.exec(line);
+  const tradeMatch = firstSighting ? TRADE_PARTNER_PATTERN.exec(line) : null;
   if (tradeMatch && tradeMatch[1]) {
     const username = tradeMatch[1].replace(/\.$/, "").trim();
     if (username && tradePartnerCallback) {
@@ -460,7 +470,7 @@ function handleLine(line: string, source: "dbwin" | "file" = "file"): void {
     }
   }
 
-  if (messageCallback) {
+  if (firstSighting && messageCallback) {
     const whisperUser = parseWhisperUsername(line);
     if (whisperUser && !whisperEchoes.isEcho(whisperUser, Date.now())) {
       log.info("[EELog] In-game conversation from:", whisperUser);
@@ -468,7 +478,7 @@ function handleLine(line: string, source: "dbwin" | "file" = "file"): void {
     }
   }
 
-  if (activeMissionTagCallback) {
+  if (firstSighting && activeMissionTagCallback) {
     const missionTag = parseActiveMissionTag(line);
     if (missionTag) {
       log.info("[EELog] activeMissionTag:", missionTag);
@@ -531,6 +541,7 @@ function handleLine(line: string, source: "dbwin" | "file" = "file"): void {
 
   // Riven flow and delayed file echoes make InitMapping unsafe as a picker close.
   if (
+    firstSighting &&
     !isRivenSessionActive() &&
     !skipRelicFromFilePoll &&
     RELIC_PICKER_CLOSE_PATTERNS.some((pattern) => pattern.test(line))
@@ -793,6 +804,7 @@ export function startWatching(
     lastSize = 0;
   }
   lineRemainder = "";
+  reconciler.clear();
 
   if (watcher) {
     watcher.close();
@@ -811,6 +823,7 @@ export function startWatching(
     lastSize = 0;
     lineRemainder = "";
     lastLoginCompleteAt = 0;
+    reconciler.clear();
     notifyEeLogReset();
     notifyPtEeLogReset();
   });
@@ -856,5 +869,6 @@ export function stopWatching(): void {
   relicPickerCloseCallback = null;
   resetRivenState();
   lineRemainder = "";
+  reconciler.clear();
   relicPickerSessionOpen = false;
 }
