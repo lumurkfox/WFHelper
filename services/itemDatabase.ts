@@ -184,6 +184,7 @@ interface ItemEntry extends MarketAcquisition {
   category: string;
   imageUrl: string | null;
   browseWfUrl?: string | null;
+  deTexture?: string;
   isPrime: boolean;
   masteryReq: number;
   masterable?: boolean;
@@ -694,6 +695,16 @@ function resolveAllImages(): void {
     }
   }
 
+  // The mirror copies browse.wf, and both lag DE on fresh textures (Citrine Prime's
+  // art 404s on each at launch). DE's own CDN serves the manifest's hashed path.
+  const images = publicExportSource.getOverlay()?.images;
+  if (images) {
+    for (const [uniqueName, item] of Object.entries(itemsByUniqueName)) {
+      const texture = images[uniqueName];
+      if (item.imageUrl && texture?.startsWith("/Lotus/")) item.deTexture = texture;
+    }
+  }
+
   const mirrorEnabled = process.env.WFHELPER_ICON_MIRROR_DISABLED !== "1";
   log.info(
     `[ItemDB] Images: mirror=${ICON_MIRROR_BASE_URL} (${mirrorEnabled ? "enabled" : "disabled"}), ${preResolved} mirrored from resolved sources, ${browseWfSourced} mirrored from browse.wf source paths, ${noImage} unresolved`,
@@ -1117,6 +1128,7 @@ export function getRendererLookup(): Record<string, RendererItemEntry> {
       ...(item.nameIsFallback ? { nameIsFallback: true as const } : {}),
       category: item.category,
       imageUrl: item.imageUrl,
+      ...(item.deTexture ? { deTexture: item.deTexture } : {}),
       ...(hasCardArt(item.imageUrl) ? { cardArt: true } : {}),
       isPrime: item.isPrime,
       tradable: typeof item.tradable === "boolean" ? item.tradable : undefined,

@@ -61,6 +61,8 @@ export interface RendererItemEntry {
   cardArt?: true;
   category: string;
   imageUrl: string | null;
+  /** DE manifest texture (`/Lotus/...png!00_hash`) to try when imageUrl fails. */
+  deTexture?: string;
   isPrime: boolean;
   tradable?: boolean;
   masteryReq: number;
