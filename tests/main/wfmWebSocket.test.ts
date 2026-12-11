@@ -95,6 +95,21 @@ describe("setStatusViaWebSocket when Cloudflare blocks the handshake", () => {
     expect(sockets).toHaveLength(1);
   });
 
+  it("does not retry without a cookie when the solve failed and cleared the clearance", async () => {
+    // The real refresh nulls the clearance before it solves, and a failed
+    // solve leaves it empty.
+    refreshWfmClearance.mockImplementation(async () => {
+      clearance = {};
+      return false;
+    });
+    const pending = setStatusViaWebSocket("token", "online");
+
+    (await nextSocket(1)).reject(403);
+
+    await expect(pending).rejects.toThrow("Unexpected server response: 403");
+    expect(sockets).toHaveLength(1);
+  });
+
   it("retries when the clearance was renewed elsewhere during the refresh cooldown", async () => {
     refreshWfmClearance.mockImplementation(async () => {
       clearance = { Cookie: "cf_clearance=from-listener" };
@@ -130,7 +145,10 @@ describe("setStatusViaWebSocket when Cloudflare blocks the handshake", () => {
   });
 
   it("treats a failed refresh as no clearance and reports the 403", async () => {
-    refreshWfmClearance.mockRejectedValue(new Error("challenge window closed"));
+    refreshWfmClearance.mockImplementation(async () => {
+      clearance = {};
+      throw new Error("challenge window closed");
+    });
     const pending = setStatusViaWebSocket("token", "online");
 
     (await nextSocket(1)).reject(403);

@@ -16,8 +16,8 @@ const log = withScope("wfmWebSocket");
 /** A handshake Cloudflare turned away; a fresh clearance can let the retry in. */
 class WfmHandshakeBlockedError extends Error {}
 
-function clearanceKey(): string {
-  return JSON.stringify(getWfmClearanceHeaders());
+function clearanceCookie(): string {
+  return getWfmClearanceHeaders()["Cookie"] ?? "";
 }
 
 /** Set the account status. `durationSeconds` asks WFM to expire it server-side, so
@@ -30,19 +30,21 @@ export async function setStatusViaWebSocket(
   status: WfmStatus,
   durationSeconds: number | null = null,
 ): Promise<{ statusUntil: string | null }> {
-  const usedClearance = clearanceKey();
+  const usedCookie = clearanceCookie();
   try {
     return await setStatusOnce(token, status, durationSeconds);
   } catch (err) {
     if (!(err instanceof WfmHandshakeBlockedError)) throw err;
     log.warn("[WFMWebSocket] Handshake rejected (403); refreshing Cloudflare clearance");
     // The refresh is rate-limited; a clearance renewed elsewhere since this
-    // attempt started is just as good, so retry with that one too.
+    // attempt started is just as good, so retry with that one too. An empty
+    // cookie is a solve in progress or failed, never a renewal.
     const refreshed = await refreshWfmClearance().catch((refreshErr: unknown) => {
       log.warn("[WFMWebSocket] Clearance refresh failed:", normalizeErrorMessage(refreshErr));
       return false;
     });
-    if (!refreshed && clearanceKey() === usedClearance) throw err;
+    const cookie = clearanceCookie();
+    if (!cookie || (!refreshed && cookie === usedCookie)) throw err;
     log.info("[WFMWebSocket] Clearance renewed; retrying status change");
     return setStatusOnce(token, status, durationSeconds);
   }
