@@ -37,7 +37,7 @@ export const SPLICED_WFM_URL_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /** Ingredient pairs (in WFM url_name form) that can be spliced into each spliced trait. */
-export const SPLICED_RECIPES: Readonly<Record<string, readonly (readonly [string, string])[]>> = {
+const SPLICED_RECIPES: Readonly<Record<string, readonly (readonly [string, string])[]>> = {
   gas: [["toxin_damage", "heat_damage"]],
   corrosive: [["toxin_damage", "electric_damage"]],
   viral: [["toxin_damage", "cold_damage"]],
@@ -81,7 +81,7 @@ export const WFM_MULTIPLIER_URL_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /** WFM attributes displayed without a percent suffix. */
-export const WFM_FLAT_URL_NAMES: ReadonlySet<string> = new Set([
+const WFM_FLAT_URL_NAMES: ReadonlySet<string> = new Set([
   "punch_through",
   "range",
   "channeling_damage",
