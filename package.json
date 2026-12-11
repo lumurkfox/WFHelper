@@ -253,10 +253,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/SunlessDantes/WFHelper.git"
+    "url": "https://github.com/lumurkfox/WFHelper.git"
   },
   "bugs": {
-    "url": "https://github.com/SunlessDantes/WFHelper/issues"
+    "url": "https://github.com/lumurkfox/WFHelper/issues"
   },
-  "homepage": "https://github.com/SunlessDantes/WFHelper#readme"
+  "homepage": "https://github.com/lumurkfox/WFHelper#readme"
 }
