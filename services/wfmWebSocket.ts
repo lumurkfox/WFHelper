@@ -37,14 +37,15 @@ export async function setStatusViaWebSocket(
     if (!(err instanceof WfmHandshakeBlockedError)) throw err;
     log.warn("[WFMWebSocket] Handshake rejected (403); refreshing Cloudflare clearance");
     // The refresh is rate-limited; a clearance renewed elsewhere since this
-    // attempt started is just as good, so retry with that one too. An empty
-    // cookie is a solve in progress or failed, never a renewal.
+    // attempt started is just as good, so retry with that one too. Without a
+    // successful refresh, an empty cookie is a solve in progress or failed, never
+    // a renewal; a successful solve may legitimately leave no cookie behind.
     const refreshed = await refreshWfmClearance().catch((refreshErr: unknown) => {
       log.warn("[WFMWebSocket] Clearance refresh failed:", normalizeErrorMessage(refreshErr));
       return false;
     });
     const cookie = clearanceCookie();
-    if (!cookie || (!refreshed && cookie === usedCookie)) throw err;
+    if (!refreshed && (!cookie || cookie === usedCookie)) throw err;
     log.info("[WFMWebSocket] Clearance renewed; retrying status change");
     return setStatusOnce(token, status, durationSeconds);
   }

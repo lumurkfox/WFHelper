@@ -123,6 +123,20 @@ describe("setStatusViaWebSocket when Cloudflare blocks the handshake", () => {
     await expect(pending).resolves.toEqual({ statusUntil: null });
   });
 
+  it("retries when the refresh succeeded but left a user agent and no cookie", async () => {
+    refreshWfmClearance.mockImplementation(async () => {
+      clearance = { "User-Agent": "UA-new" };
+      return true;
+    });
+    const pending = setStatusViaWebSocket("token", "online");
+
+    (await nextSocket(1)).reject(403);
+    (await nextSocket(2)).accept();
+
+    await expect(pending).resolves.toEqual({ statusUntil: null });
+    expect(refreshWfmClearance).toHaveBeenCalledTimes(1);
+  });
+
   it("retries only once when the fresh clearance is blocked too", async () => {
     refreshWfmClearance.mockResolvedValue(true);
     const pending = setStatusViaWebSocket("token", "online");
