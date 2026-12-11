@@ -154,16 +154,18 @@ describe("searchSimilarRivens while the clearance latch holds", () => {
     expect(__test__.isClearanceLatchedForTest()).toBe(true);
   });
 
-  it("falls back to the clearance path when the honest probe is blocked", async () => {
+  it("reports a challenge without a clearance send when the honest probe is blocked", async () => {
     await latchClearanceViaUnrelatedCall();
     state.scripted.push(CF_BLOCK, EMPTY);
 
     const result = await searchSimilarRivens(freshSlug());
 
+    // The clearance path only ever answers an auction search with an empty list.
+    expect(state.requests).toHaveLength(1);
     expect(state.requests[0].headers["User-Agent"]).toBe(HONEST_UA);
-    expect(state.requests[1].headers["User-Agent"]).toBe("UA-held");
-    expect(result).toEqual({ status: "unavailable", reason: "clearance-empty" });
+    expect(result).toEqual({ status: "unavailable", reason: "challenge" });
     expect(__test__.isClearanceLatchedForTest()).toBe(true);
+    state.scripted.length = 0;
   });
 
   it("leaves a plain request on the clearance path without an honest probe", async () => {
