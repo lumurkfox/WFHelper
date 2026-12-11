@@ -24,8 +24,8 @@ const log = withScope("codexProfile");
 
 const PROFILE_FILE = "codex-profile.json";
 const CACHE_FILE = "codex-scans.json";
-const AUTH_CACHE_FILE = ".auth-cache"
-const LAST_REASON_FILE = ".auth-cache-last-reason"
+const AUTH_CACHE_FILE = ".auth-cache";
+const LAST_REASON_FILE = ".auth-cache-last-reason";
 // Sync is manual-only (refresh button); the floor just absorbs double-clicks.
 const REFRESH_MIN_INTERVAL_MS = 60_000;
 const MAX_PROFILE_BYTES = 40_000_000;
@@ -51,37 +51,37 @@ function _profilePath(): string {
   return userDataPath(PROFILE_FILE);
 }
 
-export function getCachedAuthz():AuthzResult {
+export function getCachedAuthz(): AuthzResult {
   try {
-    const authz = fs.readFileSync(userDataPath(AUTH_CACHE_FILE), "utf8")
-    const reason = fs.readFileSync(userDataPath(LAST_REASON_FILE), "utf8")
+    const authz = fs.readFileSync(userDataPath(AUTH_CACHE_FILE), "utf8");
+    const reason = fs.readFileSync(userDataPath(LAST_REASON_FILE), "utf8");
     return {
       authz,
-      reason
-    }
+      reason,
+    };
   } catch (error) {
-    log.warn("[Codex] Failed to read cache auth and reason",normalizeErrorMessage(error))
+    log.warn("[Codex] Failed to read cache auth and reason", normalizeErrorMessage(error));
     return {
       authz: null,
-      reason: "api-failure"
-    }
+      reason: "api-failure",
+    };
   }
 }
 
-export function invalidateCachedAuthz(){
+export function invalidateCachedAuthz() {
   lastAuthz = null;
-  lastReason = "token-not-found"
+  lastReason = "token-not-found";
   try {
-    fs.rmSync(userDataPath(AUTH_CACHE_FILE))
-    fs.rmSync(userDataPath(LAST_REASON_FILE))
+    fs.rmSync(userDataPath(AUTH_CACHE_FILE));
+    fs.rmSync(userDataPath(LAST_REASON_FILE));
   } catch (error) {
     log.error("[Codex] failed to delete the authz cached file", normalizeErrorMessage(error));
   }
 }
 
-export function cacheAuthz(result:AuthzResult){
-    lastAuthz = result?.authz ?? "";
-    lastReason = result?.reason ?? "";
+export function cacheAuthz(result: AuthzResult) {
+  lastAuthz = result?.authz ?? "";
+  lastReason = result?.reason ?? "";
   try {
     writeFileAtomicSync(userDataPath(AUTH_CACHE_FILE), lastAuthz);
     writeFileAtomicSync(userDataPath(LAST_REASON_FILE), lastReason);
