@@ -18,11 +18,14 @@ import { userDataPath } from "./userDataPath";
 import { writeFileAtomicSync } from "./atomicFile";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import type { CodexScanEntry, CodexScansResult } from "../config/shared/codexTypes";
+import { AuthzResult } from "./gameMemoryWin";
 
 const log = withScope("codexProfile");
 
 const PROFILE_FILE = "codex-profile.json";
 const CACHE_FILE = "codex-scans.json";
+const AUTH_CACHE_FILE = ".auth-cache"
+const LAST_REASON_FILE = ".auth-cache-last-reason"
 // Sync is manual-only (refresh button); the floor just absorbs double-clicks.
 const REFRESH_MIN_INTERVAL_MS = 60_000;
 const MAX_PROFILE_BYTES = 40_000_000;
@@ -41,9 +44,50 @@ let scanCache: ScanCache | null = null;
 let scanCacheAccount: string | null = null;
 let scanAttempt: { accountId: string; at: number; failed: boolean } | null = null;
 let scanRequest: { generation: number; promise: Promise<CodexScansResult> } | null = null;
+let lastAuthz: string | null = null;
+let lastReason: string;
 
 function _profilePath(): string {
   return userDataPath(PROFILE_FILE);
+}
+
+export function getCachedAuthz():AuthzResult {
+  try {
+    const authz = fs.readFileSync(userDataPath(AUTH_CACHE_FILE), "utf8")
+    const reason = fs.readFileSync(userDataPath(LAST_REASON_FILE), "utf8")
+    return {
+      authz,
+      reason
+    }
+  } catch (error) {
+    log.warn("[Codex] Failed to read cache auth and reason",normalizeErrorMessage(error))
+    return {
+      authz: null,
+      reason: "api-failure"
+    }
+  }
+}
+
+export function invalidateCachedAuthz(){
+  lastAuthz = null;
+  lastReason = "token-not-found"
+  try {
+    fs.rmSync(userDataPath(AUTH_CACHE_FILE))
+    fs.rmSync(userDataPath(LAST_REASON_FILE))
+  } catch (error) {
+    log.error("[Codex] failed to delete the authz cached file", normalizeErrorMessage(error));
+  }
+}
+
+export function cacheAuthz(result:AuthzResult){
+    lastAuthz = result?.authz ?? "";
+    lastReason = result?.reason ?? "";
+  try {
+    writeFileAtomicSync(userDataPath(AUTH_CACHE_FILE), lastAuthz);
+    writeFileAtomicSync(userDataPath(LAST_REASON_FILE), lastReason);
+  } catch (e) {
+    log.warn("[Codex] failed to persist authz", normalizeErrorMessage(e));
+  }
 }
 
 function _loadAccountId(): string | null {

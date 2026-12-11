@@ -112,7 +112,14 @@ function resolveBaroIcon(itemPath: string): string | null {
 
 type ItemLookup = Record<
   string,
-  { name?: string; era?: string; category?: string; resultType?: string }
+  {
+    name?: string;
+    era?: string;
+    category?: string;
+    resultType?: string;
+    icon?: string;
+    fusionPoints?: number;
+  }
 >;
 
 const ITEM_LOOKUP_TABLES = [
@@ -125,6 +132,9 @@ const ITEM_LOOKUP_TABLES = [
   "ExportWeapons",
   "ExportWarframes",
   "ExportSentinels",
+  "ExportFusionBundles",
+  "ExportBoosterPacks",
+  "ExportBundles",
 ] as const;
 const ITEM_LOOKUP_RETRY_MS = 60_000;
 
@@ -166,7 +176,13 @@ function resolveItemName(itemPath: string): string {
   const entry = items[itemPath];
   if (entry?.name) {
     const resolved = resolveDictValue(entry.name);
-    if (resolved) return stripDictTags(resolved);
+    if (resolved) {
+      const cleaned = stripDictTags(resolved);
+      if (typeof entry.fusionPoints === "number" && entry.fusionPoints > 0) {
+        return `${entry.fusionPoints.toLocaleString("en-US")} ${cleaned}`;
+      }
+      return cleaned;
+    }
   }
   // Recipe fallback: resolve name via resultType (e.g. MummyQuestKeyBlueprint -> "Sands of Inaros Blueprint")
   if (entry?.resultType) {
@@ -710,7 +726,11 @@ const CHALLENGE_DESC_PREFIXES = [
 const DIFFICULTY_SUFFIXES = ["VeryHard", "Hard", "Normal", "Easy"];
 
 /** Resolve oracle challenge paths through their language dictionary keys. */
-function resolveChallengeInfo(challengePath: string, allyName?: string): { desc?: string } | null {
+function resolveChallengeInfo(
+  challengePath: string,
+  allyName?: string,
+  dictValue: (key: string) => string | null | undefined = (key) => REGION_TRANSLATION.dict[key],
+): { desc?: string } | null {
   if (!challengePath) return null;
 
   const slug = challengePath.split("/").pop() || "";
@@ -744,7 +764,7 @@ function resolveChallengeInfo(challengePath: string, allyName?: string): { desc?
   for (const candidate of candidates) {
     for (const prefix of CHALLENGE_DESC_PREFIXES) {
       const descKey = prefix + candidate + "_Desc";
-      const desc = REGION_TRANSLATION.dict[descKey];
+      const desc = dictValue(descKey);
       if (desc) {
         return {
           desc: cleanChallengeText(desc, allyName, count),
@@ -772,6 +792,13 @@ function resolveAllyName(allyPath: string | undefined): string | undefined {
   if (!allyPath) return undefined;
   const slug = allyPath.split("/").pop() || "";
   return slug.replace(/AllyAgent$/, "") || undefined;
+}
+
+/** The bounty challenge text in the game language, for the renderer's labels. */
+export function localizedChallengeDesc(challengePath: string, allyPath?: string): string | null {
+  return (
+    resolveChallengeInfo(challengePath, resolveAllyName(allyPath), localizedDictValue)?.desc ?? null
+  );
 }
 
 export function parseBountyCycleBounties(data: BountyCycleResponse): unknown[] {
@@ -808,7 +835,13 @@ export function parseBountyCycleBounties(data: BountyCycleResponse): unknown[] {
         tierIndex: index,
         standingStages: stages,
         minMR: 0,
-        ...(challengeInfo?.desc ? { challengeDesc: challengeInfo.desc } : {}),
+        ...(challengeInfo?.desc
+          ? {
+              challengeDesc: challengeInfo.desc,
+              challenge: job.challenge,
+              ...(job.ally ? { ally: job.ally } : {}),
+            }
+          : {}),
       };
     });
 
@@ -1044,11 +1077,22 @@ function activeEntry<T extends { Expiry?: WorldStateDate }>(
 
 /** Mirrors CalendarDayEvent in src/types/world.ts; services stay out of renderer types. */
 interface CalendarEvent {
-  kind: "challenge" | "reward" | "upgrade";
+  kind: "reward";
   label: string;
-  description?: string;
   uniqueName?: string;
+  icon?: string;
+  iconFallback?: string;
 }
+
+/** Friendly names for 1999 calendar packs whose dict entries are vague or internal. */
+const CALENDAR_REWARD_LABELS: Record<string, string> = {
+  "/Lotus/Types/BoosterPacks/CalendarArtifactPack": "1x Hex Arcane",
+  "/Lotus/Types/BoosterPacks/CalendarMajorArtifactPack": "2x Hex Arcanes",
+  "/Lotus/Types/BoosterPacks/CalendarRivenPack": "Veiled Riven Mod",
+  "/Lotus/Types/StoreItems/Packages/Calendar/CalendarKuvaBundleLarge": "6,000 Kuva",
+  "/Lotus/Types/StoreItems/Packages/Calendar/CalendarKuvaBundleSmall": "2,000 Kuva",
+  "/Lotus/Types/StoreItems/Packages/Calendar/CalendarVosforPack": "200 Vosfor",
+};
 
 /** A few calendar dict values are shouted; only this row rewrites them, since
  *  item names elsewhere are matched against the game and must stay verbatim. */
@@ -1056,28 +1100,22 @@ function calendarLabel(value: string): string {
   return /[A-Za-z]/.test(value) && value === value.toUpperCase() ? titleCase(value) : value;
 }
 
-/** One resolved calendar event, or null for a kind we cannot render. */
+/** Only calendar rewards are kept; challenges and perk upgrades are omitted. */
 function parseCalendarEvent(event: CalendarEventRaw): CalendarEvent | null {
-  if (event.challenge) {
-    const entry = getChallengeLookup()[event.challenge];
-    const count = Number(entry?.requiredCount) || undefined;
-    const name = localizedDictValue(entry?.name);
-    if (!name) return { kind: "challenge", label: prettifyPathSlug(event.challenge) };
-    // The description key is the name key with its _Name tail swapped, as with
-    // nightwave acts; without a value the objective line simply stays away.
-    const description = localizedDictValue(entry?.name?.replace(/_Name$/, "_Description"));
-    return {
-      kind: "challenge",
-      label: calendarLabel(cleanChallengeText(name, undefined, count)),
-      ...(description ? { description: cleanChallengeText(description, undefined, count) } : {}),
-    };
-  }
-  if (event.reward) {
-    const uniqueName = storeItemPath(event.reward);
-    return { kind: "reward", label: calendarLabel(resolveItemName(uniqueName)), uniqueName };
-  }
-  if (event.upgrade) return { kind: "upgrade", label: prettifyPathSlug(event.upgrade) };
-  return null;
+  if (!event.reward) return null;
+  const uniqueName = storeItemPath(event.reward);
+  const label = CALENDAR_REWARD_LABELS[uniqueName] || calendarLabel(resolveItemName(uniqueName));
+  const rawIcon = getItemLookup()[uniqueName]?.icon?.trim();
+  const icon = toBrowseMirrorUrl(rawIcon) ?? undefined;
+  const upstream = rawIcon ? (rawIcon.startsWith("http") ? rawIcon : BROWSE_WF + rawIcon) : "";
+  const iconFallback = icon && upstream && upstream !== icon ? upstream : undefined;
+  return {
+    kind: "reward",
+    label,
+    uniqueName,
+    ...(icon ? { icon } : {}),
+    ...(iconFallback ? { iconFallback } : {}),
+  };
 }
 
 /** Days with no resolvable event carry nothing worth showing, so they are dropped. */
@@ -1337,6 +1375,7 @@ export function parseRaw(raw: WorldStateRaw | null): Record<string, unknown> | n
               .trim() || "Unknown";
           return {
             type,
+            jobType: j.jobType,
             enemyLevels: [j.minEnemyLevel || 0, j.maxEnemyLevel || 0],
             standingStages: j.xpAmounts || [],
             minMR: j.masteryReq || 0,

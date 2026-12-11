@@ -63,6 +63,10 @@ export interface RivenAlertMatch {
   /** Auctions with no buyout price. Off by default so a rule never quotes an
    *  opening bid as if it were the asking price. */
   includeBidOnly?: boolean;
+  /** Also match unspliced rivens that carry both ingredients for a required spliced stat. */
+  includeSpliceable?: boolean;
+  /** Skip auctions that already carry a spliced stat. */
+  excludeSpliced?: boolean;
   /** Compared against the attribute value normalised to mod rank 8. */
   statBounds: RivenStatBound[];
   minMasteryRank?: number;
@@ -281,6 +285,8 @@ const RIVEN_MATCH_KEYS = [
   "positiveCount",
   "minSimilarityPct",
   "includeBidOnly",
+  "includeSpliceable",
+  "excludeSpliced",
   "statBounds",
   "minMasteryRank",
   "maxMasteryRank",
@@ -397,6 +403,18 @@ function parseRivenMatch(value: unknown): MarketAlertParseResult<RivenAlertMatch
       return fail("riven includeBidOnly must be a boolean");
     }
     match.includeBidOnly = value.includeBidOnly;
+  }
+  if (value.includeSpliceable !== undefined) {
+    if (typeof value.includeSpliceable !== "boolean") {
+      return fail("riven includeSpliceable must be a boolean");
+    }
+    match.includeSpliceable = value.includeSpliceable;
+  }
+  if (value.excludeSpliced !== undefined) {
+    if (typeof value.excludeSpliced !== "boolean") {
+      return fail("riven excludeSpliced must be a boolean");
+    }
+    match.excludeSpliced = value.excludeSpliced;
   }
   if (value.polarity !== undefined) {
     if (!RIVEN_POLARITIES.includes(value.polarity as RivenPolarity)) {

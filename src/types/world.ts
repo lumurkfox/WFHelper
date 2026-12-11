@@ -67,6 +67,11 @@ export interface Invasion {
 
 interface BountyJob {
   type: string;
+  /** Raw world-state jobs only: the job path its game-language title is keyed by. */
+  jobType?: string;
+  /** Oracle jobs only: the challenge path and ally its text is resolved from. */
+  challenge?: string;
+  ally?: string;
   enemyLevels: [number, number];
   /** Seed bounties only: 0-based tier; reward pools match by index, not level */
   tierIndex?: number;
@@ -162,14 +167,16 @@ interface WorldWindow {
   expiry: string | null;
 }
 
-/** One resolved 1999 calendar entry; the kind decides how the tracker renders it. */
+/** One resolved 1999 calendar entry; only rewards are rendered. */
 interface CalendarDayEvent {
   kind: "challenge" | "reward" | "upgrade";
   label: string;
-  /** Challenge objective text; absent when the dict has no description value. */
-  description?: string;
   /** Reward item path, so the renderer can join the item database for an icon. */
   uniqueName?: string;
+  /** Mirrored icon URL for rewards absent from the item database (packs, boosters). */
+  icon?: string;
+  /** Upstream icon fallback if the mirror has not synced this pack icon yet. */
+  iconFallback?: string;
 }
 
 /** One dated slot of the 1999 calendar; main resolves the events for display. */
@@ -235,5 +242,7 @@ export interface WorldState {
   invasions?: Invasion[];
   bounties?: SyndicateBounty[];
   bountyRotation?: string;
+  /** English text (or a job or challenge path) -> game-language label. */
+  labels?: Record<string, string>;
   [key: string]: unknown;
 }

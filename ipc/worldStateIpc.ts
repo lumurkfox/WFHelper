@@ -9,6 +9,7 @@ import type { NotificationKind } from "../config/shared/notifications";
 import { withScope } from "../services/logger";
 import { dispatch } from "../services/notificationChannels";
 import * as worldStateParser from "../services/worldStateParser";
+import { withWorldLabels } from "../services/worldLabels";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { durationMsFromSeconds } from "../config/shared/numeric";
 import { missionTypeMatches } from "../config/shared/missionTypes";
@@ -221,7 +222,8 @@ const SHOW_TOAST_SCRIPT = [
   TOAST_MANAGER_TYPE_LOAD,
   "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null",
   "$x = New-Object Windows.Data.Xml.Dom.XmlDocument",
-  "$x.LoadXml((Get-Content -LiteralPath $XmlPath -Raw))",
+  // Windows PowerShell reads a BOM-less file in the ANSI code page, not UTF-8.
+  "$x.LoadXml((Get-Content -LiteralPath $XmlPath -Raw -Encoding UTF8))",
   "$t = [Windows.UI.Notifications.ToastNotification]::new($x)",
   "$t.Tag = $Tag",
   "$t.Group = $Group",
@@ -756,11 +758,11 @@ function register(
     const now = Date.now();
     if (_worldStateCache && now - _worldStateCacheTime < WORLD_STATE_TTL_MS) {
       checkPreCycleNotifications(_worldStateCache);
-      return _worldStateCache;
+      return withWorldLabels(_worldStateCache);
     }
 
     try {
-      return await refreshWorldState();
+      return withWorldLabels(await refreshWorldState());
     } catch (err) {
       const msg = normalizeErrorMessage(err);
       log.error("[WorldState] fetch failed:", msg);
@@ -768,7 +770,7 @@ function register(
       if (!_worldStateCache) {
         _worldStateCache = worldStateParser.emptyWorldState();
       }
-      return _worldStateCache;
+      return withWorldLabels(_worldStateCache);
     }
   });
   _registered = true;

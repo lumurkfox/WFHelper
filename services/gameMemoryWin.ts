@@ -104,7 +104,7 @@ const PAGE_SIZE = 4096;
 // x64 PSAPI_WORKING_SET_EX_INFORMATION: VirtualAddress@0, attributes@8 with bit 0 = Valid.
 const WS_ENTRY_SIZE = 16;
 
-interface AuthzResult {
+export interface AuthzResult {
   authz: string | null;
   reason: string;
 }

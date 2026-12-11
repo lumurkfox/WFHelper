@@ -215,7 +215,13 @@ function register(): void {
   handleAuthorized(
     RIVENS_SEARCH_AUCTIONS,
     assertMainRendererSender,
-    async (_event, weaponName: unknown, positiveWfmNames: unknown, negativeWfmNames: unknown) => {
+    async (
+      _event,
+      weaponName: unknown,
+      positiveWfmNames: unknown,
+      negativeWfmNames: unknown,
+      fullCoverage?: unknown,
+    ) => {
       const weapon = toNonEmptyString(weaponName, 120);
       if (!weapon) return [];
       const slug = rivenData.getRivenFamilySlug(weapon);
@@ -228,6 +234,7 @@ function register(): void {
         limit: 2000,
         positiveStats: posArr.length > 0 ? posArr : undefined,
         negativeStats: negArr.length > 0 ? negArr : undefined,
+        fullCoverage: fullCoverage === true,
       });
     },
   );

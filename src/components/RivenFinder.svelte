@@ -6,8 +6,16 @@
   import ThemedPanel from "./ThemedPanel.svelte";
   import ThemedSelect from "./ThemedSelect.svelte";
   import { isActiveOrderStatus } from "../../config/shared/wfmOrders.js";
+  import {
+    SPLICED_WFM_URL_NAMES,
+    canSpliceStat,
+    formatWfmStatValue,
+    hasSplicedStat,
+  } from "../../config/shared/wfmRivenVocabulary.js";
   import type { RivenBestAttributes, WfmRivenListing, RivenStatOption } from "../types/ipc.js";
   import { tr, type MessageKey } from "../lib/i18n.js";
+  import { rivenNameLabel } from "../lib/rivenLabels.js";
+  import { rivenStatNames, rivenWeaponLabels } from "../stores/data.js";
 
   interface AttrSlot {
     positive: boolean;
@@ -28,6 +36,8 @@
   let searchRequest = 0;
 
   let requireNegative = $state(false);
+  let includeSpliceable = $state(false);
+  let hideSpliced = $state(false);
   let priceMin = $state("");
   let priceMax = $state("");
   let rerollsMin = $state("");
@@ -43,15 +53,34 @@
     { positive: false, selectedStat: "", required: false },
   ]);
 
+  // Spliced traits are always positive and can never roll as a curse.
+  const negativeStatOptions = $derived(
+    statOptions.filter((opt) => !SPLICED_WFM_URL_NAMES.has(opt.wfmUrlName)),
+  );
+
+  // The input shows the game-language name; selectedWeapon stays English for
+  // warframe.market and the grader.
+  function compactName(value: string): string {
+    return value.toLowerCase().replace(/\s+/g, "");
+  }
+
+  function weaponLabel(name: string): string {
+    return rivenNameLabel(name, $rivenWeaponLabels);
+  }
+  const selectedWeaponLabel = $derived(selectedWeapon ? weaponLabel(selectedWeapon) : "");
+
   const filteredWeapons = $derived.by(() => {
     if (!weaponSearch) return weaponNames.slice(0, 50);
-    const q = weaponSearch.toLowerCase();
-    return weaponNames.filter((n) => n.toLowerCase().includes(q)).slice(0, 50);
+    const q = compactName(weaponSearch);
+    return weaponNames
+      .filter((n) => compactName(n).includes(q) || compactName(weaponLabel(n)).includes(q))
+      .slice(0, 50);
   });
 
   interface ScoredListing {
     listing: WfmRivenListing;
     similarity: number;
+    spliceableMatch: boolean;
   }
 
   function sellerStatusKey(status: string): MessageKey {
@@ -62,29 +91,20 @@
     return "common.unknown";
   }
 
-  /** Map a wfmUrlName to its display name for comparison */
-  function statDisplayName(wfmUrlName: string): string {
-    const opt = statOptions.find((o) => o.wfmUrlName === wfmUrlName);
-    return (opt?.displayName ?? wfmUrlName).toLowerCase();
-  }
-
   const filteredResults = $derived.by((): ScoredListing[] => {
     const pMin = priceMin ? parseInt(priceMin, 10) : 0;
     const pMax = priceMax ? parseInt(priceMax, 10) : Infinity;
     const rMin = rerollsMin ? parseInt(rerollsMin, 10) : 0;
     const rMax = rerollsMax ? parseInt(rerollsMax, 10) : Infinity;
 
-    // Build selected stat lists
     const selectedPositive = attrSlots
       .filter((s) => s.positive && s.selectedStat)
-      .map((s) => ({ name: statDisplayName(s.selectedStat), required: s.required }));
+      .map((s) => ({ urlName: s.selectedStat, required: s.required }));
     const selectedNegative = attrSlots
       .filter((s) => !s.positive && s.selectedStat)
-      .map((s) => ({ name: statDisplayName(s.selectedStat), required: s.required }));
-    const allSelected = [...selectedPositive, ...selectedNegative];
-    const totalSelected = allSelected.length;
+      .map((s) => ({ urlName: s.selectedStat, required: s.required }));
+    const totalSelected = selectedPositive.length + selectedNegative.length;
 
-    // Required stats that MUST be present (hard filter)
     const requiredPos = selectedPositive.filter((s) => s.required);
     const requiredNeg = selectedNegative.filter((s) => s.required);
 
@@ -98,20 +118,27 @@
       if (onlineIngameOnly && !isActiveOrderStatus(r.sellerStatus)) continue;
       if (hideOnePlat && price <= 1) continue;
 
-      const listingPosNames = r.stats.filter((s) => s.positive).map((s) => s.name.toLowerCase());
-      const listingNegNames = r.stats.filter((s) => !s.positive).map((s) => s.name.toLowerCase());
+      const listingPosSlugs = new Set(r.stats.filter((s) => s.positive).map((s) => s.urlName));
+      const listingNegSlugs = new Set(r.stats.filter((s) => !s.positive).map((s) => s.urlName));
+      const allSlugs = new Set([...listingPosSlugs, ...listingNegSlugs]);
 
-      // Check required attributes - each required stat must be present
+      if (hideSpliced && hasSplicedStat(allSlugs)) continue;
+
+      // Exact url_name match, with one splice slot available on unspliced rivens when enabled.
       let failsRequired = false;
+      let requiredSpliceUsed = false;
       for (const sel of requiredPos) {
-        if (!listingPosNames.some((n) => n.includes(sel.name) || sel.name.includes(n))) {
-          failsRequired = true;
-          break;
+        if (listingPosSlugs.has(sel.urlName)) continue;
+        if (includeSpliceable && !requiredSpliceUsed && canSpliceStat(sel.urlName, allSlugs)) {
+          requiredSpliceUsed = true;
+          continue;
         }
+        failsRequired = true;
+        break;
       }
       if (!failsRequired) {
         for (const sel of requiredNeg) {
-          if (!listingNegNames.some((n) => n.includes(sel.name) || sel.name.includes(n))) {
+          if (!listingNegSlugs.has(sel.urlName)) {
             failsRequired = true;
             break;
           }
@@ -119,20 +146,28 @@
       }
       if (failsRequired) continue;
 
-      // Calculate similarity: % of ALL selected stats (required + optional) present
+      // Calculate similarity: % of ALL selected stats (required + optional) present.
       const simMin = minSimilarity ? parseInt(minSimilarity, 10) : 0;
       if (totalSelected === 0) {
-        if (100 >= simMin) scored.push({ listing: r, similarity: 100 });
+        if (100 >= simMin) scored.push({ listing: r, similarity: 100, spliceableMatch: false });
       } else {
         let matches = 0;
+        let spliceUsed = false;
         for (const sel of selectedPositive) {
-          if (listingPosNames.some((n) => n.includes(sel.name) || sel.name.includes(n))) matches++;
+          if (listingPosSlugs.has(sel.urlName)) {
+            matches++;
+          } else if (includeSpliceable && !spliceUsed && canSpliceStat(sel.urlName, allSlugs)) {
+            spliceUsed = true;
+            matches++;
+          }
         }
         for (const sel of selectedNegative) {
-          if (listingNegNames.some((n) => n.includes(sel.name) || sel.name.includes(n))) matches++;
+          if (listingNegSlugs.has(sel.urlName)) matches++;
         }
         const sim = Math.round((matches / totalSelected) * 100);
-        if (sim > 0 && sim >= simMin) scored.push({ listing: r, similarity: sim });
+        if (sim > 0 && sim >= simMin) {
+          scored.push({ listing: r, similarity: sim, spliceableMatch: spliceUsed });
+        }
       }
     }
 
@@ -160,7 +195,7 @@
     const token = ++attributeRequest;
     searchRequest += 1;
     selectedWeapon = name;
-    weaponSearch = name;
+    weaponSearch = weaponLabel(name);
     showWeaponDropdown = false;
     bestAttrs = null;
     rawResults = [];
@@ -183,9 +218,23 @@
     const token = ++searchRequest;
     searching = true;
     hasSearched = true;
+    // Push required stats to WFM so high-volume weapons don't clip past its 100-listing cap.
+    // Omit spliced required positives when splice-ready matching is enabled so ingredient rivens return too.
+    const serverPos = attrSlots
+      .filter(
+        (s) =>
+          s.positive &&
+          s.required &&
+          s.selectedStat &&
+          !(includeSpliceable && SPLICED_WFM_URL_NAMES.has(s.selectedStat)),
+      )
+      .map((s) => s.selectedStat);
+    const reqNeg = attrSlots
+      .filter((s) => !s.positive && s.required && s.selectedStat)
+      .map((s) => s.selectedStat);
+    const serverNeg = reqNeg.length === 1 ? reqNeg : [];
     try {
-      // WFM cannot apply the local similarity ranking.
-      const results = await invoke("searchRivenAuctions", weapon, [], []);
+      const results = await invoke("searchRivenAuctions", weapon, serverPos, serverNeg, true);
       if (token !== searchRequest || selectedWeapon !== weapon) return;
       rawResults = results;
     } catch (err) {
@@ -207,7 +256,7 @@
   }
 
   function handleWeaponInput() {
-    if (weaponSearch !== selectedWeapon) {
+    if (weaponSearch !== selectedWeaponLabel) {
       selectedWeapon = "";
       bestAttrs = null;
       rawResults = [];
@@ -237,14 +286,14 @@
           className="w-full"
           searchFocusTarget
         />
-        {#if showWeaponDropdown && weaponSearch !== selectedWeapon && filteredWeapons.length > 0}
+        {#if showWeaponDropdown && weaponSearch !== selectedWeaponLabel && filteredWeapons.length > 0}
           <div
             class="absolute top-full left-0 right-0 max-h-[220px] overflow-y-auto bg-bg-raised border border-border-strong rounded-b-[0.375rem] z-50"
           >
             {#each filteredWeapons as name}
               <button
                 class="block w-full py-1.5 px-2.5 border-0 bg-transparent text-text-primary font-body text-sm text-left cursor-pointer hover:bg-bg-hover hover:text-accent"
-                onclick={() => selectWeapon(name)}>{name}</button
+                onclick={() => selectWeapon(name)}>{weaponLabel(name)}</button
               >
             {/each}
           </div>
@@ -307,8 +356,10 @@
                   ? $tr("rivens.finder.anyPositive")
                   : $tr("rivens.finder.anyNegative")}</option
               >
-              {#each statOptions as opt}
-                <option value={opt.wfmUrlName}>{opt.displayName}</option>
+              {#each slot.positive ? statOptions : negativeStatOptions as opt}
+                <option value={opt.wfmUrlName}
+                  >{rivenNameLabel(opt.displayName, $rivenStatNames)}</option
+                >
               {/each}
             </ThemedSelect>
             <label
@@ -390,6 +441,18 @@
         <label
           class="flex items-center gap-1.5 font-display text-xs text-text-secondary cursor-pointer select-none mt-0.5"
         >
+          <input type="checkbox" bind:checked={includeSpliceable} />
+          <span>{$tr("rivens.finder.includeSpliceable")}</span>
+        </label>
+        <label
+          class="flex items-center gap-1.5 font-display text-xs text-text-secondary cursor-pointer select-none mt-0.5"
+        >
+          <input type="checkbox" bind:checked={hideSpliced} />
+          <span>{$tr("rivens.finder.hideSpliced")}</span>
+        </label>
+        <label
+          class="flex items-center gap-1.5 font-display text-xs text-text-secondary cursor-pointer select-none mt-0.5"
+        >
           <input type="checkbox" bind:checked={onlineIngameOnly} />
           <span>{$tr("common.onlineInGameOnly")}</span>
         </label>
@@ -433,7 +496,7 @@
   <div
     class="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2 max-h-[600px] overflow-y-auto"
   >
-    {#each filteredResults as { listing, similarity }}
+    {#each filteredResults as { listing, similarity, spliceableMatch }}
       <ThemedPanel
         className="flex flex-col gap-1 px-2.5 py-2 transition-[border-color] duration-150 hover:border-border-strong"
       >
@@ -447,10 +510,20 @@
             >{listing.seller}</span
           >
         </div>
-        {#if listing.sellerStatus}
-          <span class="font-display text-xs uppercase tracking-[0.04em] text-text-muted"
-            >{$tr(sellerStatusKey(listing.sellerStatus))}</span
-          >
+        {#if listing.sellerStatus || spliceableMatch}
+          <div class="flex items-center gap-1.5">
+            {#if listing.sellerStatus}
+              <span class="font-display text-xs uppercase tracking-[0.04em] text-text-muted"
+                >{$tr(sellerStatusKey(listing.sellerStatus))}</span
+              >
+            {/if}
+            {#if spliceableMatch}
+              <span
+                class="rounded-sm bg-accent/20 px-1 py-0.5 font-display text-[0.6rem] font-bold uppercase tracking-[0.04em] text-accent"
+                >{$tr("rivens.finder.spliceable")}</span
+              >
+            {/if}
+          </div>
         {/if}
         <div class="flex flex-col gap-0">
           {#each listing.stats as s}
@@ -459,12 +532,16 @@
                 ? 'text-success'
                 : 'text-danger'}"
             >
-              {s.positive ? "+" : "−"}{s.name}
+              {formatWfmStatValue(s.urlName, s.value, s.positive)}
+              {rivenNameLabel(s.name, $rivenStatNames)}
             </span>
           {/each}
         </div>
         <div class="flex items-center justify-between gap-1.5 mt-auto">
-          <span class="font-display text-xs text-text-muted">{listing.rerolls} rolls</span>
+          <span class="font-display text-xs text-text-muted">
+            {listing.rerolls} rolls{#if listing.modRank != null}
+              · r{listing.modRank}{/if}
+          </span>
           <button
             class="py-1 px-1.5 border border-border rounded bg-bg-raised text-accent-bright font-display text-xs font-bold cursor-pointer transition-all duration-150 text-center uppercase tracking-[0.03em] whitespace-nowrap hover:bg-accent-bright hover:text-bg-base hover:border-accent-bright"
             onclick={() => openAuction(listing.id)}

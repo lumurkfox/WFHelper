@@ -9,6 +9,7 @@ vi.mock("../../services/logger", () => ({
   }),
 }));
 
+import { parseRivenGoodRollCsv } from "../../config/shared/rivenGoodRolls";
 import { computeAttributeGrade } from "../../services/rivenGrading";
 import {
   getGoodRollDetail,
@@ -117,5 +118,19 @@ describe("getGoodRollDetail", () => {
   it("returns null for an unlisted weapon and still reports the fetch time", () => {
     expect(getGoodRollDetail("Made Up Weapon")).toBeNull();
     expect(getRivenGoodRollsUpdatedAt()).toBe(UPDATED_AT);
+  });
+});
+
+describe("parseRivenGoodRollCsv", () => {
+  it("resolves mixed-case spliced tokens WeakDMG and MagReload", () => {
+    const csv = "Weapon,Positives,Negatives\nRubico,WeakDMG MagReload,Zoom\n";
+    const entries = parseRivenGoodRollCsv(csv, "primary");
+    expect(entries).toHaveLength(1);
+    expect(entries[0].goodAttrs).toEqual([
+      {
+        mandatory: ["WeaponWeakpointDamage", "WeaponMagazineReloadHolstered"],
+        optional: [],
+      },
+    ]);
   });
 });

@@ -10,8 +10,15 @@ import { rivenStatSearchParams } from "./wfmRivenSearch";
 import { getWfmSchedulerHealth } from "./wfmScheduler";
 import { dispatch } from "./notificationChannels";
 import { normalizeErrorMessage } from "../config/shared/errors";
-import { titleCase } from "../config/shared/textNormalize";
 import { titleFromSlug } from "../config/shared/wfm";
+import {
+  SPLICED_WFM_URL_NAMES,
+  WFM_MULTIPLIER_URL_NAMES,
+  canSpliceStat,
+  formatWfmStatValue,
+  hasSplicedStat,
+  wfmAttributeLabel,
+} from "../config/shared/wfmRivenVocabulary";
 import {
   extractWfmOrderList,
   parseOrderPlatform,
@@ -330,11 +337,17 @@ function parseAuctionViews(raw: unknown): AuctionView[] {
 function buildRivenSearchPath(match: RivenAlertMatch): string {
   let path = `/auctions/search?type=riven&weapon_url_name=${encodeURIComponent(match.weaponUrlName)}`;
   // WFM's stat keys AND server-side and ignore `similarity`, so only an all-required
-  // rule may push positives, and only a one-entry curse list is safe.
+  // rule may push positives, and only a one-entry curse list is safe. When matching
+  // spliceable listings, omit spliced slugs so unspliced ingredient rivens are returned.
   const pushPositive = (match.minSimilarityPct ?? 100) >= 100;
+  const serverPositives = pushPositive
+    ? match.includeSpliceable === true
+      ? match.requirePositive.filter((stat) => !SPLICED_WFM_URL_NAMES.has(stat))
+      : match.requirePositive
+    : [];
   const allowed = match.allowedNegatives ?? [];
   const pushNegative = match.hasNegative === true && allowed.length === 1 ? allowed : [];
-  path += rivenStatSearchParams(pushPositive ? match.requirePositive : [], pushNegative);
+  path += rivenStatSearchParams(serverPositives, pushNegative);
   if (match.polarity) path += `&polarity=${match.polarity}`;
   if (match.minMasteryRank !== undefined) path += `&mastery_rank_min=${match.minMasteryRank}`;
   if (match.maxMasteryRank !== undefined) path += `&mastery_rank_max=${match.maxMasteryRank}`;
@@ -354,8 +367,13 @@ function inBounds(value: number, min?: number, max?: number): boolean {
 }
 
 /** WFM serves an attribute at the listing's own rank, and riven stats scale with (rank + 1). */
-function valueAtMaxRank(value: number, modRank: number): number {
+function valueAtMaxRank(value: number, modRank: number, urlName?: string): number {
   const rank = Math.min(RIVEN_MAX_MOD_RANK, Math.max(0, Math.trunc(modRank)));
+  // Faction multipliers (x1.xx) scale their delta around 1.0 rather than from 0.
+  if (urlName && WFM_MULTIPLIER_URL_NAMES.has(urlName) && value > 0 && value < 3) {
+    const scaled = 1 + ((value - 1) * (RIVEN_MAX_MOD_RANK + 1)) / (rank + 1);
+    return Math.round(scaled * 100) / 100;
+  }
   const scaled = (value * (RIVEN_MAX_MOD_RANK + 1)) / (rank + 1);
   return Math.round(scaled * 10) / 10;
 }
@@ -366,8 +384,26 @@ function matchRivenAuction(match: RivenAlertMatch, auction: AuctionView): boolea
   if (!matchesSellerStatus(match.statuses ?? [], auction.sellerStatus)) return false;
   const positives = new Set(auction.attributes.filter((a) => a.positive).map((a) => a.urlName));
   const negatives = new Set(auction.attributes.filter((a) => !a.positive).map((a) => a.urlName));
+  const allSlugs = new Set([...positives, ...negatives]);
 
-  const requiredHits = match.requirePositive.filter((stat) => positives.has(stat)).length;
+  if (match.excludeSpliced === true && hasSplicedStat(allSlugs)) return false;
+
+  // A riven can hold at most one spliced trait, so only one missing spliced requirement
+  // can be satisfied through its ingredient pair.
+  let spliceSlotUsed = false;
+  let requiredHits = 0;
+  for (const stat of match.requirePositive) {
+    if (positives.has(stat)) {
+      requiredHits++;
+    } else if (
+      match.includeSpliceable === true &&
+      !spliceSlotUsed &&
+      canSpliceStat(stat, allSlugs)
+    ) {
+      spliceSlotUsed = true;
+      requiredHits++;
+    }
+  }
   const requiredPct =
     match.requirePositive.length > 0 ? (requiredHits / match.requirePositive.length) * 100 : 100;
   if (requiredPct < (match.minSimilarityPct ?? 100)) return false;
@@ -390,7 +426,11 @@ function matchRivenAuction(match: RivenAlertMatch, auction: AuctionView): boolea
   for (const bound of match.statBounds) {
     const attr = auction.attributes.find((a) => a.urlName === bound.attribute);
     if (!attr) return false;
-    if (!inBounds(valueAtMaxRank(attr.value, auction.modRank), bound.min, bound.max)) return false;
+    if (
+      !inBounds(valueAtMaxRank(attr.value, auction.modRank, attr.urlName), bound.min, bound.max)
+    ) {
+      return false;
+    }
   }
 
   if (!inBounds(auction.masteryLevel, match.minMasteryRank, match.maxMasteryRank)) return false;
@@ -415,9 +455,8 @@ function rivenStatText(auction: AuctionView): string {
   return auction.attributes
     .map(
       (attr) =>
-        // WFM ships a negative as a negative value or as a magnitude; the flag decides.
-        `${attr.positive ? "+" : "-"}${Math.abs(attr.value)}% ` +
-        titleCase(attr.urlName.replace(/_/g, " ")),
+        `${formatWfmStatValue(attr.urlName, attr.value, attr.positive)} ` +
+        wfmAttributeLabel(attr.urlName),
     )
     .join(", ");
 }

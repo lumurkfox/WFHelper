@@ -38,6 +38,38 @@ describe("searchSimilarRivens stat filters", () => {
     expect(path).not.toContain("positive_stats");
     expect(path).not.toContain("negative_stats");
   });
+
+  it("fans out across all three polarities when fullCoverage hits the 100-result cap", async () => {
+    const capped = Array.from({ length: 100 }, (_, i) => ({
+      id: `a-${i}`,
+      owner: { ingame_name: "Seller", status: "ingame" },
+      buyout_price: 100 + i,
+      starting_price: null,
+      is_direct_sell: true,
+      item: {
+        name: "riven",
+        weapon_url_name: "larkspur",
+        re_rolls: 0,
+        attributes: [{ url_name: "critical_damage", value: 90, positive: true }],
+      },
+    }));
+    requestMock.mockResolvedValue({ payload: { auctions: capped } });
+
+    await searchSimilarRivens("larkspur", { limit: 2000, fullCoverage: true });
+
+    // 1 initial price_asc + 3 polarities x 2 sort directions = 7 requests.
+    expect(requestMock).toHaveBeenCalledTimes(7);
+    const paths = requestMock.mock.calls.map((c) => String(c[1]));
+    expect(
+      paths.some((p) => p.includes("polarity=madurai") && p.includes("sort_by=price_desc")),
+    ).toBe(true);
+    expect(
+      paths.some((p) => p.includes("polarity=naramon") && p.includes("sort_by=price_asc")),
+    ).toBe(true);
+    expect(
+      paths.some((p) => p.includes("polarity=vazarin") && p.includes("sort_by=price_desc")),
+    ).toBe(true);
+  });
 });
 
 describe("similarListingPool", () => {

@@ -18,8 +18,10 @@ import type {
   WfmUpdateOrderInput,
   WfmUserProfile,
 } from "./market.js";
+import type { WfmPublicGetRequest, WfmPublicGetResponse } from "../../config/shared/wfm.js";
 import type { DropRow, DropSearchMode, DropSearchResult } from "../../config/shared/dropTypes.js";
 import type { SpawnNode } from "../../config/shared/spawnNodeTypes.js";
+import type { SyndicateNames } from "../../config/shared/syndicateTypes.js";
 import type {
   WorkbenchExecuteResult,
   WorkbenchOverrideAck,
@@ -299,6 +301,20 @@ export interface IpcInvokeMap {
     args: [];
     return: WfmItemsLookup;
   };
+  getSyndicateNames: {
+    args: [];
+    return: SyndicateNames;
+  };
+  /** Lowercased English riven stat label -> game-language label. */
+  getRivenStatNames: {
+    args: [];
+    return: Record<string, string>;
+  };
+  /** Lowercased English riven weapon name -> game-language name. */
+  getRivenWeaponLabels: {
+    args: [];
+    return: Record<string, string>;
+  };
   wfmSignIn: {
     args: [{ email: string; password: string }];
     return: WfmSignInResponse;
@@ -346,6 +362,10 @@ export interface IpcInvokeMap {
   wfmLookupItemBySlug: {
     args: [slug: string];
     return: WfmLookupItemResponse;
+  };
+  wfmPublicGet: {
+    args: [request: WfmPublicGetRequest];
+    return: WfmPublicGetResponse;
   };
   marketStatsHistoryMerge: {
     args: [slug: string, points: MarketStatPoint[], mode?: MarketStatsMergeMode];
@@ -646,7 +666,12 @@ export interface IpcInvokeMap {
     return: RivenStatOption[];
   };
   searchRivenAuctions: {
-    args: [weaponName: string, positiveWfmNames: string[], negativeWfmNames: string[]];
+    args: [
+      weaponName: string,
+      positiveWfmNames: string[],
+      negativeWfmNames: string[],
+      fullCoverage?: boolean,
+    ];
     return: WfmRivenListing[];
   };
   getRivenBestAttributes: {
@@ -868,8 +893,9 @@ export interface WfmRivenListing {
   seller: string;
   sellerStatus: string | null;
   platinum: number;
-  stats: { name: string; value: number; positive: boolean }[];
+  stats: { urlName: string; name: string; value: number; positive: boolean }[];
   rerolls: number;
+  modRank?: number;
   startingPrice: number | null;
   buyoutPrice: number | null;
   isDirectSell: boolean;

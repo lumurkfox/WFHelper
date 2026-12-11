@@ -8,6 +8,7 @@ import { activeWindow, WEEK_MS } from "../format.js";
 import type { MessageKey, Translator } from "../i18n.js";
 import type { ArchonHunt, CalendarDay, Sortie, WorldState } from "../../types/world.js";
 import { circuitChoices } from "../world.js";
+import { worldLabel } from "./worldLabels.js";
 import { fourDayResetIso, type TrackerExpiries } from "./dailies.js";
 
 interface TrackerLive {
@@ -91,23 +92,25 @@ export function bird3ShardColor(nowMs: number): string {
   return BIRD3_SHARDS[Math.floor(offset / WEEK_MS)];
 }
 
-/** A season spans a whole quarter, so the row shows only the near future and
- *  leaves the rest to the wiki link. */
-const CALENDAR_DAY_CAP = 15;
-
-function dayOfYearUtc(nowMs: number): number {
-  const now = new Date(nowMs);
-  const start = Date.UTC(now.getUTCFullYear(), 0, 1);
-  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  return Math.floor((today - start) / 86_400_000) + 1;
+/** Keep only reward events across the full active 1999 season. */
+function calendarRewardDays(days: CalendarDay[]): CalendarDay[] {
+  return days
+    .map((entry) => ({
+      day: entry.day,
+      events: entry.events.filter((event) => event.kind === "reward"),
+    }))
+    .filter((entry) => entry.events.length > 0);
 }
 
-/** DE numbers calendar days by day-of-year; a season numbered from its own start
- *  would match nothing, so an empty upcoming list falls back to the whole list. */
-function upcomingCalendarDays(days: CalendarDay[], nowMs: number): CalendarDay[] {
-  const today = dayOfYearUtc(nowMs);
-  const upcoming = days.filter((entry) => entry.day >= today);
-  return (upcoming.length > 0 ? upcoming : days).slice(0, CALENDAR_DAY_CAP);
+/** 1999 calendar days are 1-indexed days of the non-leap year (1 = January 1). */
+export function formatCalendarDay(day: number, localeCode = "en"): string {
+  if (!Number.isFinite(day) || day < 1) return "";
+  const date = new Date(Date.UTC(1999, 0, Math.floor(day)));
+  return new Intl.DateTimeFormat(localeCode, {
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(date);
 }
 
 export function trackerExpiries(wd: WorldState | null): TrackerExpiries {
@@ -151,15 +154,16 @@ export function trackerLive(
   }
 
   if (!wd) return {};
+  const label = (english: string | null | undefined): string => worldLabel(wd.labels, english);
 
   switch (id) {
     case "sortie": {
       const sortie: Sortie | null | undefined = wd.sortie;
       const missions = (sortie?.missions ?? []).map(
-        (mission) => `${mission.mission} - ${mission.node} - ${mission.modifier}`,
+        (mission) => `${label(mission.mission)} - ${label(mission.node)} - ${mission.modifier}`,
       );
       return {
-        detail: sortie?.boss ? t("dailies.boss", { name: sortie.boss }) : undefined,
+        detail: sortie?.boss ? t("dailies.boss", { name: label(sortie.boss) }) : undefined,
         lines: missions,
         expiry: sortie?.expiry ?? null,
       };
@@ -176,21 +180,21 @@ export function trackerLive(
         : "";
       return {
         detail:
-          [hunt.boss ? t("dailies.boss", { name: hunt.boss }) : "", shard]
+          [hunt.boss ? t("dailies.boss", { name: label(hunt.boss) }) : "", shard]
             .filter(Boolean)
             .join(" - ") || undefined,
-        lines: hunt.missions.map((mission) => `${mission.mission} - ${mission.node}`),
+        lines: hunt.missions.map((mission) => `${label(mission.mission)} - ${label(mission.node)}`),
         expiry: hunt.expiry ?? null,
       };
     }
 
     case "circuitNormal": {
-      const choices = circuitChoices(wd, "normal");
+      const choices = circuitChoices(wd, "normal").map(label);
       return choices.length > 0 ? { detail: choices.join(" - ") } : {};
     }
 
     case "circuitSteelPath": {
-      const choices = circuitChoices(wd, "hard");
+      const choices = circuitChoices(wd, "hard").map(label);
       return choices.length > 0 ? { detail: choices.join(" - ") } : {};
     }
 
@@ -198,7 +202,7 @@ export function trackerLive(
       const reward = wd.steelPath?.currentReward;
       if (!reward) return {};
       return {
-        detail: `${reward.name} - ${t("world.steelEssenceCost", { cost: String(reward.cost) })}`,
+        detail: `${label(reward.name)} - ${t("world.steelEssenceCost", { cost: String(reward.cost) })}`,
         expiry: wd.steelPath?.expiry ?? null,
       };
     }
@@ -207,7 +211,7 @@ export function trackerLive(
       const baro = wd.voidTrader;
       if (!baro) return {};
       const here = activeWindow(baro.activation, baro.expiry, nowMs);
-      const location = baro.location ?? "";
+      const location = label(baro.location);
       const where = location
         ? t(here ? "dailies.baroHere" : "dailies.baroAway", { location })
         : undefined;
@@ -238,10 +242,11 @@ export function trackerLive(
     case "calendar1999": {
       const season = wd.calendarSeason;
       if (!season) return {};
+      const calendar = season.days?.length ? calendarRewardDays(season.days) : [];
       // The season tag is a game term (Winter/Spring/...), shown as the game spells it.
       return {
-        detail: season.season || undefined,
-        calendar: season.days?.length ? upcomingCalendarDays(season.days, nowMs) : undefined,
+        detail: label(season.season) || undefined,
+        calendar: calendar.length > 0 ? calendar : undefined,
         expiry: season.expiry ?? null,
       };
     }
@@ -258,7 +263,7 @@ export function trackerLive(
           ? t("world.soldOfTotal", { sold: String(deal.sold), total: String(deal.total) })
           : "";
       return {
-        detail: [deal.item, price, stock].filter(Boolean).join(" - "),
+        detail: [label(deal.item), price, stock].filter(Boolean).join(" - "),
         expiry: deal.expiry ?? null,
       };
     }

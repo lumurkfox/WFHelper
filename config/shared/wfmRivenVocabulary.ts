@@ -2,6 +2,120 @@
 // follow display-name normalization, so they are listed rather than derived.
 // Source: https://api.warframe.market/v1/riven/attributes
 
+const WFM_LABEL_OVERRIDES: Readonly<Record<string, string>> = {
+  magazine_reloaded_s_when_holstered: "Magazine Reloaded/s when Holstered",
+};
+
+/** "fire_rate_/_attack_speed" -> "Fire Rate / Attack Speed", the label listings carry. */
+export function wfmAttributeLabel(urlName: string): string {
+  return (
+    WFM_LABEL_OVERRIDES[urlName] ??
+    urlName.replace(/_/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase())
+  );
+}
+
+/** Spliced riven attributes introduced in Update 44.1.0; always positive and limited to one per riven. */
+export const SPLICED_WFM_URL_NAMES: ReadonlySet<string> = new Set([
+  "gas",
+  "corrosive",
+  "viral",
+  "radiation",
+  "blast",
+  "magnetic",
+  "damage_to_orokin",
+  "damage_to_techrot",
+  "damage_to_scaldra",
+  "status_damage",
+  "weak_point_damage",
+  "weak_point_critical_chance",
+  "ammo_efficiency",
+  "magazine_reloaded_s_when_holstered",
+  "melee_damage_on_heavy_attack",
+  "heavy_attack_wind_up_speed",
+  "parry_angle",
+  "slam_attack_damage",
+]);
+
+/** Ingredient pairs (in WFM url_name form) that can be spliced into each spliced trait. */
+export const SPLICED_RECIPES: Readonly<Record<string, readonly (readonly [string, string])[]>> = {
+  gas: [["toxin_damage", "heat_damage"]],
+  corrosive: [["toxin_damage", "electric_damage"]],
+  viral: [["toxin_damage", "cold_damage"]],
+  radiation: [["heat_damage", "electric_damage"]],
+  blast: [["heat_damage", "cold_damage"]],
+  magnetic: [["electric_damage", "cold_damage"]],
+  damage_to_orokin: [["damage_vs_corpus", "damage_vs_grineer"]],
+  damage_to_techrot: [["damage_vs_corpus", "damage_vs_infested"]],
+  damage_to_scaldra: [["damage_vs_infested", "damage_vs_grineer"]],
+  status_damage: [["base_damage_/_melee_damage", "status_chance"]],
+  weak_point_damage: [
+    ["base_damage_/_melee_damage", "zoom"],
+    ["base_damage_/_melee_damage", "multishot"],
+  ],
+  weak_point_critical_chance: [
+    ["critical_chance", "zoom"],
+    ["critical_chance", "multishot"],
+  ],
+  ammo_efficiency: [
+    ["magazine_capacity", "reload_speed"],
+    ["recoil", "ammo_maximum"],
+  ],
+  magazine_reloaded_s_when_holstered: [
+    ["ammo_maximum", "reload_speed"],
+    ["ammo_maximum", "magazine_capacity"],
+  ],
+  melee_damage_on_heavy_attack: [["channeling_efficiency", "chance_to_gain_extra_combo_count"]],
+  heavy_attack_wind_up_speed: [["channeling_efficiency", "combo_duration"]],
+  parry_angle: [["fire_rate_/_attack_speed", "range"]],
+  slam_attack_damage: [["base_damage_/_melee_damage", "fire_rate_/_attack_speed"]],
+};
+
+/** WFM faction attributes stored as x1.xx multipliers rather than percentages. */
+export const WFM_MULTIPLIER_URL_NAMES: ReadonlySet<string> = new Set([
+  "damage_vs_grineer",
+  "damage_vs_corpus",
+  "damage_vs_infested",
+  "damage_to_orokin",
+  "damage_to_techrot",
+  "damage_to_scaldra",
+]);
+
+/** WFM attributes displayed without a percent suffix. */
+export const WFM_FLAT_URL_NAMES: ReadonlySet<string> = new Set([
+  "punch_through",
+  "range",
+  "channeling_damage",
+  "combo_duration",
+  "parry_angle",
+]);
+
+/** True when any attribute slug in the listing is already a spliced trait. */
+export function hasSplicedStat(urlNames: Iterable<string>): boolean {
+  for (const slug of urlNames) {
+    if (SPLICED_WFM_URL_NAMES.has(slug)) return true;
+  }
+  return false;
+}
+
+/** True when an unspliced riven carries both ingredients (positive or negative) for targetSlug. */
+export function canSpliceStat(targetSlug: string, allListingSlugs: ReadonlySet<string>): boolean {
+  const recipes = SPLICED_RECIPES[targetSlug];
+  if (!recipes || hasSplicedStat(allListingSlugs)) return false;
+  return recipes.some(([a, b]) => allListingSlugs.has(a) && allListingSlugs.has(b));
+}
+
+/** Formats a WFM auction attribute value with its unit and sign. */
+export function formatWfmStatValue(urlName: string, value: number, positive: boolean): string {
+  if (WFM_MULTIPLIER_URL_NAMES.has(urlName) && value > 0 && value < 3) {
+    return `x${value}`;
+  }
+  const sign = positive ? "+" : "-";
+  const magnitude = Math.abs(value);
+  if (urlName === "combo_duration") return `${sign}${magnitude}s`;
+  if (WFM_FLAT_URL_NAMES.has(urlName)) return `${sign}${magnitude}`;
+  return `${sign}${magnitude}%`;
+}
+
 /** Game upgrade tag to WFM auction attribute url_name. */
 export const TAG_TO_WFM_URL_NAME: Record<string, string> = {
   WeaponCritChanceMod: "critical_chance",
@@ -40,6 +154,24 @@ export const TAG_TO_WFM_URL_NAME: Record<string, string> = {
   WeaponMeleeFactionDamageGrineer: "damage_vs_grineer",
   WeaponMeleeFactionDamageCorpus: "damage_vs_corpus",
   WeaponMeleeFactionDamageInfested: "damage_vs_infested",
+  WeaponGasDamageMod: "gas",
+  WeaponCorrosiveDamageMod: "corrosive",
+  WeaponViralDamageMod: "viral",
+  WeaponRadiationDamageMod: "radiation",
+  WeaponBlastDamageMod: "blast",
+  WeaponMagneticDamageMod: "magnetic",
+  WeaponFactionDamageOrokin: "damage_to_orokin",
+  WeaponFactionDamageTechrot: "damage_to_techrot",
+  WeaponFactionDamageScaldra: "damage_to_scaldra",
+  WeaponStatusDamage: "status_damage",
+  WeaponWeakpointDamage: "weak_point_damage",
+  WeaponWeakpointCriticalChance: "weak_point_critical_chance",
+  WeaponAmmoEfficiency: "ammo_efficiency",
+  WeaponMagazineReloadHolstered: "magazine_reloaded_s_when_holstered",
+  WeaponMeleeHeavyAttackDamageMod: "melee_damage_on_heavy_attack",
+  WeaponMeleeHeavyAttackChargeMod: "heavy_attack_wind_up_speed",
+  WeaponMeleeParryAngleMod: "parry_angle",
+  WeaponMeleeSlamDamageMod: "slam_attack_damage",
 };
 
 /** Resolves a game upgrade tag to its WFM attribute url_name. */

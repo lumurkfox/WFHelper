@@ -49,6 +49,9 @@ export interface PreloadAPI {
   getRelicDatabase: () => Promise<IpcInvokeMap["getRelicDatabase"]["return"]>;
   getRelicDataInfo: () => Promise<IpcInvokeMap["getRelicDataInfo"]["return"]>;
   getWfmItems: () => Promise<IpcInvokeMap["getWfmItems"]["return"]>;
+  getSyndicateNames: () => Promise<IpcInvokeMap["getSyndicateNames"]["return"]>;
+  getRivenStatNames: () => Promise<IpcInvokeMap["getRivenStatNames"]["return"]>;
+  getRivenWeaponLabels: () => Promise<IpcInvokeMap["getRivenWeaponLabels"]["return"]>;
   wfmSignIn: (
     creds: IpcInvokeMap["wfmSignIn"]["args"][0],
   ) => Promise<IpcInvokeMap["wfmSignIn"]["return"]>;
@@ -65,6 +68,9 @@ export interface PreloadAPI {
   wfmLookupItemBySlug: (
     slug: IpcInvokeMap["wfmLookupItemBySlug"]["args"][0],
   ) => Promise<IpcInvokeMap["wfmLookupItemBySlug"]["return"]>;
+  wfmPublicGet: (
+    request: IpcInvokeMap["wfmPublicGet"]["args"][0],
+  ) => Promise<IpcInvokeMap["wfmPublicGet"]["return"]>;
   marketStatsHistoryMerge: (
     slug: IpcInvokeMap["marketStatsHistoryMerge"]["args"][0],
     points: IpcInvokeMap["marketStatsHistoryMerge"]["args"][1],
@@ -226,6 +232,7 @@ export interface PreloadAPI {
     weaponName: string,
     positiveWfmNames: string[],
     negativeWfmNames: string[],
+    fullCoverage?: boolean,
   ) => Promise<IpcInvokeMap["searchRivenAuctions"]["return"]>;
   getRivenBestAttributes: (
     weaponName: string,

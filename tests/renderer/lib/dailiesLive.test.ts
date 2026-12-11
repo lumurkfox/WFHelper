@@ -4,6 +4,7 @@ import type { Translator } from "../../../src/lib/i18n.js";
 import {
   bird3ShardColor,
   codaBatch,
+  formatCalendarDay,
   tenetRotatesAt,
   trackerExpiries,
   trackerLive,
@@ -114,57 +115,67 @@ describe("trackerExpiries", () => {
       calendarSeason: {
         activation: "2026-08-24T00:00:00Z",
         expiry: "2026-08-31T00:00:00Z",
-        season: "Winter",
+        season: "Fall",
         days,
       },
     });
-  const challengeDay = (day: number): CalendarDay => ({
+  const rewardDay = (day: number): CalendarDay => ({
     day,
-    events: [{ kind: "challenge", label: `Act ${day}` }],
+    events: [{ kind: "reward", label: `Reward ${day}` }],
   });
 
-  it("lists upcoming calendar days under the 1999 calendar row", () => {
+  it("keeps all season reward days regardless of real-world date and filters out non-rewards", () => {
     const wd = calendarWorld([
-      challengeDay(5),
       {
-        day: 236,
-        events: [{ kind: "challenge", label: "Even the Odds", description: "Kill 30 Enemies" }],
+        day: 285,
+        events: [
+          { kind: "reward", label: "1x Hex Arcane" },
+          { kind: "challenge", label: "Even the Odds" },
+        ],
       },
       {
-        day: 240,
+        day: 350,
+        events: [{ kind: "challenge", label: "Kill Enemies" }],
+      },
+      {
+        day: 356,
         events: [
           {
             kind: "reward",
-            label: "Primary Arcane Adapter",
-            uniqueName: "/Lotus/Types/Items/MiscItems/PrimaryArcaneUnlocker",
+            label: "2x Hex Arcanes",
+            uniqueName: "/Lotus/Types/BoosterPacks/CalendarMajorArtifactPack",
           },
           { kind: "upgrade", label: "Armor" },
         ],
       },
     ]);
-    const live = trackerLive("calendar1999", wd, t, Date.parse("2026-08-24T12:00:00Z"));
-    // 2026-08-24 is day 236; the day-5 entry is behind us and drops out.
+    // Real-world date is Dec 8 (day 342); day 285 must stay visible for the active season.
+    const live = trackerLive("calendar1999", wd, t, Date.parse("2026-12-08T12:00:00Z"));
     expect(live.lines).toBeUndefined();
-    expect(live.calendar?.map((entry) => entry.day)).toEqual([236, 240]);
-    expect(live.calendar?.[0]?.events[0]?.description).toBe("Kill 30 Enemies");
-    expect(live.calendar?.[1]?.events.map((event) => event.kind)).toEqual(["reward", "upgrade"]);
+    expect(live.calendar?.map((entry) => entry.day)).toEqual([285, 356]);
+    expect(live.calendar?.[0]?.events.map((event) => event.kind)).toEqual(["reward"]);
+    expect(live.calendar?.[1]?.events.map((event) => event.kind)).toEqual(["reward"]);
   });
 
-  it("caps the calendar at fifteen days and falls back to the whole season", () => {
-    const nowMs = Date.parse("2026-08-24T12:00:00Z");
-    const many = Array.from({ length: 20 }, (_, index) => challengeDay(236 + index));
-    const capped = trackerLive("calendar1999", calendarWorld(many), t, nowMs);
-    expect(capped.calendar).toHaveLength(15);
-    expect(capped.calendar?.[14]?.day).toBe(250);
-    // DE numbers days by day-of-year, but a season numbered from its own start
-    // would match nothing, so the unfiltered list stands in.
-    const ownNumbering = trackerLive(
+  it("returns undefined calendar when the season has no reward days", () => {
+    const live = trackerLive(
       "calendar1999",
-      calendarWorld([challengeDay(1), challengeDay(2)]),
+      calendarWorld([{ day: 10, events: [{ kind: "challenge", label: "Act" }] }]),
       t,
-      nowMs,
+      NOW,
     );
-    expect(ownNumbering.calendar?.map((entry) => entry.day)).toEqual([1, 2]);
+    expect(live.calendar).toBeUndefined();
+    const six = Array.from({ length: 6 }, (_, index) => rewardDay(280 + index * 10));
+    expect(trackerLive("calendar1999", calendarWorld(six), t, NOW).calendar).toHaveLength(6);
+  });
+
+  it("formats 1999 day-of-year numbers with full month names", () => {
+    expect(formatCalendarDay(1, "en")).toBe("January 1");
+    expect(formatCalendarDay(285, "en")).toBe("October 12");
+    expect(formatCalendarDay(356, "en")).toBe("December 22");
+    expect(formatCalendarDay(359, "en")).toBe("December 25");
+    expect(formatCalendarDay(364, "en")).toBe("December 30");
+    expect(formatCalendarDay(0, "en")).toBe("");
   });
 
   it("alternates the coda batches across the 4-day boundary", () => {

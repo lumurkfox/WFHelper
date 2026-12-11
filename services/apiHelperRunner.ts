@@ -322,38 +322,47 @@ async function runOnceWindows(): Promise<boolean> {
   _running = true;
   log.info("Reading inventory auth from game memory...");
 
-  const native = await readGameAuthzWin().catch((err) => {
-    log.warn("Native game-memory scan failed:", err instanceof Error ? err.message : String(err));
-    return null;
-  });
+  if (!codexProfile.getCachedAuthz()?.authz) {
+    const native = await readGameAuthzWin().catch((err) => {
+      log.warn("Native game-memory scan failed:", err instanceof Error ? err.message : String(err));
+      return null;
+    });
 
-  if (native?.authz) {
-    log.info(`Auth acquired from game memory (${native.reason})`);
+    if (native?.authz) {
+      codexProfile.cacheAuthz(native);
+    } else {
+      const reason = native ? await nativeAuthzReason(native.reason) : "error";
+      if (reason === "access-denied") {
+        log.error(
+          "Warframe is likely running as administrator - WFHelper cannot read an " +
+            "elevated game. Restart Warframe without admin rights.",
+        );
+      }
+      if (reason === "token-not-found") {
+        log.error(
+          "EE.log shows a login, so the game is running and logged in - the auth " +
+            "token just was not found in game memory.",
+        );
+      }
+      return settleRun(false, reason);
+    }
+  }
+  // We assign here because there's no way to be sure we have it before caching it.
+  const { authz, reason } = codexProfile.getCachedAuthz();
+  if (authz) {
+    log.info(`Auth acquired from game memory (${reason})`);
     try {
       const dest = getInventoryTargetPath();
       fs.mkdirSync(path.dirname(dest), { recursive: true });
-      await fetchInventoryWithAuthz(native.authz, dest);
+      await fetchInventoryWithAuthz(authz, dest);
       return settleRun(true);
     } catch (err) {
+      codexProfile.invalidateCachedAuthz();
       log.error("Inventory fetch failed:", err instanceof Error ? err.message : String(err));
       return settleRun(false, "api-failed");
     }
   }
-
-  const reason = native ? await nativeAuthzReason(native.reason) : "error";
-  if (reason === "access-denied") {
-    log.error(
-      "Warframe is likely running as administrator - WFHelper cannot read an " +
-        "elevated game. Restart Warframe without admin rights.",
-    );
-  }
-  if (reason === "token-not-found") {
-    log.error(
-      "EE.log shows a login, so the game is running and logged in - the auth " +
-        "token just was not found in game memory.",
-    );
-  }
-  return settleRun(false, reason);
+  return settleRun(false, "api-failed");
 }
 
 async function nativeAuthzReason(reason: string): Promise<HelperRunReason> {

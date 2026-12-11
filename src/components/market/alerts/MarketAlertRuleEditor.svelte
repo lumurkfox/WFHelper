@@ -9,6 +9,7 @@
   import { statLabel } from "./alertResolve.js";
   import ThemedInput from "../../ThemedInput.svelte";
   import { titleFromSlug } from "../../../../config/shared/wfm.js";
+  import { SPLICED_WFM_URL_NAMES } from "../../../../config/shared/wfmRivenVocabulary.js";
   import {
     MARKET_ALERT_DEFAULT_COOLDOWN_MINUTES,
     MARKET_ALERT_MAX_ATTRIBUTES,
@@ -58,6 +59,9 @@
   } = $props();
 
   const cooldownLeftMinutes = $derived(Math.ceil(cooldownLeftMs / 60_000));
+  const negativeStatOptions = $derived(
+    statOptions.filter((option) => !SPLICED_WFM_URL_NAMES.has(option.wfmUrlName)),
+  );
 
   // svelte-ignore state_referenced_locally
   const initialRule = rule;
@@ -100,6 +104,8 @@
     riven?.minSimilarityPct !== undefined ? String(riven.minSimilarityPct) : "",
   );
   let includeBidOnly = $state(riven?.includeBidOnly === true);
+  let includeSpliceable = $state(riven?.includeSpliceable === true);
+  let excludeSpliced = $state(riven?.excludeSpliced === true);
   let minMastery = $state(riven?.minMasteryRank !== undefined ? String(riven.minMasteryRank) : "");
   let maxMastery = $state(riven?.maxMasteryRank !== undefined ? String(riven.maxMasteryRank) : "");
   let polarity = $state<string>(riven?.polarity ?? "");
@@ -292,6 +298,8 @@
     if (negativeMode === "forbidden") match.hasNegative = false;
     if (positiveCount !== null) match.positiveCount = positiveCount;
     if (includeBidOnly) match.includeBidOnly = true;
+    if (includeSpliceable) match.includeSpliceable = true;
+    if (excludeSpliced) match.excludeSpliced = true;
     const optional: Array<[keyof RivenAlertMatch, number | undefined]> = [
       ["minSimilarityPct", numOrUndef(similarityPct)],
       ["minMasteryRank", numOrUndef(minMastery)],
@@ -393,6 +401,7 @@
   list: string[],
   set: (next: string[]) => void,
   hintKey?: MessageKey,
+  options: RivenStatOption[] = statOptions,
 )}
   <div class="text-sm">
     <span class="text-text-secondary">{$tr(labelKey)}</span>
@@ -421,7 +430,7 @@
           }}
         >
           <option value="">+</option>
-          {#each statOptions as option (option.wfmUrlName)}
+          {#each options as option (option.wfmUrlName)}
             {#if !list.includes(option.wfmUrlName)}
               <option value={option.wfmUrlName}>{option.displayName}</option>
             {/if}
@@ -665,9 +674,15 @@
       {@render statPicker("marketAlerts.requiredPositive", requirePositive, (next) => {
         requirePositive = next;
       })}
-      {@render statPicker("marketAlerts.allowedNegatives", allowedNegatives, (next) => {
-        allowedNegatives = next;
-      })}
+      {@render statPicker(
+        "marketAlerts.allowedNegatives",
+        allowedNegatives,
+        (next) => {
+          allowedNegatives = next;
+        },
+        undefined,
+        negativeStatOptions,
+      )}
       {@render statPicker(
         "marketAlerts.excludedNegatives",
         excludeNegatives,
@@ -675,6 +690,7 @@
           excludeNegatives = next;
         },
         "marketAlerts.excludedNegativesHint",
+        negativeStatOptions,
       )}
       {@render statPicker(
         "marketAlerts.excludedStats",
@@ -737,10 +753,20 @@
           "riven",
         )}
       </div>
-      <label class="flex items-center gap-1.5 text-sm">
-        <input type="checkbox" bind:checked={includeBidOnly} />
-        {$tr("marketAlerts.includeBidOnly")}
-      </label>
+      <div class="flex flex-wrap gap-4">
+        <label class="flex items-center gap-1.5 text-sm">
+          <input type="checkbox" bind:checked={includeBidOnly} />
+          {$tr("marketAlerts.includeBidOnly")}
+        </label>
+        <label class="flex items-center gap-1.5 text-sm">
+          <input type="checkbox" bind:checked={includeSpliceable} />
+          {$tr("marketAlerts.includeSpliceable")}
+        </label>
+        <label class="flex items-center gap-1.5 text-sm">
+          <input type="checkbox" bind:checked={excludeSpliced} />
+          {$tr("marketAlerts.excludeSpliced")}
+        </label>
+      </div>
 
       <div class="grid gap-3 md:grid-cols-4">
         {@render rangePair(
