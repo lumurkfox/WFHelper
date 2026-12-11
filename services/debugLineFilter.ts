@@ -21,6 +21,7 @@ const FILTER_SUBSTRINGS_LOWER = [
   "you are offering", // trade dialog buffering start
   "the trade was successful", // trade dialog success
   "chatredux::addtab", // incoming whisper opens a private chat tab
+  "chatredux::removetab", // closes it; a later whisper from the sender is new again
   "mainmenu::logindone", // inventory refresh after login
   "eom missionlocationunlocked=", // mission end: the post-mission inventory is in memory briefly
   "topmenu.lua: abort:", // mission abort
@@ -31,14 +32,11 @@ const FILTER_SUBSTRINGS_LOWER = [
 
 // Match eeLogMonitor's picker cooldown because the game repeats these lines.
 const RELIC_PICKER_SUPPRESS_MS = 7500;
-// One AddTab forward per window is enough; also guards re-delivery regressions.
-const CHAT_TAB_SUPPRESS_MS = 2000;
 const CHAT_RIVEN_WEAPON_WINDOW_MS = 2000;
 const REROLL_WEAPON_WINDOW_MS = 15_000;
 
 export class DebugLineGate {
   private relicSuppressUntil = 0;
-  private chatTabSuppressUntil = 0;
   private rivenWeaponLoadUntil = 0;
 
   /** True when the line should be forwarded to eeLogMonitor's handleLine. */
@@ -64,11 +62,6 @@ export class DebugLineGate {
     if (isRelicLine) {
       if (now < this.relicSuppressUntil) return false;
       this.relicSuppressUntil = now + RELIC_PICKER_SUPPRESS_MS;
-    }
-
-    if (msgLower.includes("chatredux::addtab")) {
-      if (now < this.chatTabSuppressUntil) return false;
-      this.chatTabSuppressUntil = now + CHAT_TAB_SUPPRESS_MS;
     }
 
     return true;

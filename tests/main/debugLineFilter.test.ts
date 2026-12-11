@@ -4,6 +4,8 @@ import { DebugLineGate } from "../../services/debugLineFilter";
 const RELIC_LINE = "Script [Info]: ThemedProjectionManager.lua: LoadingCompleteEnd";
 const RELIC_FALLBACK = "Script [Info]: ThemedProjectionManager.lua: PopulateInventoryGrid";
 const CHAT_LINE = "Sys [Info]: ChatRedux::AddTab: Adding tab with channel name: FUser to index 3";
+const CHAT_CLOSE_LINE =
+  "Sys [Info]: ChatRedux::RemoveTab: Removing tab with name FUser, pSkipRedraw: nil";
 const REWARD_LINE = "Sys [Info]: Pause countdown done";
 const LOGIN_LINE = "Script [Info]: ThemedMainMenu.lua: MainMenu::LoginDone result=true";
 
@@ -27,11 +29,12 @@ describe("DebugLineGate", () => {
     expect(gate.wants(RELIC_LINE, 1000 + 7500)).toBe(true);
   });
 
-  it("suppresses chat tab repeats within its own shorter window", () => {
+  it("forwards every chat tab open and close, repeats included", () => {
     const gate = new DebugLineGate();
     expect(gate.wants(CHAT_LINE, 1000)).toBe(true);
-    expect(gate.wants(CHAT_LINE, 2500)).toBe(false);
-    expect(gate.wants(CHAT_LINE, 1000 + 2000)).toBe(true);
+    expect(gate.wants(CHAT_LINE, 1001)).toBe(true);
+    expect(gate.wants(CHAT_CLOSE_LINE, 1002)).toBe(true);
+    expect(gate.wants(CHAT_LINE, 1003)).toBe(true);
   });
 
   it("does not suppress non-relic trigger lines", () => {

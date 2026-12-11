@@ -4,6 +4,7 @@ const h = vi.hoisted(() => ({
   nativeSends: [] as Array<{ title: string; body: string }>,
   webhookSends: [] as Array<{ source: string; title: string; body: string }>,
   routes: { native: true, webhook: false },
+  getStatus: async (): Promise<{ isFocused: boolean }> => ({ isFocused: false }),
 }));
 
 vi.mock("../../services/logger", () => ({
@@ -17,7 +18,7 @@ vi.mock("../../ipc/worldStateIpc", () => ({
 }));
 
 vi.mock("../../services/warframeStatus", () => ({
-  getStatus: async () => ({ isFocused: false }),
+  getStatus: () => h.getStatus(),
 }));
 
 // Stands in for the channel layer's routing table; the real one has its own suite.
@@ -38,10 +39,11 @@ import {
 import ctx from "../../ipc/context";
 import { notifyInGameMessage } from "../../ipc/messageNotificationIpc";
 
-function setLegacySwitch(enabled: boolean): void {
+function setLegacySwitch(enabled: boolean, whileFocused = false): void {
   ctx.overlaySettings = {
     ...OVERLAY_SETTINGS_DEFAULTS,
     messageNotificationsEnabled: enabled,
+    messageNotificationsWhileFocused: whileFocused,
   } as OverlaySettings;
 }
 
@@ -49,6 +51,7 @@ describe("whisper notification routing", () => {
   beforeEach(() => {
     h.nativeSends.length = 0;
     h.webhookSends.length = 0;
+    h.getStatus = async () => ({ isFocused: false });
   });
 
   it("reaches the webhook when the legacy toggle is off", async () => {
@@ -64,6 +67,34 @@ describe("whisper notification routing", () => {
     setLegacySwitch(true);
     await notifyInGameMessage("Tenno");
     expect(h.nativeSends).toHaveLength(1);
+    expect(h.webhookSends).toEqual([]);
+  });
+
+  it("resolves false and dispatches nothing when Warframe is focused and the focused opt-in is off", async () => {
+    h.routes = { native: true, webhook: true };
+    h.getStatus = async () => ({ isFocused: true });
+    setLegacySwitch(true, false);
+    await expect(notifyInGameMessage("Tenno")).resolves.toBe(false);
+    expect(h.nativeSends).toEqual([]);
+    expect(h.webhookSends).toEqual([]);
+  });
+
+  it("resolves true after dispatching when Warframe is not focused", async () => {
+    h.routes = { native: true, webhook: true };
+    setLegacySwitch(true);
+    await expect(notifyInGameMessage("Tenno")).resolves.toBe(true);
+    expect(h.nativeSends).toHaveLength(1);
+    expect(h.webhookSends.map((send) => send.source)).toEqual(["whisper"]);
+  });
+
+  it("resolves false when the focus lookup rejects", async () => {
+    h.routes = { native: true, webhook: true };
+    h.getStatus = async () => {
+      throw new Error("status unavailable");
+    };
+    setLegacySwitch(true);
+    await expect(notifyInGameMessage("Tenno")).resolves.toBe(false);
+    expect(h.nativeSends).toEqual([]);
     expect(h.webhookSends).toEqual([]);
   });
 });
