@@ -19,7 +19,7 @@ import {
   NOTIFICATION_TEST,
   WORLD_STATE_FETCH_ERROR,
 } from "../config/shared/ipcChannels";
-import { execFile, spawn } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import path from "node:path";
 import fs from "node:fs";
 import os from "node:os";
@@ -207,18 +207,45 @@ let _toastTagCounter = 0;
 /** Every toast shares one group so quit can pull them all in a single call. */
 const TOAST_GROUP = "wfc";
 
-/** Tags already shown and not yet pulled by their dismiss timer. */
+/** Tags shown and not yet confirmed removed. A tag stays here until its own
+ *  process or a remove retry succeeds, so quit's group removal still covers it. */
 const _outstandingToastTags = new Set<string>();
+
+/** The live PowerShell process behind each toast: it shows, sleeps, then removes. */
+const _toastChildren = new Map<string, ChildProcess>();
 
 /** Fallback for the configured dismiss delay; an incomingCall toast holds on
  *  screen until it is pulled, so this is what the user actually sees. */
 const TOAST_DISMISS_MS = 5_000;
 
+/** Added to the dismiss delay for the Action Center expiry: the process removes
+ *  the toast itself, the expiry only matters if that process never gets to. */
+const TOAST_EXPIRY_SLACK_MS = 10_000;
+
+/** Added to the dismiss delay for the process timeout: a cold PowerShell start
+ *  plus the show come before the sleep. */
+const TOAST_PROCESS_HEADROOM_MS = 15_000;
+
+/** Remove attempts from main after a toast process failed or timed out. */
+const TOAST_REMOVE_ATTEMPTS = 2;
+const TOAST_REMOVE_RETRY_DELAY_MS = 1_000;
+const TOAST_REMOVE_TIMEOUT_MS = 5_000;
+
+const STARTUP_SWEEP_TIMEOUT_MS = 10_000;
+
+const POWERSHELL_ARGS = ["-ExecutionPolicy", "Bypass", "-NoProfile", "-NonInteractive"];
+
 const TOAST_MANAGER_TYPE_LOAD =
   "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null";
 
+const REMOVE_GROUP_COMMAND = `${TOAST_MANAGER_TYPE_LOAD}; [Windows.UI.Notifications.ToastNotificationManager]::History.RemoveGroup('${TOAST_GROUP}', '${APP_USER_MODEL_ID}')`;
+
+// One process per toast: show, hold for the dismiss delay, remove. A separate
+// remove process on a timer could run before this one had shown the toast.
 const SHOW_TOAST_SCRIPT = [
-  "param([string]$XmlPath, [string]$Tag, [string]$Group, [string]$AppId)",
+  "param([string]$XmlPath, [string]$Tag, [string]$Group, [string]$AppId, [int]$DismissMs)",
+  // A failed show or remove must exit non-zero, or main never retries the remove.
+  "$ErrorActionPreference = 'Stop'",
   TOAST_MANAGER_TYPE_LOAD,
   "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null",
   "$x = New-Object Windows.Data.Xml.Dom.XmlDocument",
@@ -227,12 +254,18 @@ const SHOW_TOAST_SCRIPT = [
   "$t = [Windows.UI.Notifications.ToastNotification]::new($x)",
   "$t.Tag = $Tag",
   "$t.Group = $Group",
+  // Action Center backstop if this process dies before the removal below. A backstop
+  // that throws must not cost the toast itself.
+  `try { $t.ExpirationTime = [DateTimeOffset]::Now.AddMilliseconds($DismissMs + ${TOAST_EXPIRY_SLACK_MS}) } catch {}`,
   "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($AppId).Show($t)",
+  "Start-Sleep -Milliseconds $DismissMs",
+  "[Windows.UI.Notifications.ToastNotificationManager]::History.Remove($Tag, $Group, $AppId)",
   "",
 ].join("\n");
 
 const REMOVE_TOAST_SCRIPT = [
   "param([string]$Tag, [string]$Group, [string]$AppId)",
+  "$ErrorActionPreference = 'Stop'",
   TOAST_MANAGER_TYPE_LOAD,
   "[Windows.UI.Notifications.ToastNotificationManager]::History.Remove($Tag, $Group, $AppId)",
   "",
@@ -292,63 +325,138 @@ function playNotificationSound(): void {
   }
 }
 
-// A shown toast lives in Windows, not in this process, so an exit before the
-// dismiss timer would strand it on screen. The child outlives us on purpose.
+/** A toast whose launch waits for the startup sweep; called with true if it is dropped. */
+type QueuedToast = (cancelled: boolean) => void;
+
+// Toasts requested while the startup sweep runs wait for it, or the sweep's
+// RemoveGroup could pull a toast this run just showed.
+let _startupSweepRunning = false;
+let _startupSweepGeneration = 0;
+let _queuedToasts: QueuedToast[] = [];
+
+function releaseQueuedToasts(cancelled: boolean): void {
+  const queued = _queuedToasts;
+  _queuedToasts = [];
+  for (const launch of queued) launch(cancelled);
+}
+
+// Fire and forget: whatever an earlier run left behind (crash, kill) is pulled
+// here, since only a clean quit reaches removeOutstandingToasts.
+function sweepStaleToasts(): void {
+  if (process.platform !== "win32") return;
+  const generation = ++_startupSweepGeneration;
+  _startupSweepRunning = true;
+  const finish = (): void => {
+    if (generation !== _startupSweepGeneration) return;
+    _startupSweepRunning = false;
+    releaseQueuedToasts(false);
+  };
+  try {
+    execFile(
+      "powershell.exe",
+      [...POWERSHELL_ARGS, "-Command", REMOVE_GROUP_COMMAND],
+      { windowsHide: true, timeout: STARTUP_SWEEP_TIMEOUT_MS },
+      (err) => {
+        if (err) log.warn("[WorldState] toast startup sweep failed:", normalizeErrorMessage(err));
+        finish();
+      },
+    );
+  } catch (err) {
+    log.warn("[WorldState] toast startup sweep failed:", normalizeErrorMessage(err));
+    finish();
+  }
+}
+
+// A shown toast lives in Windows, not in this process, so an exit before its own
+// process removes it would strand it on screen. The cleanup child outlives us on purpose.
 function removeOutstandingToasts(): void {
+  releaseQueuedToasts(true);
   if (_outstandingToastTags.size === 0) return;
+  // Kill first so a sleeping toast process cannot hold the app up, then clear:
+  // the kill errors those processes' callbacks, which must not start a retry.
+  for (const child of _toastChildren.values()) {
+    try {
+      child.kill();
+    } catch (err) {
+      log.warn("[WorldState] toast process kill failed:", normalizeErrorMessage(err));
+    }
+  }
+  _toastChildren.clear();
   _outstandingToastTags.clear();
   try {
-    const child = spawn(
-      "powershell.exe",
-      [
-        "-ExecutionPolicy",
-        "Bypass",
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        `${TOAST_MANAGER_TYPE_LOAD}; [Windows.UI.Notifications.ToastNotificationManager]::History.RemoveGroup('${TOAST_GROUP}', '${APP_USER_MODEL_ID}')`,
-      ],
-      { windowsHide: true, detached: true, stdio: "ignore" },
-    );
+    const child = spawn("powershell.exe", [...POWERSHELL_ARGS, "-Command", REMOVE_GROUP_COMMAND], {
+      windowsHide: true,
+      detached: true,
+      stdio: "ignore",
+    });
     child.unref();
   } catch (err) {
     log.warn("[WorldState] toast quit cleanup failed:", normalizeErrorMessage(err));
   }
 }
 
-function removeToast(tag: string): void {
+// Runs only after a toast's own process failed or timed out, so it necessarily
+// starts after that process has exited. A toast that survives every attempt
+// stays outstanding for the quit-time group removal.
+function retryToastRemove(tag: string, attempt: number): void {
   if (!_outstandingToastTags.has(tag)) return;
   const removeScriptPath = writeToastScript("remove", tag);
-  // Keep the tag on a failed write: dropping it here would strand the toast on
-  // screen, because the quit-time group cleanup bails on an empty set.
   if (!removeScriptPath) return;
-  _outstandingToastTags.delete(tag);
   execFile(
     "powershell.exe",
-    [
-      "-ExecutionPolicy",
-      "Bypass",
-      "-NoProfile",
-      "-NonInteractive",
-      "-File",
-      removeScriptPath,
-      tag,
-      TOAST_GROUP,
-      APP_USER_MODEL_ID,
-    ],
-    { windowsHide: true, timeout: 5000 },
+    [...POWERSHELL_ARGS, "-File", removeScriptPath, tag, TOAST_GROUP, APP_USER_MODEL_ID],
+    { windowsHide: true, timeout: TOAST_REMOVE_TIMEOUT_MS },
     (err) => {
       fs.unlink(removeScriptPath, () => {});
-      if (!err) return;
-      // The toast is still up, so put it back for the quit-time group removal.
-      _outstandingToastTags.add(tag);
+      if (!err) {
+        _outstandingToastTags.delete(tag);
+        return;
+      }
       log.warn("[WorldState] toast remove failed:", normalizeErrorMessage(err));
+      if (attempt < TOAST_REMOVE_ATTEMPTS) {
+        setTimeout(() => retryToastRemove(tag, attempt + 1), TOAST_REMOVE_RETRY_DELAY_MS);
+      }
     },
   );
 }
 
+function launchToast(
+  tag: string,
+  xmlPath: string,
+  showScriptPath: string,
+  dismissMs: number,
+): void {
+  const child = execFile(
+    "powershell.exe",
+    [
+      ...POWERSHELL_ARGS,
+      "-File",
+      showScriptPath,
+      xmlPath,
+      tag,
+      TOAST_GROUP,
+      APP_USER_MODEL_ID,
+      String(dismissMs),
+    ],
+    { windowsHide: true, timeout: dismissMs + TOAST_PROCESS_HEADROOM_MS },
+    (err) => {
+      fs.unlink(xmlPath, () => {});
+      fs.unlink(showScriptPath, () => {});
+      _toastChildren.delete(tag);
+      if (!err) {
+        // The process removed the toast itself before it exited.
+        _outstandingToastTags.delete(tag);
+        return;
+      }
+      log.warn("[WorldState] toast error:", normalizeErrorMessage(err));
+      retryToastRemove(tag, 1);
+    },
+  );
+  if (child) _toastChildren.set(tag, child);
+}
+
 // incomingCall is what gets a toast past Focus Assist while a game runs fullscreen,
-// so the scenario stays and the dismiss timer below is what ends the toast.
+// so the scenario stays and the toast's own process is what ends it.
 function sendWindowsToast(title: string, body: string): void {
   const tag = `wfc-${++_toastTagCounter}`;
   const xml = `<toast scenario="incomingCall"><visual><binding template="ToastGeneric"><text>${escapeXml(
@@ -369,36 +477,21 @@ function sendWindowsToast(title: string, body: string): void {
   }
   _outstandingToastTags.add(tag);
   playNotificationSound();
-  execFile(
-    "powershell.exe",
-    [
-      "-ExecutionPolicy",
-      "Bypass",
-      "-NoProfile",
-      "-NonInteractive",
-      "-File",
-      showScriptPath,
-      xmlPath,
-      tag,
-      TOAST_GROUP,
-      APP_USER_MODEL_ID,
-    ],
-    { windowsHide: true, timeout: 8000 },
-    (err) => {
-      if (err) log.warn("[WorldState] toast error:", normalizeErrorMessage(err));
-      fs.unlink(xmlPath, () => {});
-      fs.unlink(showScriptPath, () => {});
-    },
-  );
 
   const dismissMs = durationMsFromSeconds(
     ctx.overlaySettings?.windowsNotificationSeconds,
     TOAST_DISMISS_MS,
   );
-
-  // Auto-dismiss: remove the toast from the notification center after the
-  // banner display time so it doesn't stick around like a phone call.
-  setTimeout(() => removeToast(tag), dismissMs);
+  const launch: QueuedToast = (cancelled) => {
+    if (cancelled) {
+      fs.unlink(xmlPath, () => {});
+      fs.unlink(showScriptPath, () => {});
+      return;
+    }
+    launchToast(tag, xmlPath, showScriptPath, dismissMs);
+  };
+  if (_startupSweepRunning) _queuedToasts.push(launch);
+  else launch(false);
 }
 
 // Keep references to active notifications to prevent GC before display.
@@ -707,6 +800,10 @@ function resetForTest(): void {
   _worldNotificationSnapshot = null;
   _cyclePreNotified.clear();
   _outstandingToastTags.clear();
+  _toastChildren.clear();
+  _queuedToasts = [];
+  _startupSweepRunning = false;
+  _startupSweepGeneration++;
   _lastSoundAt = 0;
   notificationCtor = electronModule.Notification;
   desktopNotificationSender = null;
@@ -781,6 +878,8 @@ function register(
   if (typeof quitEmitter?.on === "function") {
     quitEmitter.on("before-quit", removeOutstandingToasts);
   }
+
+  sweepStaleToasts();
 
   // Ensure we have a Start Menu shortcut so Windows recognises us for
   // toast notifications under Focus Assist "Priority only" mode.

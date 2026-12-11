@@ -23,10 +23,11 @@ vi.mock("../../services/notificationChannels", () => ({
 }));
 
 const logged: string[] = [];
+const warned: string[] = [];
 vi.mock("../../services/logger", () => ({
   withScope: () => ({
     info: (...args: unknown[]) => logged.push(args.join(" ")),
-    warn: () => {},
+    warn: (...args: unknown[]) => warned.push(args.join(" ")),
     error: () => {},
     debug: () => {},
     time: () => {},
@@ -376,7 +377,32 @@ describe("windows toast audio and lifetime", () => {
     } as unknown as BrowserWindow;
   }
 
-  function registerWithQuitHook(): () => void {
+  type ExecCallback = (err: Error | null) => void;
+  type FakeChild = { kill: ReturnType<typeof vi.fn> };
+  type Launch = { args: string[]; timeout: number; done: ExecCallback; child: FakeChild };
+
+  let launches: Launch[] = [];
+
+  function sweepLaunches(): Launch[] {
+    return launches.filter((l) => l.args.includes("-Command"));
+  }
+
+  function showLaunches(): Launch[] {
+    return launches.filter((l) => l.args.some((a) => a.includes("wfc-toast-show-")));
+  }
+
+  function removeLaunches(): Launch[] {
+    return launches.filter((l) => l.args.some((a) => a.includes("wfc-toast-remove-")));
+  }
+
+  function showScript(index = 0): string {
+    const entry = written.filter((w) => w.path.includes("wfc-toast-show-"))[index];
+    expect(entry).toBeDefined();
+    return entry?.data ?? "";
+  }
+
+  // The startup sweep holds toasts back until it finishes; most tests want it done.
+  function registerWithQuitHook(finishSweep = true): () => void {
     let listener: (() => void) | null = null;
     worldStateIpc.register({
       ipcMain: { handle: () => {} },
@@ -388,6 +414,7 @@ describe("windows toast audio and lifetime", () => {
       },
     });
     expect(listener).toBeTypeOf("function");
+    if (finishSweep) sweepLaunches()[0]?.done(null);
     return listener as unknown as () => void;
   }
 
@@ -415,7 +442,20 @@ describe("windows toast audio and lifetime", () => {
     ctx.overlaySettings = { ...OVERLAY_SETTINGS_DEFAULTS } as OverlaySettings;
     // register() arms a 3s startup seed; advancing timers here must not hit the network.
     vi.spyOn(worldStateParser, "fetchAndParse").mockResolvedValue({ fissures: [] });
-    vi.mocked(execFile).mockClear();
+    launches = [];
+    warned.length = 0;
+    // A launch's callback runs only when a test says so, like a process that is still alive.
+    vi.mocked(execFile).mockReset();
+    vi.mocked(execFile).mockImplementation(((
+      _file: string,
+      args: string[],
+      options: { timeout?: number },
+      done: ExecCallback,
+    ) => {
+      const child: FakeChild = { kill: vi.fn() };
+      launches.push({ args, timeout: options.timeout ?? 0, done, child });
+      return child;
+    }) as unknown as typeof execFile);
     vi.mocked(spawn).mockClear();
     vi.spyOn(fs, "writeFileSync").mockImplementation(((filePath: string, data: string) => {
       written.push({ path: String(filePath), data: String(data) });
@@ -593,14 +633,180 @@ describe("windows toast audio and lifetime", () => {
     expect(spawn).not.toHaveBeenCalled();
   });
 
-  it("stops tracking a toast its dismiss timer already pulled", () => {
+  it("stops tracking a toast once its own process has removed it", () => {
     const onQuit = registerWithQuitHook();
     worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Test notification", "app");
 
-    vi.advanceTimersByTime(5_000);
-    expect(written.some((w) => w.path.includes("wfc-toast-remove-"))).toBe(true);
+    showLaunches()[0]?.done(null);
 
+    expect(removeLaunches()).toHaveLength(0);
     onQuit();
     expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("removes the toast in the process that shows it, never from a separate timer", () => {
+    registerWithQuitHook();
+    worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Test notification", "app");
+
+    // The show process is still running (cold PowerShell start), far past the dismiss delay.
+    vi.advanceTimersByTime(60_000);
+
+    expect(showLaunches()).toHaveLength(1);
+    expect(removeLaunches()).toHaveLength(0);
+    expect(written.some((w) => w.path.includes("wfc-toast-remove-"))).toBe(false);
+
+    const script = showScript();
+    const shown = script.indexOf(".Show(");
+    const slept = script.indexOf("Start-Sleep -Milliseconds $DismissMs");
+    const removed = script.indexOf("History.Remove($Tag, $Group, $AppId)");
+    expect(shown).toBeGreaterThan(-1);
+    expect(slept).toBeGreaterThan(shown);
+    expect(removed).toBeGreaterThan(slept);
+    // A failed show or remove must exit non-zero so main retries the remove.
+    expect(script.indexOf("$ErrorActionPreference = 'Stop'")).toBeGreaterThan(-1);
+    expect(script.indexOf("$ErrorActionPreference = 'Stop'")).toBeLessThan(shown);
+
+    // The dismiss delay is a script argument, and the process timeout leaves room to finish it.
+    const launch = showLaunches()[0];
+    expect(launch?.args.at(-1)).toBe("5000");
+    expect(launch?.timeout).toBe(5_000 + 15_000);
+  });
+
+  it("uses the configured dismiss delay for the sleep and the process timeout", () => {
+    ctx.overlaySettings = {
+      ...OVERLAY_SETTINGS_DEFAULTS,
+      windowsNotificationSeconds: 12,
+    } as OverlaySettings;
+    registerWithQuitHook();
+    worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Test notification", "app");
+
+    const launch = showLaunches()[0];
+    expect(launch?.args.at(-1)).toBe("12000");
+    expect(launch?.timeout).toBe(12_000 + 15_000);
+  });
+
+  it("sets an expiry past the dismiss delay as an Action Center backstop", () => {
+    registerWithQuitHook();
+    worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Test notification", "app");
+
+    const script = showScript();
+    // Guarded, so a backstop that throws under 'Stop' cannot cost the toast itself.
+    expect(script).toContain(
+      "try { $t.ExpirationTime = [DateTimeOffset]::Now.AddMilliseconds($DismissMs + 10000) } catch {}",
+    );
+    expect(script.indexOf("ExpirationTime")).toBeLessThan(script.indexOf(".Show("));
+  });
+
+  it("retries the remove when the toast process fails, once more after a second failure, then stops", () => {
+    const onQuit = registerWithQuitHook();
+    worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Test notification", "app");
+
+    showLaunches()[0]?.done(new Error("timed out"));
+    expect(removeLaunches()).toHaveLength(1);
+    const first = removeLaunches()[0];
+    expect(first?.args.join(" ")).toContain("com.wfhelper.app");
+
+    first?.done(new Error("remove failed"));
+    // A short pause between attempts, not an immediate relaunch.
+    expect(removeLaunches()).toHaveLength(1);
+    vi.advanceTimersByTime(1_000);
+    expect(removeLaunches()).toHaveLength(2);
+
+    removeLaunches()[1]?.done(new Error("remove failed again"));
+    vi.advanceTimersByTime(60_000);
+    expect(removeLaunches()).toHaveLength(2);
+    expect(warned.some((line) => line.includes("remove failed"))).toBe(true);
+
+    // Still outstanding, so quit's group removal pulls it.
+    onQuit();
+    expect(spawnArgs()).toHaveLength(1);
+  });
+
+  it("stops retrying once a remove succeeds", () => {
+    const onQuit = registerWithQuitHook();
+    worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Test notification", "app");
+
+    showLaunches()[0]?.done(new Error("exit 1"));
+    removeLaunches()[0]?.done(null);
+    vi.advanceTimersByTime(60_000);
+
+    expect(removeLaunches()).toHaveLength(1);
+    onQuit();
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("runs the startup sweep once at register on Windows", () => {
+    registerWithQuitHook(false);
+
+    expect(sweepLaunches()).toHaveLength(1);
+    expect(sweepLaunches()[0]?.args.join(" ")).toContain(
+      "History.RemoveGroup('wfc', 'com.wfhelper.app')",
+    );
+    // A second register is a no-op and must not sweep again.
+    worldStateIpc.register({ ipcMain: { handle: () => {} }, Notification: MockNotification });
+    expect(sweepLaunches()).toHaveLength(1);
+  });
+
+  it("skips the startup sweep off Windows", () => {
+    setPlatform("linux");
+    worldStateIpc.register({ ipcMain: { handle: () => {} }, Notification: MockNotification });
+    expect(launches).toHaveLength(0);
+  });
+
+  it("only logs a failed startup sweep", () => {
+    registerWithQuitHook(false);
+    expect(() => sweepLaunches()[0]?.done(new Error("sweep failed"))).not.toThrow();
+    expect(warned.some((line) => line.includes("startup sweep failed"))).toBe(true);
+
+    worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Test notification", "app");
+    expect(showLaunches()).toHaveLength(1);
+  });
+
+  it("holds a toast until the startup sweep has finished", () => {
+    registerWithQuitHook(false);
+    worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Early", "app");
+    worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Earlier still", "app");
+    vi.advanceTimersByTime(30_000);
+    expect(showLaunches()).toHaveLength(0);
+
+    sweepLaunches()[0]?.done(null);
+    expect(showLaunches()).toHaveLength(2);
+
+    worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Late", "app");
+    expect(showLaunches()).toHaveLength(3);
+  });
+
+  it("drops a toast still waiting on the sweep when the app quits", () => {
+    const onQuit = registerWithQuitHook(false);
+    worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Early", "app");
+
+    onQuit();
+    sweepLaunches()[0]?.done(null);
+
+    expect(showLaunches()).toHaveLength(0);
+    expect(spawnArgs()).toHaveLength(1);
+  });
+
+  it("kills a toast process still sleeping on quit, then pulls the group", () => {
+    const onQuit = registerWithQuitHook();
+    worldStateIpc.sendDesktopNotificationRaw("WFHelper", "First", "app");
+    worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Second", "app");
+    const [first, second] = showLaunches();
+    first?.child.kill.mockImplementation(() => {
+      throw new Error("already gone");
+    });
+
+    expect(() => onQuit()).not.toThrow();
+
+    expect(first?.child.kill).toHaveBeenCalledTimes(1);
+    expect(second?.child.kill).toHaveBeenCalledTimes(1);
+    expect(spawnArgs()).toHaveLength(1);
+    expect(spawnArgs()[0]?.join(" ")).toContain("History.RemoveGroup('wfc', 'com.wfhelper.app')");
+
+    // The killed processes report an error; that must not start a remove after quit.
+    first?.done(new Error("killed"));
+    second?.done(new Error("killed"));
+    vi.advanceTimersByTime(60_000);
+    expect(removeLaunches()).toHaveLength(0);
   });
 });
