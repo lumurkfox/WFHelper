@@ -43,7 +43,11 @@ export function simpleRelicFor(
   for (const quality of order) {
     const uniqueName = group.qualities[quality]?.uniqueName;
     const entry = uniqueName ? itemDb[uniqueName] : undefined;
-    if (uniqueName && entry) return buildParsedItemFromDb(uniqueName, entry, ownership);
+    // The breakdown's vault status wins, so the two tabs never disagree.
+    if (uniqueName && entry) {
+      const item = buildParsedItemFromDb(uniqueName, entry, ownership);
+      return { ...item, vaulted: group.vaulted ?? item.vaulted };
+    }
   }
   return null;
 }

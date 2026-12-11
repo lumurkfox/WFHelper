@@ -13,6 +13,7 @@ import type { MarketAcquisition } from "../config/shared/marketAcquisition";
 import { WIKI_ITEM_ART } from "../config/shared/wikiItemArt";
 import { WIKI_MOD_ART, WIKI_MOD_ART_BY_NAME } from "../config/shared/wikiModArt";
 import { readPepDict, readPepExport, readWfcdItems, type WfcdItem } from "./bundledGameData";
+import { isRelicVaulted } from "./relicVaulting";
 import { getGameLocale, isLocalizingNames, localizeName } from "./gameLocale";
 import { composeKeylessPrimeName } from "./primeNameFallback";
 import * as publicExportSource from "./publicExportSource";
@@ -436,7 +437,8 @@ function loadWfcdItems(): number {
         masteryReq: item.masteryReq || 0,
         masterable: typeof item.masterable === "boolean" ? item.masterable : undefined,
         tradable: normalizeOptionalBoolean(item.tradable),
-        vaulted: item.vaulted || false,
+        // The Normal relic popup reads this flag, so relics follow the planner's rule.
+        vaulted: item.category === "Relics" ? isRelicVaulted(item) : item.vaulted || false,
         exalted: item.exalted || false,
         ...(item.tags?.includes("Incarnon") ? { incarnon: true as const } : {}),
         components: item.components || [],
