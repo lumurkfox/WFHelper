@@ -3,6 +3,7 @@ import WebSocket from "ws";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import type { WfmStatus } from "../config/shared/wfm";
 import { withScope } from "./logger";
+import { getWfmClearanceHeaders, refreshWfmClearance } from "./wfmClient";
 import {
   WFM_WS_TIMEOUT_MS,
   createWfmWebSocket,
@@ -12,12 +13,45 @@ import {
 
 const log = withScope("wfmWebSocket");
 
+/** A handshake Cloudflare turned away; a fresh clearance can let the retry in. */
+class WfmHandshakeBlockedError extends Error {}
+
+function clearanceKey(): string {
+  return JSON.stringify(getWfmClearanceHeaders());
+}
+
 /** Set the account status. `durationSeconds` asks WFM to expire it server-side, so
- * the countdown keeps running once we close the socket - or the whole app. */
-export function setStatusViaWebSocket(
+ * the countdown keeps running once we close the socket - or the whole app.
+ * A 403 handshake means the Cloudflare clearance went stale: re-solve it once and
+ * retry, the way the listener socket recovers, instead of failing until the
+ * clearance happens to be renewed elsewhere. */
+export async function setStatusViaWebSocket(
   token: string,
   status: WfmStatus,
   durationSeconds: number | null = null,
+): Promise<{ statusUntil: string | null }> {
+  const usedClearance = clearanceKey();
+  try {
+    return await setStatusOnce(token, status, durationSeconds);
+  } catch (err) {
+    if (!(err instanceof WfmHandshakeBlockedError)) throw err;
+    log.warn("[WFMWebSocket] Handshake rejected (403); refreshing Cloudflare clearance");
+    // The refresh is rate-limited; a clearance renewed elsewhere since this
+    // attempt started is just as good, so retry with that one too.
+    const refreshed = await refreshWfmClearance().catch((refreshErr: unknown) => {
+      log.warn("[WFMWebSocket] Clearance refresh failed:", normalizeErrorMessage(refreshErr));
+      return false;
+    });
+    if (!refreshed && clearanceKey() === usedClearance) throw err;
+    log.info("[WFMWebSocket] Clearance renewed; retrying status change");
+    return setStatusOnce(token, status, durationSeconds);
+  }
+}
+
+function setStatusOnce(
+  token: string,
+  status: WfmStatus,
+  durationSeconds: number | null,
 ): Promise<{ statusUntil: string | null }> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -47,6 +81,16 @@ export function setStatusViaWebSocket(
       if (err) reject(err);
       else resolve({ statusUntil });
     }
+
+    // With this listener ws no longer raises its own error, so every status
+    // settles here; the message matches ws's so the UI's cause matching holds.
+    socket.on("unexpected-response", (request, response) => {
+      const code = response.statusCode ?? 0;
+      response.resume();
+      request.destroy();
+      const message = `Unexpected server response: ${code}`;
+      done(code === 403 ? new WfmHandshakeBlockedError(message) : new Error(message));
+    });
 
     socket.on("open", () => {
       sendWfmWsMessage(socket, "@wfm|cmd/auth/signIn", { token });
