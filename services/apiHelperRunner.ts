@@ -322,35 +322,18 @@ async function runOnceWindows(): Promise<boolean> {
   _running = true;
   log.info("Reading inventory auth from game memory...");
 
-  if (!codexProfile.getCachedAuthz()?.authz) {
-    const native = await readGameAuthzWin().catch((err) => {
-      log.warn("Native game-memory scan failed:", err instanceof Error ? err.message : String(err));
-      return null;
-    });
-
-    if (native?.authz) {
-      codexProfile.cacheAuthz(native);
-    } else {
-      const reason = native ? await nativeAuthzReason(native.reason) : "error";
-      if (reason === "access-denied") {
-        log.error(
-          "Warframe is likely running as administrator - WFHelper cannot read an " +
-            "elevated game. Restart Warframe without admin rights.",
-        );
-      }
-      if (reason === "token-not-found") {
-        log.error(
-          "EE.log shows a login, so the game is running and logged in - the auth " +
-            "token just was not found in game memory.",
-        );
-      }
-      return settleRun(false, reason);
-    }
+  const cached = codexProfile.getCachedAuthz();
+  let authz = cached.authz;
+  let reason = cached.reason;
+  let fromCache = Boolean(authz);
+  if (!authz) {
+    const scanned = await scanAuthzWindows();
+    if ("failure" in scanned) return settleRun(false, scanned.failure);
+    ({ authz, reason } = scanned);
   }
-  // We assign here because there's no way to be sure we have it before caching it.
-  const { authz, reason } = codexProfile.getCachedAuthz();
-  if (authz) {
-    log.info(`Auth acquired from game memory (${reason})`);
+
+  for (;;) {
+    log.info(`Auth acquired from ${fromCache ? "cache" : "game memory"} (${reason})`);
     try {
       const dest = getInventoryTargetPath();
       fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -359,10 +342,45 @@ async function runOnceWindows(): Promise<boolean> {
     } catch (err) {
       codexProfile.invalidateCachedAuthz();
       log.error("Inventory fetch failed:", err instanceof Error ? err.message : String(err));
-      return settleRun(false, "api-failed");
+      if (!fromCache) return settleRun(false, "api-failed");
     }
+    // A cached token goes stale when the game restarts; rescan once before giving up.
+    log.warn("Cached auth rejected - rescanning game memory.");
+    const scanned = await scanAuthzWindows();
+    if ("failure" in scanned) return settleRun(false, scanned.failure);
+    ({ authz, reason } = scanned);
+    fromCache = false;
   }
-  return settleRun(false, "api-failed");
+}
+
+/** Scan game memory, cache a found token, and classify a miss into a run reason. */
+async function scanAuthzWindows(): Promise<
+  { authz: string; reason: string } | { failure: HelperRunReason }
+> {
+  const native = await readGameAuthzWin().catch((err) => {
+    log.warn("Native game-memory scan failed:", err instanceof Error ? err.message : String(err));
+    return null;
+  });
+
+  if (native?.authz) {
+    // Write-through only: the caller uses the scanned token, not a disk re-read.
+    codexProfile.cacheAuthz(native);
+    return { authz: native.authz, reason: native.reason };
+  }
+  const failure = native ? await nativeAuthzReason(native.reason) : "error";
+  if (failure === "access-denied") {
+    log.error(
+      "Warframe is likely running as administrator - WFHelper cannot read an " +
+        "elevated game. Restart Warframe without admin rights.",
+    );
+  }
+  if (failure === "token-not-found") {
+    log.error(
+      "EE.log shows a login, so the game is running and logged in - the auth " +
+        "token just was not found in game memory.",
+    );
+  }
+  return { failure };
 }
 
 async function nativeAuthzReason(reason: string): Promise<HelperRunReason> {
