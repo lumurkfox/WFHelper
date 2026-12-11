@@ -277,6 +277,18 @@ describe("rivenData", () => {
       expect(key).toContain("MeleeWeaponRandomModRare");
     });
 
+    it("resolves weapons added by Update 45 to their riven type and the universal disposition", () => {
+      const cases: Array<[string, string]> = [
+        ["Steflos Prime", "ShotgunRandomModRare"],
+        ["Aksondol", "PistolRandomModRare"],
+        ["Corufell Prime", "MeleeWeaponRandomModRare"],
+      ];
+      for (const [name, type] of cases) {
+        expect(rivenData.resolveRivenType(name), name).toContain(type);
+        expect(rivenData.getWeaponDisposition(name), name).toBe(1.2);
+      }
+    });
+
     it("lists family variants with dispositions", () => {
       const variants = rivenData.getFamilyVariants("Boar");
       const names = variants.map((v) => v.name);
