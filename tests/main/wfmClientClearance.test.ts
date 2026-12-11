@@ -45,8 +45,10 @@ import {
   requestWithClearanceInfo,
   requestPublicGet,
   clearCsrfToken,
+  WfmChallengeError,
   __test__,
 } from "../../services/wfmClient";
+import { auctionSearchBudgetForTest } from "../../services/wfmAuctionSearchBudget";
 import { __schedulerTest__ } from "../../services/wfmScheduler";
 import { wfmChromiumUserAgent, wfmUserAgent } from "../../services/wfmUserAgent";
 
@@ -73,6 +75,7 @@ describe("API calls go out honest, clearance only on a Cloudflare block", () => 
     __test__.setChallengeSolverForTest(null);
     __test__.resetClearanceCooldownForTest();
     __test__.resetClearanceLatchForTest();
+    auctionSearchBudgetForTest.reset();
     clearCsrfToken();
     __schedulerTest__.reset();
   });
@@ -158,7 +161,7 @@ describe("API calls go out honest, clearance only on a Cloudflare block", () => 
     expect(__test__.isClearanceLatchedForTest()).toBe(false);
   });
 
-  it("probes honest for requestWithClearanceInfo even while latched, without touching the latch", async () => {
+  it("sends requestWithClearanceInfo honest only while latched, without touching the latch", async () => {
     __test__.setClearanceForTest("cf_clearance=held", "UA-held");
     state.scripted.push(CF_BLOCK, { status: 200, body: "{}" });
     await request("GET", "/items");
@@ -182,18 +185,36 @@ describe("API calls go out honest, clearance only on a Cloudflare block", () => 
     expect(state.requests).toHaveLength(1);
     expect(state.requests[0]["User-Agent"]).toBe("UA-held");
 
-    // Honest blocked: falls through to the held clearance.
+    // Honest blocked: the block comes back as is, with no clearance send.
     state.requests.length = 0;
-    state.scripted.push(CF_BLOCK, { status: 200, body: '{"ok":true}' });
-    await expect(requestWithClearanceInfo("GET", "/items")).resolves.toEqual({
-      body: { ok: true },
-      viaClearance: true,
-    });
-    expect(state.requests).toHaveLength(2);
+    state.scripted.push(CF_BLOCK);
+    await expect(requestWithClearanceInfo("GET", "/items")).rejects.toBeInstanceOf(
+      WfmChallengeError,
+    );
+    expect(state.requests).toHaveLength(1);
     expect(state.requests[0]["User-Agent"]).toBe(HONEST_UA);
-    expect(state.requests[1]["User-Agent"]).toBe("UA-held");
-    expect(state.requests[1]["Cookie"]).toContain("cf_clearance=held");
     expect(__test__.isClearanceLatchedForTest()).toBe(true);
+  });
+
+  it("books an auction-search slot for every clearance fallback send", async () => {
+    __test__.setClearanceForTest("cf_clearance=held", "UA-held");
+    const search = "/auctions/search?type=riven&weapon_url_name=akarius";
+    // Nine searches leave one slot in the budget's window.
+    for (let i = 0; i < 9; i++) {
+      state.scripted.push({ status: 200, body: '{"payload":{"auctions":[]}}' });
+      await requestWithClearanceInfo("GET", search);
+    }
+    state.requests.length = 0;
+
+    // The honest send takes the last slot; the clearance retry needs another,
+    // and an interactive search does not wait a minute for it.
+    state.scripted.push(CF_BLOCK, { status: 200, body: '{"payload":{"auctions":[]}}' });
+    await expect(requestWithClearanceInfo("GET", search)).rejects.toMatchObject({
+      code: "WFM_RATE_LIMITED",
+    });
+    expect(state.requests).toHaveLength(1);
+    expect(state.requests[0]["User-Agent"]).toBe(HONEST_UA);
+    state.scripted.length = 0;
   });
 
   it("does not use the clearance or the window for a plain JSON 403 on the honest path", async () => {
@@ -243,6 +264,7 @@ describe("public reads: honest, a held clearance only on a Cloudflare block, nev
     __test__.setChallengeSolverForTest(null);
     __test__.resetClearanceCooldownForTest();
     __test__.resetClearanceLatchForTest();
+    auctionSearchBudgetForTest.reset();
     clearCsrfToken();
     __schedulerTest__.reset();
   });
@@ -326,6 +348,7 @@ describe("stale Cloudflare clearance recovery", () => {
     __test__.setChallengeSolverForTest(null);
     __test__.resetClearanceCooldownForTest();
     __test__.resetClearanceLatchForTest();
+    auctionSearchBudgetForTest.reset();
     clearCsrfToken();
     __schedulerTest__.reset();
   });
