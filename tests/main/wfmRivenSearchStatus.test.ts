@@ -49,7 +49,7 @@ vi.mock("node:https", () => {
   return { default: { request }, request };
 });
 
-import { __test__, clearCsrfToken } from "../../services/wfmClient";
+import { __test__, clearCsrfToken, request } from "../../services/wfmClient";
 import { __schedulerTest__ } from "../../services/wfmScheduler";
 import { auctionSearchBudgetForTest } from "../../services/wfmAuctionSearchBudget";
 import { wfmUserAgent } from "../../services/wfmUserAgent";
@@ -123,6 +123,57 @@ describe("searchSimilarRivens request identity", () => {
 
     expect(state.requests[0].headers["User-Agent"]).toBe(HONEST_UA);
     expect(state.requests[0].headers["Cookie"] ?? "").not.toContain("cf_clearance");
+  });
+});
+
+// An unrelated call that only worked with the clearance latches the clearance path.
+async function latchClearanceViaUnrelatedCall(): Promise<void> {
+  holdClearance();
+  state.scripted.push(CF_BLOCK, { status: 200, body: "{}" });
+  await request("GET", "/items");
+  expect(__test__.isClearanceLatchedForTest()).toBe(true);
+  state.requests.length = 0;
+}
+
+describe("searchSimilarRivens while the clearance latch holds", () => {
+  it("still probes honest and keeps the listings the honest path answers", async () => {
+    await latchClearanceViaUnrelatedCall();
+    state.scripted.push({ status: 200, body: auctions("a1") }, EMPTY);
+
+    const result = await searchSimilarRivens(freshSlug());
+
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.listings.map((l) => l.id)).toEqual(["a1"]);
+    expect(state.requests.length).toBeGreaterThan(0);
+    for (const sent of state.requests) {
+      expect(sent.headers["User-Agent"]).toBe(HONEST_UA);
+      expect(sent.headers["Cookie"] ?? "").not.toContain("cf_clearance");
+    }
+    // Other endpoints may still be blocked: the search must not lift the latch.
+    expect(__test__.isClearanceLatchedForTest()).toBe(true);
+  });
+
+  it("falls back to the clearance path when the honest probe is blocked", async () => {
+    await latchClearanceViaUnrelatedCall();
+    state.scripted.push(CF_BLOCK, EMPTY);
+
+    const result = await searchSimilarRivens(freshSlug());
+
+    expect(state.requests[0].headers["User-Agent"]).toBe(HONEST_UA);
+    expect(state.requests[1].headers["User-Agent"]).toBe("UA-held");
+    expect(result).toEqual({ status: "unavailable", reason: "clearance-empty" });
+    expect(__test__.isClearanceLatchedForTest()).toBe(true);
+  });
+
+  it("leaves a plain request on the clearance path without an honest probe", async () => {
+    await latchClearanceViaUnrelatedCall();
+    state.scripted.push({ status: 200, body: "{}" });
+
+    await request("GET", "/items");
+
+    expect(state.requests).toHaveLength(1);
+    expect(state.requests[0].headers["User-Agent"]).toBe("UA-held");
   });
 });
 

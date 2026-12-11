@@ -39,7 +39,13 @@ vi.mock("node:https", () => {
   return { default: { request }, request };
 });
 
-import { refreshWfmClearance, request, clearCsrfToken, __test__ } from "../../services/wfmClient";
+import {
+  refreshWfmClearance,
+  request,
+  requestWithClearanceInfo,
+  clearCsrfToken,
+  __test__,
+} from "../../services/wfmClient";
 import { __schedulerTest__ } from "../../services/wfmScheduler";
 import { wfmChromiumUserAgent, wfmUserAgent } from "../../services/wfmUserAgent";
 
@@ -149,6 +155,44 @@ describe("API calls go out honest, clearance only on a Cloudflare block", () => 
     expect(state.requests).toHaveLength(1);
     expect(state.requests[0]["User-Agent"]).toBe(HONEST_UA);
     expect(__test__.isClearanceLatchedForTest()).toBe(false);
+  });
+
+  it("probes honest for requestWithClearanceInfo even while latched, without touching the latch", async () => {
+    __test__.setClearanceForTest("cf_clearance=held", "UA-held");
+    state.scripted.push(CF_BLOCK, { status: 200, body: "{}" });
+    await request("GET", "/items");
+    expect(__test__.isClearanceLatchedForTest()).toBe(true);
+
+    // Honest answers: kept, not viaClearance, latch untouched.
+    state.requests.length = 0;
+    state.scripted.push({ status: 200, body: '{"ok":true}' });
+    await expect(requestWithClearanceInfo("GET", "/items")).resolves.toEqual({
+      body: { ok: true },
+      viaClearance: false,
+    });
+    expect(state.requests).toHaveLength(1);
+    expect(state.requests[0]["User-Agent"]).toBe(HONEST_UA);
+    expect(__test__.isClearanceLatchedForTest()).toBe(true);
+
+    // A plain latched request keeps skipping the honest probe.
+    state.requests.length = 0;
+    state.scripted.push({ status: 200, body: "{}" });
+    await request("GET", "/items");
+    expect(state.requests).toHaveLength(1);
+    expect(state.requests[0]["User-Agent"]).toBe("UA-held");
+
+    // Honest blocked: falls through to the held clearance.
+    state.requests.length = 0;
+    state.scripted.push(CF_BLOCK, { status: 200, body: '{"ok":true}' });
+    await expect(requestWithClearanceInfo("GET", "/items")).resolves.toEqual({
+      body: { ok: true },
+      viaClearance: true,
+    });
+    expect(state.requests).toHaveLength(2);
+    expect(state.requests[0]["User-Agent"]).toBe(HONEST_UA);
+    expect(state.requests[1]["User-Agent"]).toBe("UA-held");
+    expect(state.requests[1]["Cookie"]).toContain("cf_clearance=held");
+    expect(__test__.isClearanceLatchedForTest()).toBe(true);
   });
 
   it("does not use the clearance or the window for a plain JSON 403 on the honest path", async () => {
