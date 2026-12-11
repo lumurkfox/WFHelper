@@ -1222,6 +1222,8 @@
   "relics.qualityShort.radiant": "빛남",
   "relics.qualityTitle": "기대값 계산에 쓸 성유물 정제 단계",
   "relics.searchPlaceholder": "성유물 검색...",
+  "relics.rewardHeld": "인벤토리에 있음",
+  "relics.rewardNotNeeded": "필요 없음: 이 부품으로 만드는 아이템을 이미 보유했거나 마스터함",
   "relics.selectedEv": "선택한 기대값: {quality}",
   "relics.selectedEvOwned": "선택한 기대값: 보유분",
   "relics.sort.ducatsPerPlat": "두캇/플",

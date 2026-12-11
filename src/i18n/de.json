@@ -1548,6 +1548,8 @@
   "relics.qualityShort.intact": "Int",
   "relics.qualityShort.radiant": "Str",
   "relics.qualityTitle": "Relikt-Qualität für E.W.",
+  "relics.rewardHeld": "In deinem Inventar",
+  "relics.rewardNotNeeded": "Nicht benötigt: Der Gegenstand, für den es ist, ist im Besitz oder gemeistert",
   "relics.rewardTooltip": "{name} ({rarity}, {chance}%)",
   "relics.searchPlaceholder": "Relikte suchen...",
   "relics.selectedEv": "Gewählter E.W.: {quality}",
