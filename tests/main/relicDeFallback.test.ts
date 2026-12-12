@@ -176,6 +176,36 @@ describe("DE-only relic fallback", () => {
     });
   });
 
+  it.each([
+    ["a positive drop count", 1],
+    ["a zero drop count", 0],
+    ["no drop count", undefined],
+  ])(
+    "uses bundled drop locations only for legacy rows with a positive count (%s)",
+    async (_, dropCount) => {
+      vi.resetModules();
+      const { readWfcdItems } = await import("../../services/bundledGameData");
+      const { getRelicDatabase, setDownloadedRelics } = await import("../../services/relicService");
+      const relic = readWfcdItems(["Relics"]).find(
+        (row) => row.name.endsWith(" Intact") && (row.drops?.length ?? 0) > 0,
+      );
+      if (!relic) throw new Error("Expected a bundled Intact relic with drops");
+      const bundled = getRelicDatabase();
+      const { groupKey } = bundled.byUniqueName[relic.uniqueName];
+      const expected = bundled.groups[groupKey].dropLocations;
+      expect(expected?.length).toBeGreaterThan(0);
+
+      setDownloadedRelics({
+        version: "1.1300.0",
+        publishedAt: null,
+        relics: [{ ...relic, drops: undefined, dropCount }],
+      });
+      expect(getRelicDatabase().groups[groupKey].dropLocations).toEqual(
+        dropCount ? expected : undefined,
+      );
+    },
+  );
+
   it("adds a relic only DE lists, with four refinements, percent chances and resolved rewards", async () => {
     state.relics = Object.fromEntries(deRelic("Axi Z99", "T4VoidProjectionFixtureZ99"));
     const db = await loadDatabase();

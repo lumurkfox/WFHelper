@@ -364,10 +364,23 @@ function normalizeDropLocations(drops: unknown): RelicDropLocation[] | undefined
     .slice(0, MAX_RELIC_DROP_LOCATIONS);
 }
 
+function readBundledRelicDrops(): Map<string, WfcdItem["drops"]> {
+  try {
+    const relics = readWfcdItems(["Relics"]);
+    if (relics.length === 0) throw new Error("Relics.json is missing or empty");
+    return new Map(relics.map(({ uniqueName, drops }) => [uniqueName, drops]));
+  } catch (err) {
+    log.warn("[RelicDB] Bundled relic drops not available:", normalizeErrorMessage(err));
+    return new Map();
+  }
+}
+
 function buildRelicDatabase(): RelicDatabase {
   const relics = readRelicRows();
   if (!relics) return { groups: {}, byUniqueName: {} };
 
+  const usingLegacyRows = relics === _downloaded?.relics;
+  let bundledDrops: Map<string, WfcdItem["drops"]> | undefined;
   const groupsMap = new Map<string, RelicGroup>();
   const byUniqueNameMap = new Map<string, { groupKey: string; quality: RelicQualityKey }>();
   const market: RewardMarketIndex = new Map();
@@ -401,7 +414,13 @@ function buildRelicDatabase(): RelicDatabase {
     group.vaulted = group.vaulted && isRelicVaulted(relic);
 
     if (quality === "Intact" || (!group.qualities.intact && !group.dropLocations)) {
-      const locations = normalizeDropLocations(relic.drops);
+      let drops = relic.drops;
+      // Legacy rows carry only dropCount, so recover known locations from the bundled relic.
+      if (usingLegacyRows && !Array.isArray(drops) && (relic.dropCount ?? 0) > 0) {
+        bundledDrops ??= readBundledRelicDrops();
+        drops = bundledDrops.get(relic.uniqueName);
+      }
+      const locations = normalizeDropLocations(drops);
       if (locations) group.dropLocations = locations;
       else if (quality === "Intact") delete group.dropLocations;
     }
