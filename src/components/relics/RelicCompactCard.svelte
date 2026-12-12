@@ -3,6 +3,7 @@
   import { itemLabel } from "../../lib/itemLabel.js";
   import ItemImage from "../ItemImage.svelte";
   import MarketMetricStrip from "../MarketMetricStrip.svelte";
+  import RewardMarkSwatch from "./RewardMarkSwatch.svelte";
   import {
     fissureTierClass,
     QUALITY_MODES,
@@ -155,11 +156,9 @@
 
   <span class="relic-reward-preview-row grid grid-cols-6 gap-1">
     {#each rewardIcons as reward, rewardIndex}
-      <span
-        class="relic-reward-preview-icon inline-flex min-h-8 items-center justify-center rounded-[var(--radius-md)] border border-[var(--ui-control-border)] bg-[color-mix(in_oklab,var(--bg-raised)_86%,var(--bg-base))] p-1"
-        class:owned={rewardMarks[rewardIndex] === "held"}
-        class:notNeeded={rewardMarks[rewardIndex] === "notNeeded"}
-        data-reward-mark={rewardMarks[rewardIndex] ?? undefined}
+      <RewardMarkSwatch
+        mark={rewardMarks[rewardIndex]}
+        cls="relic-reward-preview-icon"
         title={rewardTitles[rewardIndex]}
       >
         <ItemImage
@@ -167,7 +166,7 @@
           alt={itemLabel(reward)}
           cls="relic-reward-preview-img"
         />
-      </span>
+      </RewardMarkSwatch>
     {/each}
   </span>
 
@@ -277,21 +276,6 @@
     border-color: color-mix(in oklab, var(--danger) 38%, transparent);
     background: color-mix(in oklab, var(--danger) 13%, transparent);
     color: color-mix(in oklab, var(--danger) 82%, white);
-  }
-
-  .relic-reward-preview-icon.owned {
-    border-color: color-mix(in oklab, var(--success) 56%, transparent);
-    background: color-mix(in oklab, var(--success) 18%, var(--bg-raised));
-    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--success) 24%, transparent);
-  }
-  /* Same green, fainter and dashed: covered by a built or mastered item, not held. */
-  .relic-reward-preview-icon.notNeeded {
-    border-style: dashed;
-    border-color: color-mix(in oklab, var(--success) 46%, transparent);
-    background: color-mix(in oklab, var(--success) 7%, var(--bg-raised));
-  }
-  .relic-reward-preview-icon.notNeeded :global(img) {
-    opacity: 0.72;
   }
 
   .relic-quality-inline-pill.active {

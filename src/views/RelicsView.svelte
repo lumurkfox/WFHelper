@@ -53,6 +53,7 @@
   import EditLayoutBar from "../components/layout/EditLayoutBar.svelte";
   import LayoutGrid from "../components/layout/LayoutGrid.svelte";
   import RelicCompactCard from "../components/relics/RelicCompactCard.svelte";
+  import RelicRewardLegend from "../components/relics/RelicRewardLegend.svelte";
   import SearchBox from "../components/SearchBox.svelte";
   import SortControl from "../components/SortControl.svelte";
   import { defaultSortDirection } from "../lib/filters.js";
@@ -792,6 +793,10 @@
       {:else if groups.length === 0}
         <div class="empty-state"><p>{$tr("relics.empty")}</p></div>
       {:else}
+        <!-- Top of the relic list, not the collapsible filters, so collapsing them never hides the key. -->
+        {#if $inventoryData}
+          <RelicRewardLegend />
+        {/if}
         <div
           class="grid gap-[var(--relic-grid-gap)] grid-cols-[repeat(auto-fill,minmax(min(100%,18.5rem),1fr))]"
         >
