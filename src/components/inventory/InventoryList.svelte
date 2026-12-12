@@ -15,6 +15,7 @@
   // Aliased: a store named `tr` makes svelte-check flag every <tr> row as a lowercase component.
   import { locale, tr as t } from "../../lib/i18n.js";
   import { nextColumnSort } from "../../lib/filters.js";
+  import { inventoryCardImage } from "../../lib/inventory/cardImage.js";
   import { itemLabel } from "../../lib/itemLabel.js";
   import { INVENTORY_LIST_COLUMNS, ownedSortKeyFor } from "./inventoryListColumns.js";
   import { itemMarksFor } from "../../lib/parentMastery.js";
@@ -278,13 +279,7 @@
               <span
                 class="flex h-8 w-8 items-center justify-center overflow-hidden rounded border border-border/60 bg-surface-card"
               >
-                <ItemImage
-                  src={item.displayImageUrl}
-                  fallbackSrc={item.imageUrl !== item.displayImageUrl ? item.imageUrl : null}
-                  alt={itemLabel(item)}
-                  auditKey={item.name}
-                  cls="max-h-7 max-w-7 object-contain"
-                />
+                <ItemImage {...inventoryCardImage(item)} cls="max-h-7 max-w-7 object-contain" />
               </span>
             </td>
             <td class="border-b border-border/50 px-2 py-1">

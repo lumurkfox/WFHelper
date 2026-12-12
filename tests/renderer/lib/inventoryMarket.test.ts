@@ -9,6 +9,7 @@ import {
   getLookupByName,
   metricNeedsFromFilters,
   shouldHydrateMetrics,
+  showsRankOrderBoxes,
   type InventoryBaseItem,
   type ItemMetrics,
 } from "../../../src/lib/inventoryMarket.js";
@@ -75,11 +76,25 @@ function makeBaseItem(overrides: Partial<InventoryBaseItem> = {}): InventoryBase
     orderPlaced: false,
     completeSets: null,
     marketSlug: "sample_item",
+    marketTradable: true,
     marketThumb: "https://warframe.market/static/assets/sample_market_thumb.png",
     subtype: null,
     ...overrides,
   };
 }
+
+describe("showsRankOrderBoxes", () => {
+  it("shows prices for ranked mods unless they are known to be untradable", () => {
+    expect(showsRankOrderBoxes(makeBaseItem())).toBe(true);
+    expect(showsRankOrderBoxes(makeBaseItem({ marketTradable: false }))).toBe(false);
+    expect(showsRankOrderBoxes(makeBaseItem({ marketTradable: null }))).toBe(true);
+  });
+
+  it("hides prices for non-ranked groups and items with max rank one", () => {
+    expect(showsRankOrderBoxes(makeBaseItem({ inventoryGroup: "all_parts" }))).toBe(false);
+    expect(showsRankOrderBoxes(makeBaseItem({ maxRank: 1 }))).toBe(false);
+  });
+});
 
 describe("inventoryMarket view mapping", () => {
   const nightwaveRef =
@@ -248,7 +263,6 @@ describe("inventoryMarket view mapping", () => {
     expect(mapped.displayImageUrl).toBe(
       "https://warframe.market/static/assets/sample_market_thumb.png",
     );
-    expect(mapped.usesFallbackArt).toBe(false);
   });
 
   it("falls back to market thumb/meta icon when local icon is missing", () => {
@@ -270,7 +284,6 @@ describe("inventoryMarket view mapping", () => {
     expect(mapped.displayImageUrl).toBe(
       "https://warframe.market/static/assets/sample_meta_icon.png",
     );
-    expect(mapped.usesFallbackArt).toBe(false);
   });
 
   it("falls back to local item icon when market sources are unavailable", () => {
@@ -290,7 +303,6 @@ describe("inventoryMarket view mapping", () => {
 
     const [mapped] = buildInventoryViewItems([item], metrics);
     expect(mapped.displayImageUrl).toBe("https://cdn.warframestat.us/img/sample_local.jpg");
-    expect(mapped.usesFallbackArt).toBe(true);
   });
 
   it("uses cached ranked order summaries when metrics are not yet hydrated", () => {
@@ -935,6 +947,28 @@ describe("inventoryMarket view mapping", () => {
     );
   });
 
+  it("only trusts a negative tradability flag once catalog game refs are available", () => {
+    const item = makeBaseItem({
+      name: "Boom Stick",
+      internalName: "/Lotus/Types/Sentinels/SentinelPrecepts/BoomStick",
+      tradable: false,
+      marketSlug: null,
+    });
+
+    const [loaded] = buildBaseInventoryItems([item], "mods", nightwaveCatalog, {}, {});
+    const [pending] = buildBaseInventoryItems([item], "mods", {}, {}, {});
+    expect(loaded.marketTradable).toBe(false);
+    expect(pending.marketTradable).toBeNull();
+  });
+
+  it("keeps tradable mods tradable even before the catalog loads", () => {
+    const item = makeBaseItem({ tradable: true });
+    const [loaded] = buildBaseInventoryItems([item], "mods", nightwaveCatalog, {}, {});
+    const [pending] = buildBaseInventoryItems([item], "mods", {}, {}, {});
+    expect(loaded.marketTradable).toBe(true);
+    expect(pending.marketTradable).toBe(true);
+  });
+
   it("keeps untradable mods visible but without market indexing", () => {
     const item = makeBaseItem({
       name: "Amalgam Furax Body Count",
@@ -959,6 +993,7 @@ describe("inventoryMarket view mapping", () => {
     );
 
     expect(mapped.marketSlug).toBeNull();
+    expect(mapped.marketTradable).toBeNull();
     expect(shouldHydrateMetrics(mapped)).toBe(false);
   });
 

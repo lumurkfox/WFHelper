@@ -61,6 +61,7 @@ function makeItem(): InventoryBaseItem {
     orderPlaced: false,
     completeSets: null,
     marketSlug: "high_noon",
+    marketTradable: true,
     marketThumb: null,
     subtype: null,
   };

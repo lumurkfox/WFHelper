@@ -22,6 +22,7 @@ function makeItem(overrides: Partial<InventoryBaseItem> = {}): InventoryBaseItem
     orderPlaced: false,
     completeSets: null,
     marketSlug: null,
+    marketTradable: null,
     marketThumb: null,
     ...overrides,
   } as InventoryBaseItem;

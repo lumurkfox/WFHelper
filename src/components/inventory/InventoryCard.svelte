@@ -5,6 +5,7 @@
     showOwnedParentBadges,
     showVaultedBadges,
   } from "../../stores/preferences.js";
+  import { inventoryCardImage } from "../../lib/inventory/cardImage.js";
   import { itemLabel } from "../../lib/itemLabel.js";
   import { createEventDispatcher, onDestroy, onMount } from "svelte";
 
@@ -20,7 +21,7 @@
   } from "../../stores/inventorySafety.js";
   import { itemMarksFor } from "../../lib/parentMastery.js";
   import { tr } from "../../lib/i18n.js";
-  import type { InventoryViewItem } from "../../lib/inventoryMarket.js";
+  import { showsRankOrderBoxes, type InventoryViewItem } from "../../lib/inventoryMarket.js";
   import { isRankedGroup } from "../../../config/shared/numeric.js";
 
   export let item: InventoryViewItem;
@@ -60,7 +61,7 @@
       ? Math.max(0, Math.min(100, (item.rank / item.maxRank) * 100))
       : 0;
 
-  $: showRankOrderSummary = isRankedGroup(item.inventoryGroup) && item.maxRank > 1;
+  $: showRankOrderSummary = showsRankOrderBoxes(item);
   $: rankCapLabel = Number.isFinite(item.maxRank) ? Math.max(0, Math.floor(item.maxRank)) : 0;
 
   $: wtsRank0Label = item.wtsR0 != null ? `${item.wtsR0}p` : "-";
@@ -154,12 +155,7 @@
     </button>
   {/if}
   <div class="item-img-wrap">
-    <ItemImage
-      src={item.displayImageUrl}
-      fallbackSrc={item.imageUrl !== item.displayImageUrl ? item.imageUrl : null}
-      alt={itemLabel(item)}
-      auditKey={item.name}
-    />
+    <ItemImage {...inventoryCardImage(item)} />
     {#if ($showVaultedBadges && item.vaulted) || ($showMasteredBadges && marks.mastered) || ($showOwnedParentBadges && marks.crafted) || ($showFoundryReadyBadges && marks.foundry)}
       <span class="item-mark-row">
         {#if $showVaultedBadges && item.vaulted}<span class="vault-badge">V</span>{/if}

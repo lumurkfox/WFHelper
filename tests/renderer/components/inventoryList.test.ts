@@ -59,6 +59,7 @@ function row(name: string, extra: Partial<InventoryViewItem> = {}): InventoryVie
     orderPlaced: false,
     completeSets: null,
     marketSlug: null,
+    marketTradable: true,
     marketThumb: null,
     subtype: null,
     platinum: null,
@@ -71,7 +72,6 @@ function row(name: string, extra: Partial<InventoryViewItem> = {}): InventoryVie
     ducats: null,
     ducatonator: null,
     displayImageUrl: null,
-    usesFallbackArt: false,
     equippedSummary: null,
     ...extra,
   };

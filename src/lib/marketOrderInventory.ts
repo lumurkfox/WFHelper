@@ -336,6 +336,7 @@ export function buildMarketOrderInventoryItem(
     orderPlaced: true,
     completeSets: parsedItem?.completeSets ?? null,
     marketSlug: marketSlug || null,
+    marketTradable: true,
     marketThumb: order.itemThumb ?? null,
     subtype,
   };

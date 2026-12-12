@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { FORMA_ICON_URL } from "../lib/assetUrls.js";
-  import { reportDegradedIcon } from "../stores/devMode.js";
+  import { itemImageFirstSource } from "../lib/inventory/cardImage.js";
+  import { reportPlaceholderIcon } from "../stores/devMode.js";
   import { tr } from "../lib/i18n.js";
   import { deImageFallbacks } from "../lib/deImageFallback.js";
 
@@ -21,7 +21,7 @@
   const placeholderBase = "flex h-12 w-12 items-center justify-center text-text-muted opacity-30";
   const placeholderIconBase = "h-full w-full";
 
-  $: isFormaIcon = /\bforma\b/i.test(alt);
+  $: formaSrc = itemImageFirstSource(null, alt);
   $: if (src !== lastSrc) {
     // eslint-disable-next-line no-useless-assignment -- guard: lastSrc prevents re-firing until src changes again
     lastSrc = src;
@@ -31,21 +31,24 @@
   }
   // A caller's own fallback wins; otherwise DE's copy of an item texture the mirror lacks.
   $: secondSrc = fallbackSrc ?? (src ? ($deImageFallbacks.get(src) ?? null) : null);
-  $: effectiveSrc = useFormaFallback
-    ? FORMA_ICON_URL
-    : useFallbackSrc
-      ? secondSrc
-      : src || (isFormaIcon ? FORMA_ICON_URL : null);
+  $: effectiveSrc = useFallbackSrc
+    ? secondSrc
+    : useFormaFallback
+      ? formaSrc
+      : itemImageFirstSource(src, alt);
 
   $: mergedImageClass = `${imageBase} ${cls}`.trim();
   $: mergedPlaceholderClass = `${placeholderBase} ${cls}`.trim();
 
   function onError(event: Event): void {
-    // Every branch below is a degradation, the Forma swap included.
-    const key = auditKey || alt;
-    if (key) reportDegradedIcon(key);
     const img = event.currentTarget as HTMLImageElement | null;
-    if (isFormaIcon && !useFormaFallback && img && !img.src.endsWith("Forma.webp")) {
+    if (
+      formaSrc &&
+      !useFormaFallback &&
+      !useFallbackSrc &&
+      img &&
+      !img.src.endsWith("Forma.webp")
+    ) {
       useFormaFallback = true;
       failed = false;
       return;
@@ -56,6 +59,8 @@
     }
 
     failed = true;
+    const key = auditKey || alt;
+    if (key) reportPlaceholderIcon(key);
   }
 </script>
 

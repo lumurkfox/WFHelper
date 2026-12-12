@@ -104,8 +104,8 @@
     recordRankedHotsetEntry,
   } from "../lib/wfm/rankedHotset.js";
   import { getInventoryHydrationController } from "../stores/inventoryHydration.js";
-  import { ARCANE_STAND_IN_ART } from "../data/arcaneStandInArt.js";
-  import { devMode, degradedIcons } from "../stores/devMode.js";
+  import { inventoryCardShowsPlaceholder } from "../lib/inventory/cardImage.js";
+  import { devMode, placeholderIcons } from "../stores/devMode.js";
   import { sharedFilters, updateSharedFilters } from "../stores/filters.js";
   import { inventoryViewMode } from "../stores/inventoryViewMode.js";
   import { inventoryValueAllTradables, inventoryValueMinPlatinum } from "../stores/preferences.js";
@@ -595,13 +595,7 @@
       : sortedTabItems;
   $: visibleItems =
     $devMode && missingIconsOnly
-      ? filtered.filter(
-          (item) =>
-            !item.displayImageUrl ||
-            item.usesFallbackArt ||
-            ARCANE_STAND_IN_ART.has(item.internalName) ||
-            $degradedIcons.has(item.name),
-        )
+      ? filtered.filter((item) => inventoryCardShowsPlaceholder(item, $placeholderIcons))
       : filtered;
   // Annotated so the reactive assignment keeps the literal union instead of string.
   let valueScope: InventoryValueScope;

@@ -14,10 +14,10 @@ export const devMode = readable(devModeActive, (set) => {
     .catch(() => set(devModeActive));
 });
 
-/** Item names whose image degraded to a fallback or placeholder (dev icon audit). */
-export const degradedIcons = writable<ReadonlySet<string>>(new Set());
+/** The dev audit needs names whose images ended on "?" after every fallback failed. */
+export const placeholderIcons = writable<ReadonlySet<string>>(new Set());
 
-export function reportDegradedIcon(name: string): void {
+export function reportPlaceholderIcon(name: string): void {
   if (!devModeActive) return;
-  degradedIcons.update((set) => (set.has(name) ? set : new Set(set).add(name)));
+  placeholderIcons.update((set) => (set.has(name) ? set : new Set(set).add(name)));
 }

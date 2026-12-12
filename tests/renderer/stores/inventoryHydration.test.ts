@@ -46,6 +46,7 @@ function makeItem(index: number): InventoryBaseItem {
     orderPlaced: false,
     completeSets: null,
     marketSlug: `test_item_${index}`,
+    marketTradable: true,
     marketThumb: null,
     subtype: null,
   };

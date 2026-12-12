@@ -46,9 +46,17 @@ export interface InventoryBaseItem extends ParsedItem {
   orderPlaced: boolean;
   completeSets: number | boolean | null;
   marketSlug: string | null;
+  /** Null when catalog game refs have not loaded and a false tradable flag is unreliable. */
+  marketTradable: boolean | null;
   marketThumb: string | null;
   /** Relic refinement, doubling as the WFM order subtype for this row. */
   subtype: string | null;
+}
+
+export function showsRankOrderBoxes(
+  item: Pick<InventoryBaseItem, "inventoryGroup" | "maxRank" | "marketTradable">,
+): boolean {
+  return isRankedGroup(item.inventoryGroup) && item.maxRank > 1 && item.marketTradable !== false;
 }
 
 export interface InventoryViewItem extends InventoryBaseItem {
@@ -62,7 +70,6 @@ export interface InventoryViewItem extends InventoryBaseItem {
   ducats: number | null;
   ducatonator: number | null;
   displayImageUrl: string | null;
-  usesFallbackArt: boolean;
   equippedSummary: string | null;
 }
 
@@ -355,6 +362,9 @@ export function buildBaseInventoryItems(
   // DE exports cannot distinguish sellable sets such as Shedu from junk such as
   // Seer. Prefer the complete snapshot index; legacy snapshots fall back here.
   const catalogLoaded = Object.keys(wfmLookup).length > 0;
+  const catalogHasGameRefs = Object.values(wfmLookup).some(
+    (entry) => typeof entry.gameRef === "string" && entry.gameRef.trim().length > 0,
+  );
 
   return parsedItems
     .filter((item) => matchesFilterTab(item, activeTab))
@@ -490,6 +500,7 @@ export function buildBaseInventoryItems(
             ? item.completeSets
             : null,
         marketSlug,
+        marketTradable: item.tradable === true ? true : catalogHasGameRefs ? false : null,
         marketThumb,
         subtype: relicQuality,
       };
@@ -561,8 +572,6 @@ export function buildInventoryViewItems<T extends InventoryBaseItem>(
       isRankedListingItem && !item.cardArt
         ? item.marketThumb || iconFromMeta || item.imageUrl || null
         : item.imageUrl || item.marketThumb || iconFromMeta || null;
-    const usesFallbackArt =
-      isRankedListingItem && !item.cardArt && !item.marketThumb && !iconFromMeta;
 
     const equippedInList = Array.isArray(item.equippedIn) ? item.equippedIn : [];
     const equippedSummary =
@@ -582,7 +591,6 @@ export function buildInventoryViewItems<T extends InventoryBaseItem>(
       ducats,
       ducatonator,
       displayImageUrl,
-      usesFallbackArt,
       equippedSummary,
     };
   });
