@@ -637,8 +637,11 @@ invocation leaves no state, so the next tick retries it alone and a second crash
 the tick. A failed fetch or validation logs status 204 (`wfcd_unavailable` or
 `wfcd_invalid`, with the category) on route `wfcd-feed:refresh`; the category keeps its last good
 manifest entry and the hourly check retries it. Superseded docs are retired and deleted 48 hours
-later, so clients holding the previous manifest can still fetch them; a doc that the manifest or
-the build in progress names again is never purged. The publish log reports `dropped` (upstream rows
+later, so clients holding the previous manifest can still fetch them: the records are provisional
+until the publish, which starts their 48 hours, so a delayed publish does not shorten them. A doc that
+the manifest or the build in progress names again is never purged, and a delete that fails keeps its
+record for a later tick without stopping the feed work. The hourly check, with no build in progress,
+also retires any stored doc that nothing names (left by a tick that died before saving its state). The publish log reports `dropped` (upstream rows
 refused by the trim) and `failed` (categories that kept their last entry). `WFCD_FEED_ENABLED=0` turns
 the routes into their 404 and leaves the refresh running.
 

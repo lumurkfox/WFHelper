@@ -35,22 +35,26 @@ const kvEnv: Env = {
 	}),
 };
 
-/** The same KV with every write to a matching key rejected, as a quota or rate-limit error would. */
-function rejectingPuts(base: Env, rejects: (key: string) => boolean): Env {
+/** The same KV with every call of `method` on a matching key rejected, as a quota or rate-limit error would. */
+function rejectingCalls(base: Env, method: 'put' | 'delete', rejects: (key: string) => boolean): Env {
 	return {
 		...base,
 		ITEM_META: new Proxy(base.ITEM_META, {
 			get(target, prop) {
 				const value = Reflect.get(target, prop) as unknown;
-				if (prop === 'put') {
+				if (prop === method) {
 					return (key: string, ...rest: unknown[]) =>
-						rejects(key) ? Promise.reject(new Error('kv_put_failed')) : (target.put as (...args: unknown[]) => Promise<void>)(key, ...rest);
+						rejects(key)
+							? Promise.reject(new Error(`kv_${method}_failed`))
+							: (value as (...args: unknown[]) => Promise<void>).call(target, key, ...rest);
 				}
 				return typeof value === 'function' ? value.bind(target) : value;
 			},
 		}),
 	};
 }
+
+const rejectingPuts = (base: Env, rejects: (key: string) => boolean): Env => rejectingCalls(base, 'put', rejects);
 
 function hoursAgo(hours: number): string {
 	return new Date(NOW - hours * HOUR).toISOString();
@@ -463,7 +467,7 @@ describe('refreshWfcdFeed', () => {
 		it('deletes a superseded doc after the state write failed following the manifest write', async () => {
 			const { oldModsKey, publishTickAt } = await buildUntilPublishTick();
 			// The hashes to retire are already saved before the manifest is replaced.
-			expect((await readJson(STATE_KEY))?.retired).toEqual([{ key: oldModsKey, at: NOW + HOUR + 15 * MIN }]);
+			expect((await readJson(STATE_KEY))?.retired).toEqual([{ key: oldModsKey, at: NOW + HOUR + 15 * MIN, provisional: true }]);
 
 			let manifestWritten = false;
 			const failing = rejectingPuts(kvEnv, (key) => {
@@ -472,7 +476,7 @@ describe('refreshWfcdFeed', () => {
 			});
 			await expect(refreshWfcdFeed(failing, { now: publishTickAt })).rejects.toThrow('kv_put_failed');
 			expect((await readJson(MANIFEST_KEY))?.version).toBe('1.0.2');
-			expect((await readJson(STATE_KEY))?.retired).toEqual([{ key: oldModsKey, at: NOW + HOUR + 15 * MIN }]);
+			expect((await readJson(STATE_KEY))?.retired).toEqual([{ key: oldModsKey, at: NOW + HOUR + 15 * MIN, provisional: true }]);
 
 			const recoveredAt = publishTickAt + 15 * MIN;
 			expect(await tick(recoveredAt)).toBe('built');
@@ -482,6 +486,36 @@ describe('refreshWfcdFeed', () => {
 			await tick(recoveredAt + 49 * HOUR);
 			expect(await env.ITEM_META.get(oldModsKey)).toBeNull();
 			expect((await readJson(STATE_KEY))?.retired).toEqual([]);
+		});
+
+		it('starts the 48 hours of a superseded doc at the publish, not at the last build tick, when the publish was delayed', async () => {
+			const { oldModsKey, publishTickAt } = await buildUntilPublishTick();
+
+			// The registry stays unreadable for more than 48 hours after the build finished.
+			globalThis.fetch = vi.fn(async () => new Response('down', { status: 503 })) as unknown as typeof fetch;
+			const lateAt = publishTickAt + 50 * HOUR;
+			expect(await tick(lateAt)).toBe('failed');
+			expect(await env.ITEM_META.get(oldModsKey)).not.toBeNull();
+
+			// The registry is back; the manifest is written, then the state write is rejected.
+			globalThis.fetch = fetchMock as unknown as typeof fetch;
+			let manifestWritten = false;
+			const failing = rejectingPuts(kvEnv, (key) => {
+				if (key === MANIFEST_KEY) manifestWritten = true;
+				return manifestWritten && key === STATE_KEY;
+			});
+			const publishAt = lateAt + 15 * MIN;
+			await expect(refreshWfcdFeed(failing, { now: publishAt })).rejects.toThrow('kv_put_failed');
+			expect((await readJson(MANIFEST_KEY))?.version).toBe('1.0.2');
+
+			// Clients fetched that manifest minutes ago, so the doc it replaced stays for 48 hours from here.
+			const recoveredAt = publishAt + 15 * MIN;
+			expect(await tick(recoveredAt)).toBe('built');
+			expect(await env.ITEM_META.get(oldModsKey)).not.toBeNull();
+			await tick(recoveredAt + 47 * HOUR);
+			expect(await env.ITEM_META.get(oldModsKey)).not.toBeNull();
+			await tick(recoveredAt + 49 * HOUR);
+			expect(await env.ITEM_META.get(oldModsKey)).toBeNull();
 		});
 
 		it('keeps a doc the manifest still names when its retirement is due and the manifest write failed', async () => {
@@ -500,6 +534,66 @@ describe('refreshWfcdFeed', () => {
 
 			await tick(laterAt + 49 * HOUR);
 			expect(await env.ITEM_META.get(oldModsKey)).toBeNull();
+		});
+
+		it('does the feed work of a tick when a purge delete fails, and retries the delete on a later tick', async () => {
+			const logs = spyLogs();
+			await buildRelease(NOW);
+			const staleKey = `${DOC_PREFIX}Mods:${'0'.repeat(64)}`;
+			await env.ITEM_META.put(staleKey, '{}');
+			const saved = (await readJson(STATE_KEY)) as StoredJson;
+			await env.ITEM_META.put(STATE_KEY, JSON.stringify({ ...saved, retired: [{ key: staleKey, at: NOW - 49 * HOUR }] }));
+
+			registry = REGISTRY_1_0_2;
+			variants.Mods = 'b';
+			const failing = rejectingCalls(kvEnv, 'delete', (key) => key === staleKey);
+			expect(await refreshWfcdFeed(failing, { now: NOW + HOUR })).toBe('building');
+			expect((await readJson(STATE_KEY))?.build?.version).toBe('1.0.2');
+			expect(await refreshWfcdFeed(failing, { now: NOW + HOUR + 15 * MIN })).toBe('building');
+			expect((await readJson(STATE_KEY))?.build?.pending).toEqual([]);
+			expect(await refreshWfcdFeed(failing, { now: NOW + HOUR + 30 * MIN })).toBe('built');
+			expect((await readJson(MANIFEST_KEY))?.version).toBe('1.0.2');
+			expect(logs()).toContainEqual(expect.objectContaining({ type: 'error', error: 'kv_delete_failed', source: staleKey }));
+			expect((await readJson(STATE_KEY))?.retired.map((item) => item.key)).toContain(staleKey);
+			expect(await env.ITEM_META.get(staleKey)).not.toBeNull();
+
+			expect(await tick(NOW + HOUR + 45 * MIN)).toBe('skipped');
+			expect(await env.ITEM_META.get(staleKey)).toBeNull();
+			expect((await readJson(STATE_KEY))?.retired.map((item) => item.key)).not.toContain(staleKey);
+		});
+
+		it('deletes a doc stored by a tick whose state was lost, once nothing names it', async () => {
+			await tick(NOW);
+			// Mods is stored, then the state write fails, so the build never records its hash.
+			variants.Mods = 'lost';
+			await expect(
+				refreshWfcdFeed(
+					rejectingPuts(kvEnv, (key) => key === STATE_KEY),
+					{ now: NOW + 15 * MIN },
+				),
+			).rejects.toThrow('kv_put_failed');
+			const lost = (await env.ITEM_META.list({ prefix: `${DOC_PREFIX}Mods:` })).keys.map((key) => key.name);
+			expect(lost).toHaveLength(1);
+
+			// The retry builds different Mods rows.
+			variants.Mods = 'kept';
+			const results: string[] = [];
+			for (let step = 2; step < 12 && results.at(-1) !== 'built'; step += 1) results.push(await tick(NOW + step * 15 * MIN));
+			expect(results.at(-1)).toBe('built');
+			const live = Object.entries(await manifestCategories()).map(([category, entry]) => `${DOC_PREFIX}${category}:${entry.hash}`);
+			expect(live).not.toContain(lost[0]);
+			expect(await env.ITEM_META.get(lost[0])).not.toBeNull();
+
+			// The next hourly check finds it unnamed and starts its 48 hours.
+			const checkedAt = NOW + 4 * HOUR;
+			expect(await tick(checkedAt)).toBe('unchanged');
+			expect((await readJson(STATE_KEY))?.retired).toEqual([{ key: lost[0], at: checkedAt }]);
+			await tick(checkedAt + 47 * HOUR);
+			expect(await env.ITEM_META.get(lost[0])).not.toBeNull();
+			await tick(checkedAt + 49 * HOUR);
+			expect(await env.ITEM_META.get(lost[0])).toBeNull();
+			for (const key of live) expect(await env.ITEM_META.get(key)).not.toBeNull();
+			expect((await readJson(STATE_KEY))?.retired).toEqual([]);
 		});
 
 		it('ends the tick after a category body is cut off and carries on with the next category on the next tick', async () => {

@@ -31,6 +31,7 @@ import {
 const TICK_RAW_BUDGET_BYTES = 6 * 1024 * 1024;
 const RETIRE_AFTER_MS = 48 * 60 * 60 * 1000;
 const PURGES_PER_TICK = 20;
+const MAX_SWEEP_PAGES = 10;
 const ROUTE = 'wfcd-feed:refresh';
 
 type Category = WfcdFeedCategory;
@@ -53,8 +54,12 @@ interface Build {
 interface State {
 	checkedAt: number;
 	build?: Build;
-	/** Superseded doc keys, deleted once clients have had RETIRE_AFTER_MS to move to the new hash. */
-	retired: Array<{ key: string; at: number }>;
+	/**
+	 * Superseded doc keys, deleted once clients have had RETIRE_AFTER_MS to move to the new hash. A
+	 * provisional record is saved before the manifest that supersedes the doc is written, so its
+	 * `at` is not a deadline: the clock starts when the publish commits it.
+	 */
+	retired: Array<{ key: string; at: number; provisional?: true }>;
 }
 
 const docKey = (category: Category, hash: string) => `${WFCD_FEED_DOC_PREFIX}${category}:${hash}`;
@@ -76,7 +81,9 @@ function parseState(raw: Record<string, unknown> | null): State {
 	const state: State = { checkedAt: toFiniteNumber(raw?.checkedAt) ?? 0, retired: [] };
 	const retired: unknown[] = Array.isArray(raw?.retired) ? raw.retired : [];
 	for (const item of retired) {
-		if (isRecord(item) && typeof item.key === 'string' && typeof item.at === 'number') state.retired.push({ key: item.key, at: item.at });
+		if (isRecord(item) && typeof item.key === 'string' && typeof item.at === 'number') {
+			state.retired.push(item.provisional === true ? { key: item.key, at: item.at, provisional: true } : { key: item.key, at: item.at });
+		}
 	}
 	const build = raw?.build;
 	if (isRecord(build) && isWfcdVersion(build.version) && typeof build.publishedAt === 'string' && typeof build.startedAt === 'number') {
@@ -194,18 +201,55 @@ function composeEntries(build: Build, manifest: WfcdFeedManifest | null): Entrie
 }
 
 // Run before the manifest is replaced, and saved with the state of an earlier tick, so a failed later
-// write cannot lose the hashes to delete. Purging skips any doc the manifest still names.
-function retireSuperseded(state: State, entries: Entries, manifest: WfcdFeedManifest | null, now: number): void {
+// write cannot lose the hashes to delete. Purging skips any doc the manifest still names. The records
+// are provisional until the publish: the last build tick can come long before it, and the 48 hours
+// must not start before the manifest that replaces the doc is written.
+function retireSuperseded(state: State, entries: Entries, manifest: WfcdFeedManifest | null, now: number, provisional: boolean): void {
 	const live = new Set(WFCD_FEED_CATEGORIES.flatMap((category) => (entries[category] ? [docKey(category, entries[category].hash)] : [])));
 	for (const category of WFCD_FEED_CATEGORIES) {
 		const old = manifest?.categories[category];
 		const key = old && docKey(category, old.hash);
 		if (!key || live.has(key)) continue;
-		const known = state.retired.find((item) => item.key === key);
-		if (known) known.at = now;
-		else state.retired.push({ key, at: now });
+		const record = provisional ? { key, at: now, provisional: true as const } : { key, at: now };
+		const index = state.retired.findIndex((item) => item.key === key);
+		if (index >= 0) state.retired[index] = record;
+		else state.retired.push(record);
 	}
 	state.retired = state.retired.filter((item) => !live.has(item.key));
+}
+
+/** Starts the 48 hours of every provisional record: the manifest that replaces its doc is written now or already was. */
+function commitRetired(state: State, now: number): void {
+	state.retired = state.retired.map((item) => (item.provisional ? { key: item.key, at: now } : item));
+}
+
+// A doc is stored before any state records it, so an invocation that dies between the two leaves a doc that
+// nothing names, and a retry that fails or hashes differently never refers to it again. With no build in
+// progress every doc is the manifest's or already retired, so any other key under the prefix is such a leftover
+// that no client was ever pointed at. It is retired like a superseded doc. A missing manifest skips the sweep,
+// because it may be unreadable rather than absent.
+async function retireOrphans(env: Env, state: State, manifest: WfcdFeedManifest | null, now: number): Promise<void> {
+	if (!manifest) return;
+	const named = new Set(state.retired.map((item) => item.key));
+	for (const category of WFCD_FEED_CATEGORIES) {
+		const entry = manifest.categories[category];
+		if (entry) named.add(docKey(category, entry.hash));
+	}
+	try {
+		let cursor: string | undefined;
+		for (let page = 0; page < MAX_SWEEP_PAGES; page += 1) {
+			const listed = await env.ITEM_META.list({ prefix: WFCD_FEED_DOC_PREFIX, cursor });
+			for (const { name } of listed.keys) {
+				if (named.has(name)) continue;
+				named.add(name);
+				state.retired.push({ key: name, at: now });
+			}
+			if (listed.list_complete) return;
+			cursor = listed.cursor;
+		}
+	} catch (err) {
+		logEvent({ type: 'error', route: ROUTE, status: 500, error: err instanceof Error ? err.message : 'unknown_error', source: 'sweep' });
+	}
 }
 
 async function runBuild(env: Env, state: State, build: Build, manifest: WfcdFeedManifest | null, now: number): Promise<Result> {
@@ -233,7 +277,8 @@ async function runBuild(env: Env, state: State, build: Build, manifest: WfcdFeed
 		if (guard === 'single') break;
 	}
 	// The publish waits for its own tick, which checks the release again; the superseded docs are recorded now.
-	if (!build.pending.length && Object.keys(build.done).length) retireSuperseded(state, composeEntries(build, manifest), manifest, now);
+	if (!build.pending.length && Object.keys(build.done).length)
+		retireSuperseded(state, composeEntries(build, manifest), manifest, now, true);
 	return 'building';
 }
 
@@ -251,7 +296,8 @@ async function publish(env: Env, state: State, build: Build, manifest: WfcdFeedM
 		categories,
 	});
 	const etag = `"m-${await sha256Hex(value)}"`;
-	retireSuperseded(state, categories, manifest, now);
+	retireSuperseded(state, categories, manifest, now, false);
+	commitRetired(state, now);
 	await env.ITEM_META.put(WFCD_FEED_MANIFEST_KEY, value, { metadata: { etag } });
 	logEvent({ type: 'cron', route: ROUTE, status: 200, count: doneCount, dropped: build.dropped, failed: build.failed.length });
 	return 'built';
@@ -307,6 +353,7 @@ async function finishBuild(env: Env, state: State, build: Build, manifest: WfcdF
 		),
 	);
 	state.retired = state.retired.filter((item) => !held.has(item.key));
+	commitRetired(state, now);
 	for (const category of WFCD_FEED_CATEGORIES) {
 		const entry = build.done[category];
 		const key = entry && docKey(category, entry.hash);
@@ -333,9 +380,34 @@ export async function refreshWfcdFeed(env: Env, options: { now?: number; force?:
 			if (entry) referenced.add(docKey(category, entry.hash));
 		}
 	}
-	const expired = state.retired.filter((item) => item.at < now - RETIRE_AFTER_MS && !referenced.has(item.key)).slice(0, PURGES_PER_TICK);
-	await Promise.all(expired.map((item) => env.ITEM_META.delete(item.key)));
-	state.retired = state.retired.filter((item) => !expired.includes(item));
+	// A provisional record has no deadline while a build is in progress, since the publish may be ahead. Without
+	// one, the manifest that replaced the doc is the stored one or older, so its time is the earliest the doc retired.
+	const manifestAt = manifest ? Date.parse(manifest.generatedAt) : Number.NaN;
+	const retiredAt = (item: State['retired'][number]) => (item.provisional ? (state.build ? Number.NaN : manifestAt) : item.at);
+	const expired = state.retired
+		.filter((item) => retiredAt(item) < now - RETIRE_AFTER_MS && !referenced.has(item.key))
+		.slice(0, PURGES_PER_TICK);
+	const deleted = new Set<string>();
+	// Best effort, like the archive cleanup: a delete that fails stays recorded for a later tick and does not stop the feed work.
+	await Promise.all(
+		expired.map(async (item) => {
+			try {
+				await env.ITEM_META.delete(item.key);
+				deleted.add(item.key);
+			} catch (err) {
+				logEvent({
+					type: 'error',
+					route: ROUTE,
+					status: 500,
+					error: err instanceof Error ? err.message : 'unknown_error',
+					source: item.key,
+				});
+			}
+		}),
+	);
+	// Failed records go behind the rest so a persistent failure cannot take every purge slot of every tick.
+	const remaining = state.retired.filter((item) => !deleted.has(item.key));
+	state.retired = [...remaining.filter((item) => !expired.includes(item)), ...remaining.filter((item) => expired.includes(item))];
 
 	let result: Result = 'skipped';
 	let dirty = expired.length > 0;
@@ -345,6 +417,7 @@ export async function refreshWfcdFeed(env: Env, options: { now?: number; force?:
 			: await finishBuild(env, state, state.build, manifest, now);
 		dirty = true;
 	} else if (options.force || state.checkedAt > now || now - state.checkedAt >= CHECK_INTERVAL_MS) {
+		await retireOrphans(env, state, manifest, now);
 		result = await checkRelease(env, state, manifest, now);
 		dirty = true;
 	}
