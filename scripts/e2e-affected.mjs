@@ -16,14 +16,23 @@ const FIXTURES_DIR = "tests/fixtures/";
 // Always run when the app changes: it boots every window once.
 export const BASELINE_SPECS = ["e2e/smoke.spec.ts"];
 
+// Screenshot comparisons of the whole UI; any markup or style change can move them.
+export const VISUAL_SPECS = ["e2e/visual-baselines.spec.ts"];
+
 // Specs for paths no spec is named after. startup-fallback loads the built main
-// process at runtime, so no import points at it.
+// process at runtime, so no import points at it; the startup scenario also writes
+// main-window-state.json for it.
 export const PATH_SPECS = [
   [
-    /^src\/i18n\//,
+    /^src\/(i18n\/|lib\/i18n\.ts$)/,
     ["e2e/lang-check.spec.ts", "e2e/overlay-lang.spec.ts", "e2e/overlay-lang-windows.spec.ts"],
   ],
-  [/^main\.ts$/, ["e2e/startup-fallback.spec.ts"]],
+  [/^(main|services\/mainWindowState)\.ts$/, ["e2e/startup-fallback.spec.ts"]],
+  // applyTheme writes the CSS variables (font size, colours) every window lays out from.
+  [
+    /^(src\/lib\/theme\/|src\/stores\/theme\.ts$)/,
+    ["e2e/text-scale-layout.spec.ts", ...VISUAL_SPECS],
+  ],
   // The bell count and the update pill live in the status bar.
   [
     /^src\/components\/StatusBar\.svelte$/,
@@ -44,10 +53,13 @@ export const PATH_SPECS = [
   ],
   // docs-links asserts these pages exist.
   [/^docs\/features\//, ["e2e/docs-links.spec.ts"]],
+  // relic-data-update checks downloaded relic data against the bundled WFCD data, so
+  // the bundle reader and the WFCD feed and config files go to it.
+  [
+    /^(services\/(bundledGameData|wfcd[A-Za-z]*)|config\/shared\/wfcd[A-Za-z]*)\.ts$/,
+    ["e2e/relic-data-update.spec.ts"],
+  ],
 ];
-
-// Screenshot comparisons of the whole UI; any markup or style change can move them.
-export const VISUAL_SPECS = ["e2e/visual-baselines.spec.ts"];
 
 // Overlay previews are captured from these: renderer pages plus the preview loader.
 const VISUAL_PATH_RE = /^(renderer\/.+\.(html|js|css)|services\/overlayPreview\.ts)$/;
@@ -407,14 +419,26 @@ export function pushDiffBase({
     : { full: `remote tip ${remoteSha.slice(0, 8)} is not in this clone` };
 }
 
+const lines = (output) => output.split("\n").filter(Boolean);
+
+/** Tracked changes plus untracked files, which `git diff` leaves out. */
+export function workingTreeFiles(diffOutput, untrackedOutput) {
+  return [...new Set([...lines(diffOutput), ...lines(untrackedOutput)])];
+}
+
 /** Changed files and a description of the range they came from. */
 function changedFiles({ base, pushRefs, pushRemote }) {
   const files = new Set();
   const ranges = [];
   const addDiff = (...args) => {
-    for (const file of git("diff", "--name-only", "--no-renames", ...args).split("\n")) {
-      if (file) files.add(file);
+    for (const file of lines(git("diff", "--name-only", "--no-renames", ...args))) {
+      files.add(file);
     }
+  };
+  const addWorkingTree = (from) => {
+    const diff = git("diff", "--name-only", "--no-renames", from);
+    const untracked = git("ls-files", "--others", "--exclude-standard");
+    for (const file of workingTreeFiles(diff, untracked)) files.add(file);
   };
 
   const pushes = (pushRefs ?? "")
@@ -424,8 +448,10 @@ function changedFiles({ base, pushRefs, pushRemote }) {
 
   if (base) {
     const mergeBase = git("merge-base", base, "HEAD");
-    addDiff(mergeBase);
-    ranges.push(`${base} (merge base ${mergeBase.slice(0, 8)}) to the working tree`);
+    addWorkingTree(mergeBase);
+    ranges.push(
+      `${base} (merge base ${mergeBase.slice(0, 8)}) to the working tree and untracked files`,
+    );
   } else if (pushes.length > 0) {
     if (!pushRemote) {
       return { files: undefined, ranges: ["pushed refs with no E2E_PUSH_REMOTE set"] };
@@ -448,8 +474,10 @@ function changedFiles({ base, pushRefs, pushRemote }) {
   } else {
     const nearest = nearestMainBase("HEAD");
     if (!nearest) return { files: undefined, ranges: ["no main branch found"] };
-    addDiff(nearest.mergeBase);
-    ranges.push(`${nearest.ref} (merge base ${nearest.mergeBase.slice(0, 8)}) to the working tree`);
+    addWorkingTree(nearest.mergeBase);
+    ranges.push(
+      `${nearest.ref} (merge base ${nearest.mergeBase.slice(0, 8)}) to the working tree and untracked files`,
+    );
   }
   return { files: [...files], ranges };
 }

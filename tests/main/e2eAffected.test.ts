@@ -16,6 +16,7 @@ const {
   specKeywords,
   pathWords,
   pushDiffBase,
+  workingTreeFiles,
   PATH_SPECS,
   BASELINE_SPECS,
   VISUAL_SPECS,
@@ -34,6 +35,7 @@ const {
     remoteKnown: boolean;
     destinationMergeBase: string | undefined;
   }) => PushBase;
+  workingTreeFiles: (diffOutput: string, untrackedOutput: string) => string[];
   PATH_SPECS: [RegExp, string[]][];
   BASELINE_SPECS: string[];
   VISUAL_SPECS: string[];
@@ -61,6 +63,7 @@ const SPECS = [
   "e2e/notification-history.spec.ts",
   "e2e/text-scale-layout.spec.ts",
   "e2e/overlay-opacity.spec.ts",
+  "e2e/relic-data-update.spec.ts",
   "e2e/sub/nested.spec.ts",
 ];
 
@@ -143,6 +146,17 @@ describe("e2e-affected spec selection", () => {
 
   it("sends a translation file to the overlay language specs too", () => {
     const plan = selectSpecs(["src/i18n/de.json"], SPECS, read);
+    expect(plan.specs).toEqual(
+      expect.arrayContaining([
+        "e2e/lang-check.spec.ts",
+        "e2e/overlay-lang.spec.ts",
+        "e2e/overlay-lang-windows.spec.ts",
+      ]),
+    );
+  });
+
+  it("sends the locale loader to the language specs", () => {
+    const plan = selectSpecs(["src/lib/i18n.ts"], SPECS, read);
     expect(plan.specs).toEqual(
       expect.arrayContaining([
         "e2e/lang-check.spec.ts",
@@ -240,6 +254,22 @@ describe("e2e-affected spec selection", () => {
     expect(plan.reasons.some((reason) => reason.startsWith("no spec named after"))).toBe(false);
   });
 
+  it("sends the main window state module to the startup fallback spec", () => {
+    const plan = selectSpecs(["services/mainWindowState.ts"], SPECS, read);
+    expect(plan.mode).toBe("some");
+    expect(plan.specs).toContain("e2e/startup-fallback.spec.ts");
+  });
+
+  it("sends theme code to the text scale and visual baseline specs", () => {
+    for (const file of ["src/lib/theme/applyTheme.ts", "src/stores/theme.ts"]) {
+      const plan = selectSpecs([file], SPECS, read);
+      expect(plan.mode, file).toBe("some");
+      expect(plan.specs, file).toEqual(
+        expect.arrayContaining(["e2e/text-scale-layout.spec.ts", "e2e/visual-baselines.spec.ts"]),
+      );
+    }
+  });
+
   it("sends stats view changes to the tracking performance spec", () => {
     for (const file of ["src/views/StatsView.svelte", "src/components/stats/Chart.svelte"]) {
       expect(selectSpecs([file], SPECS, read).specs, file).toContain(
@@ -252,6 +282,25 @@ describe("e2e-affected spec selection", () => {
     const plan = selectSpecs(["src/components/StatusBar.svelte"], SPECS, read);
     expect(plan.specs).toEqual(
       expect.arrayContaining(["e2e/notification-history.spec.ts", "e2e/text-scale-layout.spec.ts"]),
+    );
+  });
+
+  it("sends the bundled game data and WFCD feed files to the relic data update spec", () => {
+    for (const file of [
+      "services/bundledGameData.ts",
+      "services/wfcdFeedUpdate.ts",
+      "services/wfcdFeedVerify.ts",
+      "services/wfcdFeedWorker.ts",
+      "config/shared/wfcdCategories.ts",
+      "services/relicDataUpdate.ts",
+      "services/relicService.ts",
+    ]) {
+      expect(selectSpecs([file], SPECS, read).specs, file).toContain(
+        "e2e/relic-data-update.spec.ts",
+      );
+    }
+    expect(selectSpecs(["services/publicExportSource.ts"], SPECS, read).specs).not.toContain(
+      "e2e/relic-data-update.spec.ts",
     );
   });
 
@@ -415,6 +464,25 @@ describe("e2e-affected spec selection", () => {
     expect(below.mode).toBe("some");
     expect(below.specs).toHaveLength(39);
     expect(selectSpecs(["services/marketAlerts.ts"], specsWith(39), empty).mode).toBe("full");
+  });
+});
+
+describe("e2e-affected working tree files", () => {
+  it("adds untracked files to the diff, once each", () => {
+    expect(workingTreeFiles("a.ts\nb.ts", "b.ts\ne2e/new.spec.ts")).toEqual([
+      "a.ts",
+      "b.ts",
+      "e2e/new.spec.ts",
+    ]);
+    expect(workingTreeFiles("", "")).toEqual([]);
+  });
+
+  it("selects an untracked spec that is the only change", () => {
+    const specs = [...SPECS, "e2e/brand-new.spec.ts"];
+    const files = workingTreeFiles("", "e2e/brand-new.spec.ts");
+    const plan = selectSpecs(files, specs, (file) => (specs.includes(file) ? "" : undefined));
+    expect(plan.mode).toBe("some");
+    expect(plan.specs).toContain("e2e/brand-new.spec.ts");
   });
 });
 
