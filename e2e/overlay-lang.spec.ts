@@ -20,7 +20,7 @@ test("the reward overlay speaks the stored language and follows a live switch", 
     await page.evaluate(() => window.api.simulateRelicTrigger());
     // The planner window is warmed on boot from the same file, so the reward
     // window is the one without a mode parameter.
-    const overlay = await overlayWindow(harness, "renderer/overlay.html", "planner");
+    const overlay = await overlayWindow(harness, "renderer/overlay.html", "mode=planner");
 
     await expect(overlay.locator("#scanning-text")).toHaveText("Lese Belohnungsbildschirm...", {
       timeout: 30_000,

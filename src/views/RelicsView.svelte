@@ -65,16 +65,19 @@
     varziaRelicKeysFromWorldState,
   } from "../lib/relic/relicNeed.js";
   import { defaultSortDirection } from "../lib/filters.js";
-  import { foundryBuildProducts } from "../lib/inventory/foundryResources.js";
-  import { buildMasteryLookup } from "../lib/masteryLookup.js";
   import {
     isRewardNeeded,
     rewardMark as rewardMarkIn,
     type RewardMark,
     type RewardNeedContext,
   } from "../lib/relic/rewardNeed.js";
+  import {
+    buildRewardGameRefsBySlug,
+    buildRewardNeedContext,
+    normalizeRewardSlug,
+    rewardLookupNameKeys,
+  } from "../lib/relic/rewardNeedContext.js";
   import { inventorySafetyContext } from "../stores/inventorySafety.js";
-  import { stripQuantityPrefix } from "../../config/shared/quantityPrefix.js";
   import {
     RELIC_OWNED_ABOVE_STEPS,
     relicOwnedCountForMode,
@@ -84,7 +87,6 @@
     type RelicPlannerFilters,
   } from "../../config/shared/relicPlannerView.js";
   import { sortRelicRewards } from "../../config/shared/relicRewardOrder.js";
-  import type { ParsedItem } from "../types/inventory.js";
   import type { RelicGroup, RelicQuality, RelicReward } from "../types/relics.js";
   import type {
     RelicOwnershipMode,
@@ -176,31 +178,6 @@
 
   const RELIC_QUALITY_COLUMNS = QUALITY_MODES;
   const RELIC_PREVIEW_REWARD_LIMIT = 6;
-
-  function normalizeOwnedRewardName(value: string): string {
-    const keys = rewardLookupNameKeys(value);
-    return keys[keys.length - 1] ?? "";
-  }
-
-  // Relic rewards carry the count in the name ("2X Forma Blueprint", "1200X Kuva").
-  function normalizeRewardLookupName(value: string): string {
-    const normalized = stripQuantityPrefix(value)
-      .toLowerCase()
-      .replace(/[’']/g, "")
-      .replace(/[^a-z0-9]+/g, " ")
-      .trim();
-
-    if (normalized === "riven silver") return "riven sliver";
-    return normalized;
-  }
-
-  function rewardLookupNameKeys(value: string): string[] {
-    const nameKey = normalizeRewardLookupName(value);
-    if (!nameKey) return [];
-
-    const withoutBlueprint = nameKey.replace(/ blueprint$/i, "");
-    return withoutBlueprint !== nameKey ? [nameKey, withoutBlueprint] : [nameKey];
-  }
 
   function addRewardIconName(
     iconsByName: Record<string, string>,
@@ -325,8 +302,6 @@
   let loading = false;
   let errorKey: MessageKey | null = null;
   let ownedModeSelectedQualityByGroup: Record<string, RelicQuality> = {};
-  let ownedRewardInternalNames: Record<string, true> = {};
-  let ownedRewardNames: Record<string, true> = {};
   let rewardGameRefBySlug: Record<string, string> = {};
   let rewardIconBySlug: Record<string, string> = {};
   let rewardIconByName: Record<string, string> = {};
@@ -425,14 +400,14 @@
     });
   }
 
-  $: needContext = {
+  $: rewardGameRefBySlug = buildRewardGameRefsBySlug($wfmItems);
+  $: needContext = buildRewardNeedContext({
     safety: $inventorySafetyContext,
-    building: foundryBuildProducts($foundryData),
-    mastery: buildMasteryLookup($masteryData).byUniqueName,
-    uniqueNameOf: (reward: RelicReward) => rewardUniqueName(reward, rewardGameRefBySlug),
-    ownedByName: (reward: RelicReward) =>
-      isOwnedRewardIn(reward, rewardGameRefBySlug, ownedRewardInternalNames, ownedRewardNames),
-  } satisfies RewardNeedContext;
+    foundry: $foundryData,
+    masteryData: $masteryData,
+    parsedItems: $parsedItems,
+    gameRefBySlug: rewardGameRefBySlug,
+  });
 
   $: hasInventory = Boolean($inventoryData);
   $: effectiveSort = effectiveRelicSortMode($relicViewState.sortMode, hasInventory);
@@ -546,37 +521,6 @@
     return [];
   }
 
-  function rewardSlug(reward: RelicReward): string {
-    return typeof reward.urlName === "string" && reward.urlName.trim().length > 0
-      ? reward.urlName.trim().toLowerCase()
-      : "";
-  }
-
-  function rewardUniqueName(
-    reward: RelicReward,
-    gameRefBySlug: Record<string, string>,
-  ): string | null {
-    if (typeof reward.uniqueName === "string" && reward.uniqueName.trim().length > 0) {
-      return reward.uniqueName.trim();
-    }
-    const slug = rewardSlug(reward);
-    return (slug ? gameRefBySlug[slug] : "") || null;
-  }
-
-  function isOwnedRewardIn(
-    reward: RelicReward,
-    gameRefBySlug: Record<string, string>,
-    internalNames: Record<string, true>,
-    names: Record<string, true>,
-  ): boolean {
-    const slug = rewardSlug(reward);
-    const gameRef = slug ? gameRefBySlug[slug] : "";
-    if (gameRef && internalNames[gameRef]) {
-      return true;
-    }
-    return Boolean(names[normalizeOwnedRewardName(reward.name)]);
-  }
-
   function makeRewardMark(context: RewardNeedContext): (reward: RelicReward) => RewardMark {
     return (reward) => rewardMarkIn(reward, context);
   }
@@ -585,7 +529,7 @@
   $: rewardMark = makeRewardMark(needContext);
 
   function rewardIconSrc(reward: RelicReward): string | null {
-    const slug = rewardSlug(reward);
+    const slug = normalizeRewardSlug(reward.urlName);
 
     if (slug) {
       const gameRef = rewardGameRefBySlug[slug];
@@ -624,25 +568,6 @@
   $: rewardTooltip = makeRewardTooltip($tr);
 
   $: {
-    const nextInternalNames: Record<string, true> = {};
-    const nextNames: Record<string, true> = {};
-    for (const item of ($parsedItems || []) as ParsedItem[]) {
-      if ((item.amount ?? 1) <= 0) continue;
-
-      if (typeof item.internalName === "string" && item.internalName.trim().length > 0) {
-        nextInternalNames[item.internalName] = true;
-      }
-
-      if (typeof item.name === "string" && item.name.trim().length > 0) {
-        nextNames[normalizeOwnedRewardName(item.name)] = true;
-      }
-    }
-    ownedRewardInternalNames = nextInternalNames;
-    ownedRewardNames = nextNames;
-  }
-
-  $: {
-    const nextGameRefBySlug: Record<string, string> = {};
     const nextBySlug: Record<string, string> = {};
     const nextByName: Record<string, string> = {};
 
@@ -652,20 +577,12 @@
 
     for (const entry of Object.values($wfmItems || {})) {
       if (!entry || typeof entry !== "object") continue;
-      const slug = typeof entry.url_name === "string" ? entry.url_name.trim().toLowerCase() : "";
-      const gameRef =
-        typeof entry.gameRef === "string" && entry.gameRef.trim().length > 0
-          ? entry.gameRef.trim()
-          : "";
+      const slug = normalizeRewardSlug(entry.url_name);
       const icon =
         typeof entry.icon === "string" && entry.icon.trim().length > 0 ? entry.icon : null;
       const thumb =
         typeof entry.thumb === "string" && entry.thumb.trim().length > 0 ? entry.thumb : null;
       const src = icon || thumb;
-
-      if (slug && gameRef && !nextGameRefBySlug[slug]) {
-        nextGameRefBySlug[slug] = gameRef;
-      }
 
       if (src && slug && !nextBySlug[slug]) {
         nextBySlug[slug] = src;
@@ -673,7 +590,6 @@
 
       addRewardIconName(nextByName, entry.item_name, src);
     }
-    rewardGameRefBySlug = nextGameRefBySlug;
     rewardIconBySlug = nextBySlug;
     rewardIconByName = nextByName;
   }

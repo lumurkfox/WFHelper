@@ -108,7 +108,7 @@ async function rewardWindowCount(harness: ElectronTestHarness): Promise<number> 
     ({ BrowserWindow }) =>
       BrowserWindow.getAllWindows().filter((window) => {
         const url = window.webContents.getURL();
-        return url.includes("renderer/overlay.html") && !url.includes("planner");
+        return url.includes("renderer/overlay.html") && !url.includes("mode=planner");
       }).length,
   );
 }
@@ -700,7 +700,7 @@ test("saved reward fields survive a fresh process, live prices and language chan
       });
     });
     await harness.page.evaluate(() => window.api.toggleOverlay());
-    const overlay = await overlayWindow(harness, "renderer/overlay.html", "planner");
+    const overlay = await overlayWindow(harness, "renderer/overlay.html", "mode=planner");
     await expect
       .poll(async () => (await readState(overlay)).layout)
       .toEqual(normalizeOverlayLayout("reward", layout));
@@ -715,7 +715,7 @@ test("saved reward fields survive a fresh process, live prices and language chan
     await evaluateInMain(harness.app, ({ BrowserWindow }) => {
       const win = BrowserWindow.getAllWindows().find((candidate) => {
         const url = candidate.webContents.getURL();
-        return url.includes("renderer/overlay.html") && !url.includes("planner");
+        return url.includes("renderer/overlay.html") && !url.includes("mode=planner");
       });
       win?.webContents.send(
         "relic-reward-items",
@@ -879,7 +879,7 @@ async function showLiveRewards(
     });
   });
   await harness.page.evaluate(() => window.api.toggleOverlay());
-  const live = await overlayWindow(harness, "renderer/overlay.html", "planner");
+  const live = await overlayWindow(harness, "renderer/overlay.html", "mode=planner");
   await expect(live.locator('[data-reward-field="slotLabel"]').first()).toBeAttached();
   await evaluateInMain(
     harness.app,
@@ -887,7 +887,7 @@ async function showLiveRewards(
       BrowserWindow.getAllWindows()
         .find((candidate) => {
           const url = candidate.webContents.getURL();
-          return url.includes("renderer/overlay.html") && !url.includes("planner");
+          return url.includes("renderer/overlay.html") && !url.includes("mode=planner");
         })
         ?.webContents.send("relic-reward-items", payload);
     },
