@@ -5,7 +5,7 @@
   import SegmentedControl from "../SegmentedControl.svelte";
   import ThemedPanel from "../ThemedPanel.svelte";
   import { CREDITS_ICON_URL } from "../../lib/assetUrls.js";
-  import { formatNumber } from "../../lib/format.js";
+  import { formatNumber, formatOwnedNeeded } from "../../lib/format.js";
   import { itemLabel } from "../../lib/itemLabel.js";
   import { locale, tr } from "../../lib/i18n.js";
   import { buildItemNameIndex } from "../../lib/componentResolution.js";
@@ -13,10 +13,12 @@
     groupPlannedItems,
     missingOnly,
     plannerModalTarget,
+    plannerMaterialRows,
     plannerPartState,
     unfinishedParts,
     type MasteryPlan,
     type PlannedItem,
+    type PlannerMaterialRow,
     type PlannerSort,
   } from "../../lib/masteryPlanner.js";
   import { masteryCraftableCount, masteryPartCounts } from "../../lib/masteryRoadmap.js";
@@ -35,56 +37,24 @@
 
   let { plan, sort, onSort, onUnpin, onOpenItem, onOpenComponent }: Props = $props();
 
-  interface MaterialRow {
-    key: string;
-    label: string;
-    iconUrl?: string;
-    owned: number;
-    needed: number;
-    missing: number;
-  }
-
   const MATERIAL_CHIP_LIMIT = 4;
 
   let showCovered = $state(false);
   let expandedMaterials = $state<Record<string, boolean>>({});
 
   const groups = $derived(groupPlannedItems(plan.items, sort, itemLabel));
-  const shortTotals = $derived(missingOnly(plan.totals));
-  const visibleTotals = $derived(showCovered ? plan.totals : shortTotals);
   const credits = $derived(creditsRow(plan.totalCredits, $inventoryData));
-  const creditsVisible = $derived(credits.needed > 0 && (showCovered || credits.missing > 0));
-  const sortedRows: MaterialRow[] = $derived(
-    [
-      ...visibleTotals.map((row) => ({
-        key: row.uniqueName,
-        label: itemLabel(row),
-        owned: row.owned,
-        needed: row.needed,
-        missing: row.missing,
-      })),
-      ...(creditsVisible
-        ? [
-            {
-              key: "credits",
-              label: $tr("common.credits"),
-              iconUrl: CREDITS_ICON_URL,
-              owned: credits.owned,
-              needed: credits.needed,
-              missing: credits.missing,
-            },
-          ]
-        : []),
-    ].sort((a, b) => {
-      if (a.missing > 0 !== b.missing > 0) return a.missing > 0 ? -1 : 1;
-      if (a.missing > 0) return missingShare(b) - missingShare(a);
-      return a.label.localeCompare(b.label);
+  const materials = $derived(
+    plannerMaterialRows(plan.totals, credits, {
+      showCovered,
+      label: itemLabel,
+      creditsLabel: $tr("common.credits"),
+      creditsIconUrl: CREDITS_ICON_URL,
     }),
   );
-  const hiddenRows = $derived(
-    plan.totals.length - shortTotals.length + (credits.needed > 0 && credits.missing <= 0 ? 1 : 0),
-  );
-  const allRowCount = $derived(plan.totals.length + (credits.needed > 0 ? 1 : 0));
+  const sortedRows = $derived(materials.rows);
+  const hiddenRows = $derived(materials.hiddenCount);
+  const allRowCount = $derived(materials.allCount);
   const plannedXp = $derived(plan.items.reduce((sum, item) => sum + item.masteryXpRemaining, 0));
   const sortOptions = $derived([
     { value: "mastery_xp" as const, label: $tr("mastery.sort.masteryXp") },
@@ -92,11 +62,7 @@
     { value: "name" as const, label: $tr("common.name") },
   ]);
 
-  function missingShare(row: { missing: number; needed: number }): number {
-    return row.needed > 0 ? row.missing / row.needed : 0;
-  }
-
-  function coveredPercent(row: { owned: number; needed: number; missing: number }): number {
+  function coveredPercent(row: PlannerMaterialRow): number {
     if (row.missing <= 0) return 100;
     const fraction = row.needed > 0 ? Math.max(0, Math.min(1, row.owned / row.needed)) : 1;
     return Math.floor(fraction * 100);
@@ -121,31 +87,39 @@
   }
 </script>
 
-{#snippet materialBar(row: MaterialRow)}
+{#snippet materialBar(row: PlannerMaterialRow)}
   {@const percent = coveredPercent(row)}
+  {@const pair = row.known ? formatOwnedNeeded(row.owned, row.needed, $locale) : null}
   {@const shortfall =
     row.missing > 0 ? `\n${$tr("common.missing")} ${row.missing.toLocaleString($locale)}` : ""}
-  {@const detail = `${row.label}\n${row.owned.toLocaleString($locale)} / ${row.needed.toLocaleString($locale)}${shortfall}`}
+  {@const amounts = row.known
+    ? `${row.owned.toLocaleString($locale)} / ${row.needed.toLocaleString($locale)}`
+    : row.needed.toLocaleString($locale)}
+  {@const detail = `${row.label}\n${amounts}${shortfall}`}
   <div
     class="material-bar relative flex min-w-0 items-center gap-2 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 py-1.5"
     role="img"
     aria-label={detail}
     title={detail}
   >
-    <span class="material-bar__fill" class:covered={row.missing <= 0} style="width: {percent}%"
-    ></span>
+    {#if row.known}
+      <span class="material-bar__fill" class:covered={row.missing <= 0} style="width: {percent}%"
+      ></span>
+    {/if}
     {#if row.iconUrl}
       <img src={row.iconUrl} alt="" class="relative h-4 w-4 shrink-0 object-contain" />
     {/if}
     <span class="relative min-w-0 flex-1 truncate text-xs text-text-primary">{row.label}</span>
     <span
       class="material-bar__value relative w-[6.25rem] shrink-0 text-right text-xs tabular-nums text-text-primary"
-      >{formatNumber(row.owned, $locale)} / {formatNumber(row.needed, $locale)}</span
+      >{pair ? `${pair.owned} / ${pair.needed}` : formatNumber(row.needed, $locale)}</span
     >
-    <span
-      class="material-bar__value relative w-[2.75rem] shrink-0 text-right font-display text-xs tabular-nums text-text-primary"
-      >{percent}%</span
-    >
+    {#if row.known}
+      <span
+        class="material-bar__value relative w-[2.75rem] shrink-0 text-right font-display text-xs tabular-nums text-text-primary"
+        >{percent}%</span
+      >
+    {/if}
   </div>
 {/snippet}
 

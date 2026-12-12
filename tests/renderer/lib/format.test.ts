@@ -4,6 +4,7 @@ import {
   cycleTimeDisplay,
   formatBuildTime,
   formatNumber,
+  formatOwnedNeeded,
   formatTimeRemaining,
   nextDailyResetUtc,
   nextWeeklyResetUtc,
@@ -55,6 +56,35 @@ describe("format helpers", () => {
     expect(formatNumber(999_950)).toBe("1M");
     expect(formatNumber(1_000_000)).toBe("1M");
     expect(formatNumber(1_100_000)).toBe("1.1M");
+  });
+
+  it("pairs owned and needed without letting compact forms hide a shortfall", () => {
+    // Just below, just above: both compact to "50K", so spell the pair out.
+    expect(formatOwnedNeeded(49_999, 50_000, "en-US")).toEqual({
+      owned: "49,999",
+      needed: "50,000",
+    });
+    expect(formatOwnedNeeded(50_001, 50_000, "en-US")).toEqual({
+      owned: "50,001",
+      needed: "50,000",
+    });
+    expect(formatOwnedNeeded(24_999, 25_000, "en-US")).toEqual({
+      owned: "24,999",
+      needed: "25,000",
+    });
+    expect(formatOwnedNeeded(29_999, 30_000, "en-US")).toEqual({
+      owned: "29,999",
+      needed: "30,000",
+    });
+    // Equal values and far-apart values keep the compact form.
+    expect(formatOwnedNeeded(50_000, 50_000, "en-US")).toEqual({ owned: "50K", needed: "50K" });
+    expect(formatOwnedNeeded(15_328_594, 50_000, "en-US")).toEqual({
+      owned: "15.3M",
+      needed: "50K",
+    });
+    // Below the compact threshold nothing changes.
+    expect(formatOwnedNeeded(4, 5, "en-US")).toEqual({ owned: "4", needed: "5" });
+    expect(formatOwnedNeeded(1_234, 9_999, "en-US")).toEqual({ owned: "1,234", needed: "9,999" });
   });
 
   it("formats remaining duration for foundry cards", () => {

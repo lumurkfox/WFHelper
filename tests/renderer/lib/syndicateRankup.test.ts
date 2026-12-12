@@ -5,6 +5,7 @@ import { withoutFoundryPending } from "../../../config/shared/foundryPending.js"
 import {
   aggregateNeeds,
   alignmentConflicts,
+  creditsRow,
   dailyStandingCap,
   planSteps,
   syndicateStatus,
@@ -286,7 +287,24 @@ describe("aggregateNeeds", () => {
 
   it("compares credits against the account balance", () => {
     const needs = aggregateNeeds([plan(ARBITERS, 3)], INVENTORY, OWNED);
-    expect(needs.credits).toEqual({ needed: 100000, owned: 120000, missing: 0 });
+    expect(needs.credits).toEqual({
+      needed: 100000,
+      owned: 120000,
+      missing: 0,
+      known: true,
+    });
+  });
+
+  it("flags the credit balance as unknown when the payload has none", () => {
+    for (const inv of [null, {}, { RegularCredits: "nope" }, { RegularCredits: [] }]) {
+      const needs = aggregateNeeds([plan(ARBITERS, 3)], inv as RawInventoryData | null, OWNED);
+      expect(needs.credits).toEqual({ needed: 100000, owned: 0, missing: 100000, known: false });
+    }
+  });
+
+  it("treats an explicit zero balance as known", () => {
+    const needs = aggregateNeeds([plan(ARBITERS, 3)], { RegularCredits: 0 }, OWNED);
+    expect(needs.credits).toEqual({ needed: 100000, owned: 0, missing: 100000, known: true });
   });
 
   it("merges the aligned syndicates into one shared standing pool", () => {
@@ -383,6 +401,28 @@ describe("aggregateNeeds ownership source", () => {
     const single: RawInventoryData = { ...INVENTORY, MiscItems: [{ ItemType: GALLIUM }] };
     const needs = aggregateNeeds([plan(ENTRATI, 1)], single, ownership(single));
     expect(needs.items[0]).toMatchObject({ itemType: GALLIUM, needed: 4, owned: 1, missing: 3 });
+  });
+});
+
+describe("creditsRow known flag", () => {
+  it("is false for a missing or unreadable balance", () => {
+    expect(creditsRow(50000, null).known).toBe(false);
+    expect(creditsRow(50000, {}).known).toBe(false);
+    expect(creditsRow(50000, { RegularCredits: "" }).known).toBe(false);
+    expect(creditsRow(50000, { RegularCredits: "nope" }).known).toBe(false);
+    expect(creditsRow(50000, { RegularCredits: { $numberLong: "x" } }).known).toBe(false);
+  });
+
+  it("is true for an explicit zero, a numeric string and a boxed number", () => {
+    expect(creditsRow(50000, { RegularCredits: 0 })).toMatchObject({ owned: 0, known: true });
+    expect(creditsRow(50000, { RegularCredits: "1200" })).toMatchObject({
+      owned: 1200,
+      known: true,
+    });
+    expect(creditsRow(50000, { RegularCredits: { $numberLong: "90000" } })).toMatchObject({
+      owned: 90000,
+      known: true,
+    });
   });
 });
 

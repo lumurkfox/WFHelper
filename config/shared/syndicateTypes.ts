@@ -34,6 +34,10 @@ interface SyndicateTitle {
 /** Game-language names by tag; titles are keyed by rank level. */
 export type SyndicateNames = Record<string, { name: string; titles: Record<string, string> }>;
 
+/** In-game name a syndicate gives the credits in its sacrifice. Fornax calls
+ *  them Bits: same balance, its own label and coin. */
+type SyndicateCostCurrency = "credits" | "bits";
+
 export interface SyndicateMeta {
   tag: string;
   name: string;
@@ -44,6 +48,8 @@ export interface SyndicateMeta {
   dailyField: string;
   /** Other tags this one is aligned with; negative factors are enemies. */
   alignments?: Record<string, number>;
+  /** Absent means the sacrifice reads as plain credits. */
+  costCurrency?: SyndicateCostCurrency;
   /** One-time cost of joining, paid before the rank 1 sacrifice. */
   initiation?: SyndicateSacrifice;
   titles: SyndicateTitle[];

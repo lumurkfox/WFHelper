@@ -1,6 +1,6 @@
 <script lang="ts">
   import { CREDITS_ICON_URL } from "../lib/assetUrls.js";
-  import { formatNumber } from "../lib/format.js";
+  import { formatNumber, formatOwnedNeeded } from "../lib/format.js";
   import { locale, tr, type MessageKey } from "../lib/i18n.js";
   import { send } from "../lib/ipc.js";
   import { buildWikiUrl } from "../lib/wikiUrl.js";
@@ -14,6 +14,7 @@
     type SyndicateGoalPlan,
     type SyndicateStatus,
   } from "../lib/syndicates/rankup.js";
+  import { costCurrency } from "../lib/syndicates/currency.js";
   import { localizeSyndicates } from "../lib/syndicates/names.js";
   import { SYNDICATE_RANKS } from "../data/syndicateRanks.js";
   import { componentOwnership, inventoryData, itemDb, syndicateNames } from "../stores/data.js";
@@ -91,6 +92,17 @@
   const totals = $derived(aggregateNeeds(plans, inv, owned));
   const conflicts = $derived(alignmentConflicts(plans.map((plan) => plan.meta)));
   const hasGoals = $derived(Object.keys($syndicateGoals).length > 0);
+  // Bits come out of the same credit balance, so the total folds them in and says so.
+  const totalsIncludeBits = $derived(
+    plans.some(
+      (plan) =>
+        costCurrency(plan.meta).tileKey === "bits" && plan.steps.some((step) => step.credits > 0),
+    ),
+  );
+
+  function currencyIcon(iconItemType: string | null): string | null {
+    return iconItemType === null ? CREDITS_ICON_URL : (db[iconItemType]?.imageUrl ?? null);
+  }
 
   function openItem(itemType: string): void {
     const entry = db[itemType];
@@ -230,12 +242,18 @@
                               {$tr("syndicates.costUnknown")}
                             </span>
                           {:else if step.credits > 0}
+                            {@const currency = costCurrency(card.meta)}
                             <ItemTile
-                              tileKey="credits"
-                              imageUrl={CREDITS_ICON_URL}
-                              label={$tr("common.credits")}
-                              count={formatNumber(step.credits, $locale)}
-                              enough={totals.credits.owned >= step.credits}
+                              tileKey={currency.tileKey}
+                              imageUrl={currencyIcon(currency.iconItemType)}
+                              label={$tr(currency.labelKey)}
+                              count={totals.credits.known
+                                ? $tr(
+                                    "syndicates.ownedOfNeeded",
+                                    formatOwnedNeeded(totals.credits.owned, step.credits, $locale),
+                                  )
+                                : formatNumber(step.credits, $locale)}
+                              enough={!totals.credits.known || totals.credits.owned >= step.credits}
                             />
                           {/if}
                           {#each step.items as item (item.itemType)}
@@ -246,10 +264,10 @@
                               imageUrl={db[item.itemType]?.imageUrl ?? null}
                               {label}
                               auditKey={item.name}
-                              count={$tr("syndicates.ownedOfNeeded", {
-                                owned: formatNumber(have, $locale),
-                                needed: formatNumber(item.count, $locale),
-                              })}
+                              count={$tr(
+                                "syndicates.ownedOfNeeded",
+                                formatOwnedNeeded(have, item.count, $locale),
+                              )}
                               enough={have >= item.count}
                               missingKey={have < item.count ? item.itemType : null}
                               onOpen={db[item.itemType]
@@ -299,7 +317,7 @@
               />
               <span class="text-text-secondary">{formatNumber(totals.credits.needed, $locale)}</span
               >
-              {#if totals.credits.missing > 0}
+              {#if totals.credits.known && totals.credits.missing > 0}
                 <span class="text-danger">
                   {$tr("syndicates.missingAmount", {
                     amount: formatNumber(totals.credits.missing, $locale),
@@ -307,6 +325,12 @@
                 </span>
               {/if}
             </div>
+
+            {#if totalsIncludeBits}
+              <p class="m-0 text-xs text-text-muted" data-totals-includes-bits>
+                {$tr("syndicates.totalsIncludesBits")}
+              </p>
+            {/if}
 
             {#if totals.unknownCosts.length > 0}
               <p class="m-0 text-xs text-text-muted" data-totals-cost-unknown>
@@ -329,10 +353,10 @@
                     </span>
                     <span class="flex-1 truncate text-text-secondary" title={label}>{label}</span>
                     <span class={item.missing > 0 ? "text-danger" : "text-success"}>
-                      {$tr("syndicates.ownedOfNeeded", {
-                        owned: formatNumber(item.owned, $locale),
-                        needed: formatNumber(item.needed, $locale),
-                      })}
+                      {$tr(
+                        "syndicates.ownedOfNeeded",
+                        formatOwnedNeeded(item.owned, item.needed, $locale),
+                      )}
                     </span>
                   </li>
                 {/each}

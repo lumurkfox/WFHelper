@@ -302,6 +302,78 @@ export function missingOnly<T extends { missing: number }>(rows: readonly T[]): 
   return rows.filter((row) => row.missing > 0);
 }
 
+export interface PlannerMaterialRow {
+  key: string;
+  label: string;
+  iconUrl?: string;
+  owned: number;
+  needed: number;
+  missing: number;
+  /** False for a credits row whose balance is unreadable: owned is then a
+   *  placeholder, so the row is never short and shows only what is needed. */
+  known: boolean;
+}
+
+interface PlannerCredits {
+  needed: number;
+  owned: number;
+  missing: number;
+  known: boolean;
+}
+
+/** The combined-materials rows for the planner: short resources, plus the
+ *  credits row, ordered with shortfalls first. An unreadable credits balance
+ *  never counts as a shortfall, but the row stays visible whenever credits are
+ *  needed, since coverage cannot be confirmed. */
+export function plannerMaterialRows(
+  totals: readonly PlannerResource[],
+  credits: PlannerCredits,
+  options: {
+    showCovered: boolean;
+    label: (row: PlannerResource) => string;
+    creditsLabel: string;
+    creditsIconUrl: string;
+  },
+): { rows: PlannerMaterialRow[]; hiddenCount: number; allCount: number } {
+  const creditsNeeded = credits.needed > 0;
+  const creditsShort = credits.known && credits.missing > 0;
+  const shown = options.showCovered ? totals : missingOnly(totals);
+  const rows: PlannerMaterialRow[] = shown.map((row) => ({
+    key: row.uniqueName,
+    label: options.label(row),
+    owned: row.owned,
+    needed: row.needed,
+    missing: row.missing,
+    known: true,
+  }));
+  if (creditsNeeded && (options.showCovered || creditsShort || !credits.known)) {
+    rows.push({
+      key: "credits",
+      label: options.creditsLabel,
+      iconUrl: options.creditsIconUrl,
+      owned: credits.owned,
+      needed: credits.needed,
+      missing: credits.known ? credits.missing : 0,
+      known: credits.known,
+    });
+  }
+  const share = (row: PlannerMaterialRow): number =>
+    row.needed > 0 ? row.missing / row.needed : 0;
+  rows.sort((a, b) => {
+    if (a.missing > 0 !== b.missing > 0) return a.missing > 0 ? -1 : 1;
+    if (a.missing > 0) return share(b) - share(a);
+    return a.label.localeCompare(b.label);
+  });
+  return {
+    rows,
+    hiddenCount:
+      totals.length -
+      missingOnly(totals).length +
+      (creditsNeeded && credits.known && !creditsShort ? 1 : 0),
+    allCount: totals.length + (creditsNeeded ? 1 : 0),
+  };
+}
+
 export function unfinishedParts<T extends { missing: number; state: PartState }>(
   rows: readonly T[],
 ): T[] {
