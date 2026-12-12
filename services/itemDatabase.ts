@@ -8,6 +8,7 @@ import { fallbackNameFromUniqueName, sanitizeDisplayName } from "../config/share
 import { wfcdDropOrderKey } from "../config/shared/dropOrder";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { normalizeDucats } from "../config/shared/numeric";
+import { WFCD_ITEM_CATEGORIES } from "../config/shared/wfcdCategories";
 import { normalizeWfmSlug } from "../config/shared/wfm";
 import type { MarketAcquisition } from "../config/shared/marketAcquisition";
 import { WIKI_ITEM_ART } from "../config/shared/wikiItemArt";
@@ -381,26 +382,7 @@ function loadPublicExportPlus(): number {
 
 function loadWfcdItems(): number {
   try {
-    const CATEGORIES = [
-      "Warframes",
-      "Primary",
-      "Secondary",
-      "Melee",
-      "Sentinels",
-      "Pets",
-      "Archwing",
-      "Arch-Gun",
-      "Arch-Melee",
-      "Mods",
-      "Resources",
-      "Misc",
-      "Relics",
-      "Fish",
-      "Gear",
-      "Arcanes",
-    ];
-
-    const items = readWfcdItems(CATEGORIES);
+    const items = readWfcdItems(WFCD_ITEM_CATEGORIES);
     // Fix upstream relic rarity labels before any entry copies these arrays
     // (item entries, component entries, and the merge path all reuse them).
     for (const item of items) {
