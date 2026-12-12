@@ -193,11 +193,27 @@ function isWarframeProcessName(processName: string | null): boolean {
 }
 
 // Warframe's launcher runs Warframe.x64.exe with -applet: for its content update.
-function readWarframeProcessKind(pid: number): "game" | "applet" | "exiting" {
+/** The program a command line starts with, as written: quoted, or up to the first space. */
+function commandLineProgram(commandLine: string): string {
+  const trimmed = commandLine.trimStart();
+  if (trimmed.startsWith('"')) {
+    const end = trimmed.indexOf('"', 1);
+    return end > 0 ? trimmed.slice(1, end) : trimmed.slice(1);
+  }
+  const space = trimmed.search(/\s/);
+  return space < 0 ? trimmed : trimmed.slice(0, space);
+}
+
+function readWarframeProcessKind(pid: number): "game" | "applet" | "exiting" | "other" {
   const result = queryCommandLine(pid);
   if (result.status === "exiting") return "exiting";
   if (result.status !== "ok") return "game";
-  return result.commandLine.toLowerCase().includes("-applet:") ? "applet" : "game";
+  const commandLine = result.commandLine.toLowerCase();
+  // Only a whole path to a Warframe.x64.exe is judged: a bare name, or an unquoted path
+  // cut at its first space, says nothing about where the exe lives.
+  const program = commandLineProgram(commandLine).replace(/\//g, "\\");
+  if (program.endsWith("\\warframe.x64.exe") && !isWarframeExePath(program)) return "other";
+  return commandLine.includes("-applet:") ? "applet" : "game";
 }
 
 let lastProcessSample: { running: boolean | null; at: number } | null = null;

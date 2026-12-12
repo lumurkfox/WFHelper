@@ -3,16 +3,21 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 const probe = vi.hoisted(() => ({
   processes: [{ pid: 2, name: "Warframe.x64.exe" }] as { pid: number; name: string }[] | null,
   sessionOf: ((pid: number) => (pid === 1 ? 1 : 1)) as (pid: number) => number | null,
+  commandLine: "Warframe.x64.exe -cluster:public",
 }));
 
 vi.mock("../../services/win32Process", () => ({
   enumProcessNames: vi.fn(() => probe.processes),
   getProcessSessionId: vi.fn((pid: number) => probe.sessionOf(pid)),
-  isWarframeExePath: vi.fn(() => false),
+  // Stands in for the temp-folder rule: a path under \\temp\\ is a test stand-in.
+  isWarframeExePath: vi.fn(
+    (file: string) =>
+      file.toLowerCase().endsWith("\\warframe.x64.exe") && !file.toLowerCase().includes("\\temp\\"),
+  ),
   queryExePath: vi.fn(() => null),
   queryCommandLine: vi.fn(() => ({
     status: "ok",
-    commandLine: "Warframe.x64.exe -cluster:public",
+    commandLine: probe.commandLine,
   })),
 }));
 
@@ -38,6 +43,7 @@ describe("warframe status keeps an unknown process sample from reading as an exi
     Object.defineProperty(process, "platform", { value: "win32", configurable: true });
     probe.processes = [{ pid: 2, name: "Warframe.x64.exe" }];
     probe.sessionOf = () => 1;
+    probe.commandLine = "Warframe.x64.exe -cluster:public";
   });
 
   afterEach(() => {
@@ -101,5 +107,29 @@ describe("warframe status keeps an unknown process sample from reading as an exi
       expect((await status.getStatus({ force: true })).processRunning).toBe(false);
     }
     expect(status.isWarframeRunningCached()).toBeNull();
+  });
+
+  it("does not take a test stand-in in the temp folder for the game", async () => {
+    probe.commandLine =
+      '"C:\\Users\\P\\AppData\\Local\\Temp\\wfhelper-dbwin-x\\Warframe.x64.exe" emitter.cjs';
+    const status = await loadStatus();
+
+    expect((await status.getStatus({ force: true })).processRunning).toBe(false);
+  });
+
+  it("takes the game started by its full path", async () => {
+    probe.commandLine =
+      '"D:\\Steam\\steamapps\\common\\Warframe\\Warframe.x64.exe" -cluster:public';
+    const status = await loadStatus();
+
+    expect((await status.getStatus({ force: true })).processRunning).toBe(true);
+  });
+
+  it("takes the game started by an unquoted path with spaces", async () => {
+    probe.commandLine =
+      "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Warframe\\Warframe.x64.exe -cluster:public";
+    const status = await loadStatus();
+
+    expect((await status.getStatus({ force: true })).processRunning).toBe(true);
   });
 });

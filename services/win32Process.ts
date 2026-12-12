@@ -2,6 +2,9 @@
  * hand-copied into four modules, and a wrong koffi signature kills Electron
  * silently instead of throwing. */
 
+import fs from "node:fs";
+import os from "node:os";
+
 const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 const MAX_PATH = 260;
 const PROCESS_SCAN_BUFFER_BYTES = 16_384;
@@ -189,8 +192,42 @@ export function exePathOfPid(pid: number): string | null {
   return result.status === "ok" ? result.path : null;
 }
 
+let _tempPrefixes: string[] | null = null;
+
+/** The temp folder as given and with links and short names resolved, lowercased. */
+function tempPrefixes(): string[] {
+  if (_tempPrefixes) return _tempPrefixes;
+  const prefixes = new Set<string>();
+  const add = (dir: string): void => {
+    prefixes.add(`${dir.toLowerCase().replace(/[\\/]+$/, "")}\\`);
+  };
+  const tmp = os.tmpdir();
+  add(tmp);
+  try {
+    add(fs.realpathSync.native(tmp));
+  } catch {
+    // The plain path still covers the usual case.
+  }
+  _tempPrefixes = [...prefixes];
+  return _tempPrefixes;
+}
+
+/** The regression scripts run a stand-in Warframe.x64.exe from the temp folder for their
+ * own isolated instance; any other instance would take it for the game and act on it. */
+function isTestStandIn(lowerPath: string): boolean {
+  if (process.env.WFHELPER_USER_DATA) return false;
+  return tempPrefixes().some((prefix) => lowerPath.startsWith(prefix));
+}
+
 export function isWarframeExePath(exePath: string | null | undefined): boolean {
-  return typeof exePath === "string" && exePath.toLowerCase().endsWith(WARFRAME_EXE_SUFFIX);
+  if (typeof exePath !== "string") return false;
+  const lower = exePath.toLowerCase();
+  return lower.endsWith(WARFRAME_EXE_SUFFIX) && !isTestStandIn(lower);
+}
+
+/** Test hook: forget the cached temp folder. */
+export function __resetTempPrefixesForTest(): void {
+  _tempPrefixes = null;
 }
 
 export function enumProcessIds(): number[] {
