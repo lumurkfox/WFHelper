@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
+import { FISSURE_PLANETS, nodeIsOnPlanet } from "../../config/shared/fissurePlanets";
 import { getSpawnNodes } from "../../services/spawnNodes";
 import {
   liveNodeName,
@@ -54,6 +55,30 @@ describe("live node names", () => {
         tier: "Omnia",
       }),
     ]);
+  });
+
+  it("puts live-named Tau fissures on a planet the alert picker offers", () => {
+    setLiveNodeNames({
+      TauNode102: { name: "Assassination", systemName: "Fornax" },
+      TauNode156: { name: "Basalt", systemName: "Perita" },
+    });
+    const [fornax, perita] = parseFissures([
+      tauFissure("TauNode102", "MT_ASSASSINATION"),
+      tauFissure("TauNode156", "MT_CONVOY_DEFENSE"),
+    ]);
+
+    expect(FISSURE_PLANETS).toContain("Fornax");
+    expect(FISSURE_PLANETS).toContain("Perita");
+    expect(nodeIsOnPlanet(fornax?.node ?? "", "Fornax")).toBe(true);
+    expect(nodeIsOnPlanet(perita?.node ?? "", "Perita")).toBe(true);
+    expect(nodeIsOnPlanet(perita?.node ?? "", "Fornax")).toBe(false);
+  });
+
+  it("puts bundled fissure nodes on their picker planet", () => {
+    const [bundled] = parseFissures([tauFissure("SolNode1", "MT_CAPTURE")]);
+    const planet = FISSURE_PLANETS.find((p) => nodeIsOnPlanet(bundled?.node ?? "", p));
+
+    expect(planet).toBeDefined();
   });
 
   it("never overrides a node the bundled table already names", () => {

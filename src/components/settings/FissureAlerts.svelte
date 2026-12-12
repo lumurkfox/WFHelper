@@ -4,6 +4,7 @@
   import { tr, type MessageKey, type Translator } from "../../lib/i18n.js";
   import type { FissureAlert } from "../../types/ipc.js";
   import { FISSURE_MISSION_TYPES } from "../../../config/shared/missionTypes.js";
+  import { FISSURE_PLANETS } from "../../../config/shared/fissurePlanets.js";
   import { worldLabel } from "../../lib/world/worldLabels.js";
   import { worldLabels } from "../../stores/world.js";
   import ThemedButton from "../ThemedButton.svelte";
@@ -20,28 +21,7 @@
     { value: "normal", labelKey: "common.normal" },
     { value: "steel", labelKey: "common.steelPath" },
   ];
-  const PLANETS = [
-    "any",
-    "Ceres",
-    "Earth",
-    "Eris",
-    "Europa",
-    "Jupiter",
-    "Kuva Fortress",
-    "Lua",
-    "Mars",
-    "Mercury",
-    "Neptune",
-    "Phobos",
-    "Pluto",
-    "Saturn",
-    "Sedna",
-    "Uranus",
-    "Venus",
-    "Void",
-    "Zariman",
-    "Deimos",
-  ] as const;
+  const PLANETS: readonly string[] = ["any", ...FISSURE_PLANETS];
 
   // Form state for new alert
   let newTier: string = "any";

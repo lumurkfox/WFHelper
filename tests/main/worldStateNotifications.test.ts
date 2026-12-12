@@ -155,6 +155,50 @@ describe("world state desktop notifications", () => {
     expect(sent[0]?.body).toContain("Marduk (Void)");
   });
 
+  it("alerts a planet rule on the parser's 'Node, Planet' labels", async () => {
+    ctx.overlaySettings = {
+      ...OVERLAY_SETTINGS_DEFAULTS,
+      cycleAlertMinutesBefore: 0,
+      fissureAlerts: [
+        { id: "perita", tier: "any", missionType: "any", steelPath: "any", planet: "Perita" },
+        { id: "void", tier: "any", missionType: "any", steelPath: "any", planet: "Void" },
+      ],
+    };
+    const sent: Array<{ title: string; body: string }> = [];
+    worldStateIpc.__test__.setDesktopNotificationSender((title, body) => {
+      sent.push({ title, body });
+    });
+    const fissure = (id: string, node: string) => ({
+      id,
+      tier: "Omnia",
+      missionType: "Survival",
+      node,
+      expiry: "2026-04-29T12:00:00.000Z",
+      isHard: false,
+      expired: false,
+    });
+    vi.spyOn(worldStateParser, "fetchAndParse")
+      .mockResolvedValueOnce({ fissures: [] })
+      .mockResolvedValueOnce({
+        fissures: [
+          fissure("perita", "Basalt, Perita"),
+          fissure("void", "Marduk, Void"),
+          fissure("fornax", "Assassination, Fornax"),
+          fissure("kuva", "Taveuni, Kuva Fortress"),
+        ],
+      });
+
+    const handler = registerWorldStateHandler();
+    await handler(makeAuthorizedEvent());
+    worldStateIpc.__test__.expireCache();
+    await handler(makeAuthorizedEvent());
+
+    expect(sent.map((n) => n.body)).toEqual([
+      "Omnia Survival - Basalt, Perita",
+      "Omnia Survival - Marduk, Void",
+    ]);
+  });
+
   it("does not re-alert a fissure whose display label changed mid-session", async () => {
     ctx.overlaySettings = {
       ...OVERLAY_SETTINGS_DEFAULTS,

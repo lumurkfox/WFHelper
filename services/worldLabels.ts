@@ -4,6 +4,7 @@
 // challenge path) -> label. The renderer swaps the text only where it shows it.
 
 import { FISSURE_MISSION_TYPES } from "../config/shared/missionTypes";
+import { FISSURE_PLANETS } from "../config/shared/fissurePlanets";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { WORLD_STATE_CONFIG } from "../config/runtime/worldState";
 import { readPepExport } from "./bundledGameData";
@@ -26,25 +27,7 @@ const STATIC_TEXT = [
   "Axi",
   "Requiem",
   "Omnia",
-  "Ceres",
-  "Earth",
-  "Eris",
-  "Europa",
-  "Jupiter",
-  "Kuva Fortress",
-  "Lua",
-  "Mars",
-  "Mercury",
-  "Neptune",
-  "Phobos",
-  "Pluto",
-  "Saturn",
-  "Sedna",
-  "Uranus",
-  "Venus",
-  "Void",
-  "Zariman",
-  "Deimos",
+  ...FISSURE_PLANETS,
   "Cetus",
   "Orb Vallis",
   "Cambion Drift",
