@@ -74,6 +74,7 @@ const SAFE_MODE_LAUNCH =
   process.argv.includes("--safe-mode") || process.env.WFHELPER_SAFE_MODE === "1";
 
 import * as itemDb from "./services/itemDatabase";
+import { createCoalescedTask } from "./services/coalescedTask";
 import * as publicExportSource from "./services/publicExportSource";
 import { setLiveNodeNames } from "./services/regionNames";
 import * as dropData from "./services/dropData";
@@ -584,8 +585,21 @@ function rebuildGameData(source: string): void {
   onRelicDataUpdated();
 }
 
+// Both sources can change within seconds at startup, so coalesce their main-thread rebuilds.
+const gameDataRebuild = createCoalescedTask(
+  (reasons) => {
+    const source = reasons.join(" + ");
+    try {
+      rebuildGameData(source);
+    } catch (err) {
+      log.error(`[ItemDB] Rebuild failed after refreshing ${source}:`, err);
+    }
+  },
+  { delayMs: 2000, maxWaitMs: 15000 },
+);
+
 function onWfcdFeedChanged(): void {
-  rebuildGameData("WFCD feed");
+  gameDataRebuild.request("WFCD feed");
 }
 
 function initDataSources(profileStage: ProfileStage): void {
@@ -606,7 +620,7 @@ function initDataSources(profileStage: ProfileStage): void {
     .then(({ changed }) => {
       const named = setLiveNodeNames(publicExportSource.getLiveRegions());
       if (named) log.info(`[Regions] ${named} node(s) named from DE's live export`);
-      if (changed) rebuildGameData("DE public export");
+      if (changed && !isQuitting()) gameDataRebuild.request("DE public export");
     })
     .catch((err: Error) => log.error("[ItemDB] DE public export refresh failed:", err));
 
@@ -910,6 +924,7 @@ app.on("before-quit", (event) => {
   missionRewardsIpc.stop();
   marketAlerts.stopMarketAlerts();
   wfcdFeedUpdate.stopWfcdFeedUpdates();
+  gameDataRebuild.cancel();
   stopOverlayHotkeyGate();
   stopWarframeLifecycle();
   overlayIpc.unregisterOverlayHotkey();
