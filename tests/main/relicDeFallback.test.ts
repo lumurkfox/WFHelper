@@ -12,6 +12,24 @@ const LOCAL_ITEMS: Record<
     ducats: null,
     imageUrl: null,
   },
+  "/Lotus/Types/Recipes/WarframeRecipes/FixtureFramePrimeHelmetComponent": {
+    name: "Fixture Frame Prime Neuroptics",
+    ducats: null,
+    imageUrl: null,
+  },
+  "/Lotus/Types/Recipes/WarframeRecipes/FixtureLensPrimeComponent": {
+    name: "Fixture Lens Prime",
+    ducats: 25,
+    imageUrl: "https://img.test/lens.png",
+  },
+};
+// Only a name lookup would find this; the fallback must not consult it.
+const NAMED_ITEMS: Record<string, { name: string; ducats: number | null; imageUrl: null }> = {
+  "fixture frame prime blueprint": {
+    name: "Fixture Frame Prime Blueprint",
+    ducats: 100,
+    imageUrl: null,
+  },
 };
 
 const state = vi.hoisted(() => ({ relics: null as Record<string, unknown> | null }));
@@ -25,7 +43,7 @@ vi.mock("../../services/itemDatabase", () => ({
   localizedNameFields: () => ({}),
   lookupItem: (uniqueName: string) => LOCAL_ITEMS[uniqueName] ?? null,
   lookupItemByNameOrSlug: (name: string | null) =>
-    name ? { uniqueName: `/Fixture/${name}`, item: {} } : null,
+    name ? { uniqueName: `/Fixture/${name}`, item: NAMED_ITEMS[name.toLowerCase()] ?? {} } : null,
   toIconMirrorUrl: (url: string) => url,
 }));
 
@@ -111,9 +129,51 @@ describe("DE-only relic fallback", () => {
     expect(common.uniqueName).toBe("/Lotus/Types/Items/MiscItems/FixtureDeForma");
     expect(common.ducats).toBeNull();
     expect(rare).toMatchObject({
-      name: "Unknown",
+      name: "Not In The Item Database",
       uniqueName: "/Lotus/Types/Missing/NotInTheItemDatabase",
     });
+  });
+
+  it("names rewards the item database lacks from their component or path", async () => {
+    const recipes = "/Lotus/StoreItems/Types/Recipes/";
+    const rewards = [
+      {
+        rewardName: `${recipes}WarframeRecipes/FixtureFramePrimeHelmetBlueprint`,
+        rarity: "COMMON",
+      },
+      { rewardName: `${recipes}WarframeRecipes/FixtureFramePrimeBlueprint`, rarity: "UNCOMMON" },
+      { rewardName: `${recipes}WarframeRecipes/FixtureLensPrimeBlueprint`, rarity: "UNCOMMON" },
+      { rewardName: `${recipes}Weapons/FixtureVitricaPrimeBlueprint`, rarity: "RARE" },
+      { rewardName: "/Lotus/StoreItems/Types/Missing/", rarity: "RARE" },
+    ];
+    state.relics = Object.fromEntries(deRelic("Lith Z96", "T1VoidProjectionFixtureZ96", rewards));
+    const db = await loadDatabase();
+
+    const byUniqueName = Object.fromEntries(
+      db.groups["Lith Z96"].qualities.intact.rewards.map((reward) => [reward.uniqueName, reward]),
+    );
+    expect(
+      byUniqueName[
+        `${recipes.replace("/StoreItems", "")}WarframeRecipes/FixtureFramePrimeHelmetBlueprint`
+      ],
+    ).toMatchObject({
+      name: "Fixture Frame Prime Neuroptics Blueprint",
+      ducats: null,
+    });
+    expect(
+      byUniqueName["/Lotus/Types/Recipes/WarframeRecipes/FixtureFramePrimeBlueprint"],
+    ).toMatchObject({ name: "Fixture Frame Prime Blueprint", ducats: null, imageUrl: null });
+    expect(
+      byUniqueName["/Lotus/Types/Recipes/WarframeRecipes/FixtureLensPrimeBlueprint"],
+    ).toMatchObject({
+      name: "Fixture Lens Prime Blueprint",
+      ducats: 25,
+      imageUrl: "https://img.test/lens.png",
+    });
+    expect(byUniqueName["/Lotus/Types/Recipes/Weapons/FixtureVitricaPrimeBlueprint"]).toMatchObject(
+      { name: "Fixture Vitrica Prime Blueprint", ducats: null },
+    );
+    expect(byUniqueName["/Lotus/Types/Missing/"].name).toBe("Unknown");
   });
 
   it("skips entries it cannot parse", async () => {

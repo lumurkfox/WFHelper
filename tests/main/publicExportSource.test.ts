@@ -20,6 +20,10 @@ const NEW_MOD_TEXTURE = "/Lotus/Interface/Cards/Images/Nightwave/TestOnlyAugment
 // Really in the bundled package, so the overlay must not carry a copy of it.
 const BUNDLED_MOD = "/Lotus/Upgrades/Mods/Warframe/AvatarSlideBoostMod";
 const NEW_RELIC = "/Lotus/Types/Game/Projections/TestVoidProjectionA";
+// In the bundled export but only by reward-manifest reference, and absent from WFCD.
+const PEP_ONLY_RELIC = "/Lotus/Types/Game/Projections/T4VoidProjectionCitrinePrimeCBronze";
+// In the bundled export and in WFCD, so the overlay has no use for DE's copy.
+const WFCD_RELIC = "/Lotus/Types/Game/Projections/T5VoidProjectionImmortalDSilver";
 const NEW_ARCANE = "/Lotus/Upgrades/CosmeticEnhancers/Test/TestArcane";
 
 const indexText = [
@@ -91,6 +95,16 @@ const fetchMock = vi.fn(async (url: string) => {
           ],
         },
         { uniqueName: NEW_ARCANE, name: "Test Arcane" },
+        {
+          uniqueName: PEP_ONLY_RELIC,
+          name: "Axi C13 Relic",
+          relicRewards: [{ rewardName: "/Lotus/StoreItems/Types/Test/Reward", rarity: "COMMON" }],
+        },
+        {
+          uniqueName: WFCD_RELIC,
+          name: "Requiem D Relic",
+          relicRewards: [{ rewardName: "/Lotus/StoreItems/Types/Test/Reward", rarity: "COMMON" }],
+        },
       ],
     });
   if (url === `${MANIFEST_BASE}ExportManifest.json!00_img`)
@@ -264,6 +278,17 @@ describe("publicExportSource", () => {
     await second.refreshOverlayFromDE();
 
     expect(callsTo(`${MANIFEST_BASE}ExportRelicArcane_en.json!00_ra`)).toBe(1);
+  });
+
+  it("keeps a relic the bundled export lists without rewards and WFCD lacks", async () => {
+    const service = await importService();
+    await service.refreshOverlayFromDE();
+
+    const relics = service.getOverlay()?.exports.ExportRelics;
+    expect(relics?.[PEP_ONLY_RELIC]?.relicRewards).toEqual([
+      { rewardName: "/Lotus/StoreItems/Types/Test/Reward", rarity: "COMMON" },
+    ]);
+    expect(relics?.[WFCD_RELIC]).toBeUndefined();
   });
 
   it("refetches when the cache predates the wider manifest coverage, keeping its exports", async () => {

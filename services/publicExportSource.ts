@@ -2,7 +2,7 @@
 
 import { withAbortTimeout } from "../config/shared/fetchWithTimeout";
 import { titleCase } from "../config/shared/textNormalize";
-import { readPepExport } from "./bundledGameData";
+import { readPepExport, readWfcdItems } from "./bundledGameData";
 import { createJsonCache } from "./jsonCache";
 import { withScope } from "./logger";
 
@@ -254,6 +254,18 @@ function bundledExports(): Partial<Record<OverlayKey, Record<string, unknown>>> 
   return tables;
 }
 
+/** The bundled export lists some relics with only a reward-manifest reference, so
+ *  one the WFCD list lacks still needs DE's inline rewards. Null when the list is unreadable. */
+function wfcdRelicNames(): Set<string> | null {
+  try {
+    const relics = readWfcdItems(["Relics"]);
+    return relics.length > 0 ? new Set(relics.map((relic) => relic.uniqueName)) : null;
+  } catch (err) {
+    log.warn("bundled WFCD relics unreadable, trusting the bundled relic export", err);
+    return null;
+  }
+}
+
 function trimRelicRewards(value: unknown): DeRelicReward[] {
   if (!Array.isArray(value)) return [];
   const rewards: DeRelicReward[] = [];
@@ -391,6 +403,7 @@ export async function refreshOverlayFromDE(): Promise<{ changed: boolean }> {
       // Never rejects, so it runs beside the item manifests without holding them up.
       regionsPending = refreshRegions(index, previous);
       const bundled = bundledExports();
+      let wfcdRelics: Set<string> | null | undefined;
       const nextIndex: Record<string, string> = {};
       const nextExports: Partial<Record<OverlayKey, KeyedExport>> = {};
       let changed = false;
@@ -421,7 +434,11 @@ export async function refreshOverlayFromDE(): Promise<{ changed: boolean }> {
           for (const raw of arr as DeItem[]) {
             if (!raw?.uniqueName) continue;
             const key = spec.target(raw);
-            if (bundled[key]?.[raw.uniqueName]) continue;
+            if (bundled[key]?.[raw.uniqueName]) {
+              if (key !== "ExportRelics") continue;
+              wfcdRelics ??= wfcdRelicNames();
+              if (!wfcdRelics || wfcdRelics.has(raw.uniqueName)) continue;
+            }
             (nextExports[key] ??= {})[raw.uniqueName] = trimEntry(raw, key);
           }
         }

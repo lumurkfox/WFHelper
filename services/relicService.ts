@@ -203,6 +203,28 @@ interface DeOverlayRelic {
   relicRewards?: unknown;
 }
 
+/**
+ * Names a reward the item database lacks the way WFCD does: a part blueprint takes its
+ * component's name plus "Blueprint" (and its ducats and image), anything else reads its
+ * path's last segment as words and carries no item data. The derived name is not in the
+ * item database by definition, so no name lookup runs here.
+ */
+function deFallbackReward(uniqueName: string): {
+  name: string;
+  item: ReturnType<typeof lookupItem>;
+} | null {
+  const stem = uniqueName.slice(uniqueName.lastIndexOf("/") + 1);
+  if (!stem) return null;
+  const part = stem.endsWith("Blueprint")
+    ? lookupItem(uniqueName.replace(/Blueprint$/, "Component"))
+    : null;
+  const name = part?.name
+    ? `${part.name} Blueprint`
+    : stem.replace(/([a-z0-9])([A-Z])/g, "$1 $2").trim();
+  if (!name) return null;
+  return { name, item: part };
+}
+
 function deRelicRewards(
   rewards: readonly DeRelicReward[],
   quality: RelicQualityKey,
@@ -213,9 +235,11 @@ function deRelicRewards(
     if (!rarity) continue;
     // DE lists store paths; the item database keys the same items without "StoreItems".
     const uniqueName = row.rewardName.replace("/Lotus/StoreItems/", "/Lotus/");
-    const item = lookupItem(uniqueName);
+    const known = lookupItem(uniqueName);
+    const fallback = known?.name ? null : deFallbackReward(uniqueName);
+    const item = fallback?.item ?? known;
     // The "Unknown" stand-in the WFCD rows use when an item has no name.
-    const name = item?.name || "Unknown";
+    const name = known?.name || fallback?.name || "Unknown";
     out.push({
       name,
       ...localizedNameFields(uniqueName, name),
