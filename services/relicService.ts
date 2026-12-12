@@ -72,7 +72,26 @@ interface RelicRewardItem {
   vaulted: boolean;
 }
 
+/** A relic as @wfcd/items ships it, or as the backend's trimmed copy of it carries it. */
+type RelicSourceRow = Pick<
+  WfcdItem,
+  "uniqueName" | "name" | "vaulted" | "imageName" | "drops" | "rewards"
+> & { dropCount?: number };
+
+interface DownloadedRelics {
+  version: string;
+  publishedAt: string | null;
+  relics: readonly RelicSourceRow[];
+}
+
 let _db: RelicDatabase | null = null;
+let _downloaded: DownloadedRelics | null = null;
+
+/** Updates the fallback rows used when there is no feed override. */
+export function setDownloadedRelics(data: DownloadedRelics | null): void {
+  _downloaded = data;
+  invalidateRelicDatabase();
+}
 
 /** Drops the cached database so the next read rebuilds it, e.g. after the DE overlay changes. */
 export function invalidateRelicDatabase(): void {
@@ -80,12 +99,12 @@ export function invalidateRelicDatabase(): void {
 }
 
 export function getRelicDataInfo(): RelicDataInfo {
-  const override = getWfcdCategoryOverride("Relics");
-  if (override) {
+  const downloaded = getWfcdCategoryOverride("Relics") ?? _downloaded;
+  if (downloaded) {
     return {
-      version: override.version,
+      version: downloaded.version,
       source: "downloaded",
-      publishedAt: override.publishedAt,
+      publishedAt: downloaded.publishedAt,
     };
   }
   return { version: readWfcdVersion(), source: "bundled", publishedAt: null };
@@ -142,9 +161,12 @@ function rewardItemUniqueName(
   return lookupItemByNameOrSlug(name, rawSlug)?.uniqueName ?? null;
 }
 
-function readRelicRows(): readonly WfcdItem[] | null {
+function readRelicRows(): readonly RelicSourceRow[] | null {
+  if (_downloaded && !getWfcdCategoryOverride("Relics")) return _downloaded.relics;
   try {
     const relics = readWfcdItems(["Relics"]);
+    // Reading the feed can clear a bad override.
+    if (_downloaded && !getWfcdCategoryOverride("Relics")) return _downloaded.relics;
     if (relics.length === 0) throw new Error("Relics.json is missing or empty");
     return relics;
   } catch (err) {

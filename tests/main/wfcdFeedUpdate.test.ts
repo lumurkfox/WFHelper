@@ -30,7 +30,8 @@ const verify = vi.fn(async (...args: Parameters<typeof verifyAndStoreWfcdCategor
   verifyAndStoreWfcdCategory(...args),
 );
 const changed = vi.fn();
-const start = () => startWfcdFeedUpdates(changed, verify);
+const onLive = vi.fn();
+const start = () => startWfcdFeedUpdates(changed, verify, onLive);
 const cache = (file: string) => path.join(state.userData, "wfcd-feed", file);
 const indexFile = () => cache("index.json");
 const readIndex = () => JSON.parse(fs.readFileSync(indexFile(), "utf8"));
@@ -112,7 +113,10 @@ it("keeps the active override and skips all writes and preloads on 304", async (
   const active = getOverride("Archwing");
   const writes = watchIndexWrites();
   const request = stubFetch(new Response(null, { status: 304 }));
-  await start();
+  const started = start();
+  expect(onLive.mock.calls).toEqual([[true]]);
+  await started;
+  expect(onLive.mock.calls).toEqual([[true]]);
   expect(request).toHaveBeenCalledTimes(1);
   expect(request.mock.calls[0][0]).toBe("https://feed.test/v1/wfcd/manifest");
   expect(new Headers(request.mock.calls[0][1]?.headers).get("if-none-match")).toBe('"old"');
@@ -247,14 +251,62 @@ it("reverts every active category on manifest 404 and removes orphan files too",
   expect(changed).toHaveBeenCalledTimes(1);
 });
 
-it("does nothing on an unpublished feed without overrides and deletes the legacy cache", async () => {
+it("starts offline without a cached index and keeps the legacy cache on a manifest 404", async () => {
   const old = path.join(state.userData, "wfcd-relics.json");
   fs.writeFileSync(old, "{}");
   stubFetch(new Response("missing", { status: 404 }));
-  await start();
-  expect(fs.existsSync(old)).toBe(false);
+  const started = start();
+  expect(onLive.mock.calls).toEqual([[false]]);
+  await started;
+  expect(onLive.mock.calls).toEqual([[false]]);
+  expect(fs.readFileSync(old, "utf8")).toBe("{}");
   expect(changed).not.toHaveBeenCalled();
   expect(data.preloadWfcdCategory).not.toHaveBeenCalled();
+});
+
+it("reports only applied manifests and 404s that flip the live state", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  stubFetch(
+    manifest({ Archwing: wing.entry }),
+    new Response(null, { status: 500 }),
+    new Response(null, { status: 503 }),
+    manifest({ Archwing: wing.entry }),
+    Response.json(wing.body),
+    manifest({ Archwing: replacement.entry }),
+    new Response(null, { status: 500 }),
+    Response.json({ ok: true, version: "invalid" }),
+    new Response(null, { status: 404 }),
+  );
+  const poll = () => {
+    vi.advanceTimersByTime(6 * 60 * 60 * 1000);
+    return start();
+  };
+
+  await start();
+  await poll();
+  expect(onLive.mock.calls).toEqual([[false]]);
+  await poll();
+  expect(onLive.mock.calls).toEqual([[false], [true]]);
+  await poll();
+  await poll();
+  expect(onLive.mock.calls).toEqual([[false], [true]]);
+  await poll();
+  expect(onLive.mock.calls).toEqual([[false], [true], [false]]);
+});
+
+it("ignores a 304 without an applied index and goes live on a valid manifest with no changes", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  stubFetch(
+    new Response(null, { status: 304 }),
+    Response.json({ ok: true, version, categories: {} }),
+  );
+  await start();
+  expect(onLive.mock.calls).toEqual([[false]]);
+  vi.advanceTimersByTime(6 * 60 * 60 * 1000);
+  await start();
+  expect(onLive.mock.calls).toEqual([[false], [true]]);
+  expect(changed).not.toHaveBeenCalled();
+  expect(fs.existsSync(indexFile())).toBe(false);
 });
 
 it.each([bundled, `${major + 1}.0.0`, null])(
@@ -420,4 +472,5 @@ it("shares an in-flight refresh and suppresses the callback after stop", async (
   expect(request).toHaveBeenCalledTimes(2);
   expect(verify).toHaveBeenCalledTimes(1);
   expect(changed).not.toHaveBeenCalled();
+  expect(onLive.mock.calls).toEqual([[false]]);
 });

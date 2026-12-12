@@ -82,6 +82,7 @@ import * as wfmCatalog from "./services/wfmCatalog";
 import * as wfmSession from "./services/wfmSession";
 import * as wfmPresence from "./services/wfmPresence";
 import * as relicService from "./services/relicService";
+import * as relicDataUpdate from "./services/relicDataUpdate";
 import * as wfcdFeedUpdate from "./services/wfcdFeedUpdate";
 import * as eeLogMonitor from "./services/eeLogMonitor";
 import * as rewardScanner from "./services/rewardScanner";
@@ -610,6 +611,14 @@ function onWfcdFeedChanged(): void {
   gameDataRebuild.request("WFCD feed");
 }
 
+function onWfcdFeedLiveChanged(live: boolean): void {
+  if (!live) {
+    void relicDataUpdate.startRelicDataUpdates(onRelicDataUpdated);
+  } else if (relicDataUpdate.retireRelicDataUpdates()) {
+    onRelicDataUpdated();
+  }
+}
+
 function initDataSources(profileStage: ProfileStage): void {
   const itemDbStart = Date.now();
   try {
@@ -843,7 +852,7 @@ void app.whenReady().then(async () => {
   // Keep feed parsing and the database rebuild off first paint.
   setTimeout(() => {
     if (isQuitting()) return;
-    void wfcdFeedUpdate.startWfcdFeedUpdates(onWfcdFeedChanged);
+    void wfcdFeedUpdate.startWfcdFeedUpdates(onWfcdFeedChanged, undefined, onWfcdFeedLiveChanged);
   }, 5000).unref();
 
   initGameMonitoring(profileStage);
@@ -932,6 +941,7 @@ app.on("before-quit", (event) => {
   missionRewardsIpc.stop();
   marketAlerts.stopMarketAlerts();
   wfcdFeedUpdate.stopWfcdFeedUpdates();
+  relicDataUpdate.stopRelicDataUpdates();
   gameDataRebuild.cancel();
   stopOverlayHotkeyGate();
   stopWarframeLifecycle();

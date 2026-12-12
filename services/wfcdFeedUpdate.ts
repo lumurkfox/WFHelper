@@ -52,6 +52,22 @@ let index = emptyIndex();
 let running: Promise<void> | null = null;
 let timer: NodeJS.Timeout | null = null;
 let notify: (() => void) | null = null;
+let live = false;
+let notifyLive: ((live: boolean) => void) | undefined;
+
+function reportLive(): void {
+  try {
+    notifyLive?.(live);
+  } catch (err) {
+    log.error("WFCD feed state callback failed:", normalizeErrorMessage(err));
+  }
+}
+
+function setLive(next: boolean): void {
+  if (live === next) return;
+  live = next;
+  reportLive();
+}
 
 function readIndexFields(doc: Record<string, unknown>, etag: unknown): FeedIndex {
   const entries = asRecord(doc.categories);
@@ -123,12 +139,14 @@ function removeCacheFile(file: string): void {
 
 export function applyCachedWfcdCategories(): void {
   index = emptyIndex();
+  live = false;
   const file = userDataPath(CACHE, "index.json");
   try {
     if (fs.statSync(file).size > INDEX_MAX_BYTES) return;
     const doc = asRecord(JSON.parse(fs.readFileSync(file, "utf8")));
     if (!doc) return;
     index = readIndexFields(doc, doc.etag);
+    live = true;
     const obsolete: string[] = [];
     for (const category of WFCD_FEED_CATEGORIES) {
       const entry = index.categories[category];
@@ -177,7 +195,7 @@ async function requestManifest(url: string): Promise<FeedIndex | 304 | 404> {
   return withAbortTimeout(TIMEOUT_MS, async (signal) => {
     const response = await fetch(`${url}/manifest`, { signal, headers: requestHeaders });
     if (response.status === 304 || response.status === 404) return response.status;
-    if (!response.ok) throw new Error(`Manifest HTTP ${response.status}`);
+    if (response.status !== 200) throw new Error(`Manifest HTTP ${response.status}`);
     const doc = asRecord(JSON.parse(await readResponseText(response, INDEX_MAX_BYTES)));
     if (doc?.ok !== true || !isWfcdVersion(doc.version)) throw new Error("Invalid WFCD manifest");
     return readIndexFields(doc, response.headers.get("etag"));
@@ -220,6 +238,7 @@ async function refresh(verify: typeof runWfcdVerifyWorker): Promise<void> {
   const url = routeUrl();
   if (!url) return;
   const manifest = await requestManifest(url);
+  // A 304 confirms the applied index and cannot make a fresh feed live.
   if (manifest === 304) return;
   if (manifest === 404) {
     const active = WFCD_FEED_CATEGORIES.filter(getWfcdCategoryOverride);
@@ -230,6 +249,7 @@ async function refresh(verify: typeof runWfcdVerifyWorker): Promise<void> {
     } catch (err) {
       log.warn("Could not clear WFCD cache:", normalizeErrorMessage(err));
     }
+    setLive(false);
     return preloadAndNotify(active);
   }
 
@@ -265,26 +285,27 @@ async function refresh(verify: typeof runWfcdVerifyWorker): Promise<void> {
     if (previous && previous.hash !== next.categories[category]?.hash)
       obsolete.push(categoryFile(category, previous));
   }
-  if (!changed.length && !obsolete.length && next.etag === index.etag) return;
+  if (!changed.length && !obsolete.length && next.etag === index.etag) {
+    setLive(true);
+    return;
+  }
   // Publish the complete index before retiring any file referenced by the old one.
   writeIndex(next);
   index = next;
   changed.forEach(applyOverride);
   obsolete.forEach(removeCacheFile);
+  setLive(true);
   await preloadAndNotify(changed);
 }
 
 export function startWfcdFeedUpdates(
   onChanged: () => void,
   verify = runWfcdVerifyWorker,
+  onLive?: (live: boolean) => void,
 ): Promise<void> {
   notify = onChanged;
   if (timer) return running ?? Promise.resolve();
-  try {
-    fs.rmSync(userDataPath("wfcd-relics.json"), { force: true });
-  } catch {
-    // The old cache is no longer read.
-  }
+  notifyLive = onLive;
   function run(): Promise<void> {
     running ??= refresh(verify)
       .catch((err: unknown) => log.warn("WFCD update failed:", normalizeErrorMessage(err)))
@@ -295,6 +316,7 @@ export function startWfcdFeedUpdates(
   }
   timer = setInterval(() => void run(), REFRESH_INTERVAL_MS);
   timer.unref();
+  reportLive();
   return run();
 }
 
@@ -302,4 +324,5 @@ export function stopWfcdFeedUpdates(): void {
   if (timer) clearInterval(timer);
   timer = null;
   notify = null;
+  notifyLive = undefined;
 }

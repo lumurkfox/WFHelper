@@ -98,11 +98,11 @@ describe("DE-only relic fallback", () => {
     state.relics = null;
   });
 
-  it("uses the Relics feed and its publication details while DE fills only missing relics", async () => {
+  it("prefers feed relics over legacy relics and legacy over bundled, with DE filling gaps", async () => {
     vi.resetModules();
     const { readWfcdItems, readWfcdVersion, setWfcdCategoryOverride } =
       await import("../../services/bundledGameData");
-    const { getRelicDatabase, getRelicDataInfo, invalidateRelicDatabase } =
+    const { getRelicDatabase, getRelicDataInfo, invalidateRelicDatabase, setDownloadedRelics } =
       await import("../../services/relicService");
     const bundled = readWfcdItems(["Relics"]);
     const sample = bundled[0];
@@ -112,6 +112,12 @@ describe("DE-only relic fallback", () => {
       uniqueName: `${RELIC_PATH}FeedZ99Bronze`,
     };
     const shared = { ...sample, name: "Neo Z97 Intact", uniqueName: `${RELIC_PATH}FeedZ97Bronze` };
+    const legacyShared = { ...shared, uniqueName: `${RELIC_PATH}LegacyZ97Bronze` };
+    const legacyOnly = {
+      ...sample,
+      name: "Meso Z95 Intact",
+      uniqueName: `${RELIC_PATH}LegacyZ95Bronze`,
+    };
     state.relics = Object.fromEntries([
       ...deRelic("Neo Z97", "T3VoidProjectionFixtureZ97"),
       ...deRelic("Lith Z96", "T1VoidProjectionFixtureZ96"),
@@ -123,9 +129,28 @@ describe("DE-only relic fallback", () => {
       publishedAt: "2026-09-20T08:00:00.000Z",
     };
     try {
+      const legacy = {
+        version: "1.1300.0",
+        publishedAt: "2026-09-19T08:00:00.000Z",
+        relics: [legacyShared, legacyOnly],
+      };
+      setDownloadedRelics(legacy);
+      const legacyGroups = getRelicDatabase().groups;
+      expect(Object.keys(legacyGroups).sort()).toEqual(["Lith Z96", "Meso Z95", "Neo Z97"]);
+      expect(legacyGroups["Neo Z97"].qualities.intact.uniqueName).toBe(legacyShared.uniqueName);
+      expect(legacyGroups["Lith Z96"].qualities.intact.uniqueName).toBe(
+        `${RELIC_PATH}T1VoidProjectionFixtureZ96Bronze`,
+      );
+      expect(getRelicDataInfo()).toEqual({
+        source: "downloaded",
+        version: legacy.version,
+        publishedAt: legacy.publishedAt,
+      });
       fs.writeFileSync(override.file, JSON.stringify([...bundled, feedOnly, shared]));
       setWfcdCategoryOverride("Relics", override);
+      invalidateRelicDatabase();
       const { groups } = getRelicDatabase();
+      expect(groups["Meso Z95"]).toBeUndefined();
       expect(groups["Axi Z99"].qualities.intact.uniqueName).toBe(feedOnly.uniqueName);
       expect(groups["Neo Z97"].qualities.intact.uniqueName).toBe(shared.uniqueName);
       expect(groups["Lith Z96"].qualities.intact.uniqueName).toBe(
@@ -138,7 +163,7 @@ describe("DE-only relic fallback", () => {
       });
     } finally {
       setWfcdCategoryOverride("Relics", null);
-      invalidateRelicDatabase();
+      setDownloadedRelics(null);
       fs.rmSync(dir, { recursive: true, force: true });
     }
     expect(getRelicDataInfo()).toEqual({
