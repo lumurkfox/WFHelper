@@ -1383,6 +1383,71 @@ describe("arbiRunTracker", () => {
     ).toBe(1044);
   });
 
+  it("lets a typed Vitus on the loser replace the measured one on the winner", async () => {
+    const startedAt = new Date("2026-07-08T00:15:00").getTime();
+    const base = {
+      startedAt,
+      endedAt: startedAt + 600_000,
+      missionName: "Arbitration: Casta Defense (Ceres)",
+      node: "Casta Defense (Ceres)",
+      missionType: "defense",
+      durationSec: 600,
+      rotations: 3,
+      drones: 12,
+      totalEnemies: 240,
+      logFile: null,
+      logSizeBytes: 0,
+      endReason: "mission-end",
+      stats: null,
+    };
+    const imported = (id: string, offset: number, extra: object) => ({
+      ...base,
+      id,
+      source: "imported",
+      startedAt: startedAt + offset + 60_000,
+      logSizeBytes: 500,
+      ...extra,
+    });
+    const live = (id: string, offset: number, extra: object) => ({
+      ...base,
+      id,
+      source: "live",
+      startedAt: startedAt + offset,
+      ...extra,
+    });
+    fs.writeFileSync(
+      path.join(tmpDir, "arbi-runs.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        runs: [
+          live("2026-07-08_00-15-00", 0, { vitusActual: 1044 }),
+          imported("2026-07-08_00-16-00", 0, { vitusActual: 14, vitusSource: "measured" }),
+          live("2026-07-08_03-15-00", 3 * 3600_000, { vitusActual: null, vitusSource: "player" }),
+          imported("2026-07-08_03-16-00", 3 * 3600_000, {
+            vitusActual: 9,
+            vitusSource: "measured",
+          }),
+          live("2026-07-08_06-15-00", 6 * 3600_000, { vitusActual: 5, vitusSource: "measured" }),
+          imported("2026-07-08_06-16-00", 6 * 3600_000, { vitusActual: 77 }),
+        ],
+      }),
+    );
+
+    const check = (tracker: Tracker) => {
+      const byId = new Map(tracker.getRuns().map((r) => [r.id, r]));
+      expect(byId.get("2026-07-08_00-16-00")).toMatchObject({ vitusActual: 1044 });
+      expect(byId.get("2026-07-08_00-16-00")?.vitusSource).toBeUndefined();
+      expect(byId.get("2026-07-08_03-16-00")).toMatchObject({
+        vitusActual: null,
+        vitusSource: "player",
+      });
+      expect(byId.get("2026-07-08_06-16-00")).toMatchObject({ vitusActual: 77 });
+    };
+    check(await freshTracker());
+    // The adoption was saved, so a later launch sees it without the loser's help.
+    check(await freshTracker());
+  });
+
   it("awaitPendingArbiSaves resolves immediately when nothing is in flight", async () => {
     const tracker = await freshTracker();
     await expect(tracker.awaitPendingArbiSaves()).resolves.toBeUndefined();

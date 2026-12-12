@@ -503,7 +503,10 @@ function initTrackersAndSettings(profileStage: ProfileStage): void {
   tradeTracker.loadTradeLog();
   arbiRunTracker.initArbiTracker();
   // Each window upserts by id, so a run that gained measured Vitus goes out as a save.
-  initArbiVitusLink((run) => popoutIpc.broadcastToRenderers(ARBI_RUN_SAVED, run));
+  initArbiVitusLink((run) => {
+    popoutIpc.broadcastToRenderers(ARBI_RUN_SAVED, run);
+    arbiOverlayIpc.refreshArbiSummary(run);
+  });
   arbiRunTracker.setArbiTrackingEnabled(ctx.overlaySettings.arbiTrackingEnabled !== false);
   ptRunTracker.initPtTracker();
   // One user-facing toggle covers both EE.log run trackers.

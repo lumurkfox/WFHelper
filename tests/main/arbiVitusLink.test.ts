@@ -110,6 +110,21 @@ describe("matchRunSummary", () => {
     expect(matchRunSummary(run, [summary(run.endedAt + 6 * MIN)])).toBeNull();
   });
 
+  it("reads the summary whose baseline predates the run's end, or has none", () => {
+    const early = summary(run.endedAt + 4_000, { baselineAt: run.startedAt - 10 * MIN });
+    expect(matchRunSummary(run, [early])).toBe(early);
+    const unknown = summary(run.endedAt + 4_000);
+    expect(unknown.baselineAt).toBeUndefined();
+    expect(matchRunSummary(run, [unknown])).toBe(unknown);
+  });
+
+  it("skips a later mission whose baseline was synced once the run had ended", () => {
+    const later = summary(run.endedAt + 3 * MIN, { baselineAt: run.endedAt + 20_000 });
+    expect(matchRunSummary(run, [later])).toBeNull();
+    const justBefore = summary(run.endedAt + 3 * MIN, { baselineAt: run.endedAt - 61_000 });
+    expect(matchRunSummary(run, [justBefore])).toBe(justBefore);
+  });
+
   it("needs the run's node to match anything", () => {
     expect(matchRunSummary({ ...run, solNode: null }, [summary(run.endedAt)])).toBeNull();
   });
@@ -164,7 +179,47 @@ describe("initArbiVitusLink", () => {
     history.appendSummary(summary(saved.endedAt + 3_000));
     const stored = tracker.getRuns().find((r) => r.id === saved.id);
     expect(stored?.vitusActual).toBe(40);
+    expect(stored?.vitusSource).toBe("player");
+  });
+
+  it("keeps Vitus unknown when only a later same-node mission was read", async () => {
+    history.loadHistory();
+    tracker.initArbiTracker();
+    initArbiVitusLink(() => {});
+    const saved = await recordClientRun();
+
+    // The run's own read only set a baseline, so the next mission's baseline is after the run.
+    history.appendSummary(
+      summary(saved.endedAt + 3 * MIN, {
+        baselineAt: saved.endedAt + 20_000,
+        items: [{ uniqueName: ALLOY, count: 9 }],
+      }),
+    );
+
+    const stored = tracker.getRuns().find((r) => r.id === saved.id);
+    expect(stored?.vitusActual).toBeNull();
     expect(stored?.vitusSource).toBeUndefined();
+  });
+
+  it("does not refill a measured figure the player cleared", async () => {
+    history.loadHistory();
+    tracker.initArbiTracker();
+    initArbiVitusLink(() => {});
+    const saved = await recordClientRun();
+    history.appendSummary(summary(saved.endedAt + 3_000));
+    expect(tracker.getRuns().find((r) => r.id === saved.id)?.vitusActual).toBe(14);
+
+    tracker.setRunVitus(saved.id, null);
+    history.appendSummary(summary(saved.endedAt + 4_000, { id: "other" }));
+    const stored = tracker.getRuns().find((r) => r.id === saved.id);
+    expect(stored?.vitusActual).toBeNull();
+    expect(stored?.vitusSource).toBe("player");
+
+    stopArbiVitusLink();
+    tracker.__resetArbiTrackerForTest();
+    tracker.initArbiTracker();
+    initArbiVitusLink(() => {});
+    expect(tracker.getRuns().find((r) => r.id === saved.id)?.vitusActual).toBeNull();
   });
 
   it("fills older runs from the history when it loads", async () => {

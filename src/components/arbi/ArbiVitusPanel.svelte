@@ -4,7 +4,9 @@
   import ThemedPanel from "../ThemedPanel.svelte";
   import ThemedInput from "../ThemedInput.svelte";
   import type { ArbiRunRecord } from "../../types/ipc.js";
+  import { onDestroy } from "svelte";
   import { updateArbiVitus } from "../../stores/arbiRuns.js";
+  import { createPendingVitusSave } from "../../lib/arbi/pendingVitusSave.js";
   import { normCdf, scenarioTable } from "../../../config/shared/arbiMath.js";
   import type { ArbiVitusScenarioKey } from "../../../config/shared/arbiMath.js";
   import type { MessageKey } from "../../lib/i18n.js";
@@ -14,7 +16,12 @@
   let vitusInput: string = run.vitusActual !== null ? String(run.vitusActual) : "";
   let editedRunId = run.id;
   let seededVitus = run.vitusActual;
-  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  const pendingSave = createPendingVitusSave((id, value) => {
+    if (id === editedRunId) seededVitus = value;
+    void updateArbiVitus(id, value);
+  });
+  // Leaving the panel inside the debounce window would drop the edit.
+  onDestroy(pendingSave.flush);
 
   // Re-seed the input when a different run is shown, or when the run's Vitus changes
   // underneath it (a measured value landing) while the player is not typing.
@@ -22,10 +29,9 @@
 
   function reseedFor(id: string, vitusActual: number | null): void {
     if (id === editedRunId) {
-      if (vitusActual === seededVitus || saveTimer) return;
-    } else if (saveTimer) {
-      clearTimeout(saveTimer);
-      saveTimer = null;
+      if (vitusActual === seededVitus || pendingSave.isPending()) return;
+    } else {
+      pendingSave.flush();
     }
     editedRunId = id;
     seededVitus = vitusActual;
@@ -81,14 +87,7 @@
   })();
 
   function onVitusInput(): void {
-    if (saveTimer) clearTimeout(saveTimer);
-    const id = run.id;
-    const value = actualVitus;
-    saveTimer = setTimeout(() => {
-      saveTimer = null;
-      seededVitus = value;
-      void updateArbiVitus(id, value);
-    }, 600);
+    pendingSave.schedule(run.id, actualVitus);
   }
 
   // Rows carry the scenario id, so the full arbi.vitus.scenario.<id> key is spelled out here.

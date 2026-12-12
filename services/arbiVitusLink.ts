@@ -10,6 +10,11 @@ export const VITUS_ITEM = "/Lotus/Types/Items/MiscItems/Elitium";
  * read anchors to the inventory sync: the two agree within seconds, rarely minutes. */
 const END_SLACK_MS = 5 * 60_000;
 
+/** A read's baseline inventory is the one synced before its mission. The run's own
+ * read has one from well before its end; a baseline at or after the end belongs to a
+ * later mission, so the run's own read produced nothing. */
+const BASELINE_BEFORE_END_MARGIN_MS = 60_000;
+
 type RunKey = Pick<ArbiRunRecord, "startedAt" | "endedAt" | "solNode" | "missionTypeRaw">;
 
 /** The rewards read for this run's mission: same node, ended while the run did, and
@@ -26,6 +31,12 @@ export function matchRunSummary(
       continue;
     }
     if (summary.endedAt < run.startedAt || summary.endedAt > run.endedAt + END_SLACK_MS) continue;
+    if (
+      summary.baselineAt !== undefined &&
+      summary.baselineAt >= run.endedAt - BASELINE_BEFORE_END_MARGIN_MS
+    ) {
+      continue;
+    }
     if (!best || Math.abs(summary.endedAt - run.endedAt) < Math.abs(best.endedAt - run.endedAt)) {
       best = summary;
     }
@@ -39,7 +50,7 @@ export function vitusInSummary(summary: MissionRewardSummary): number {
     .reduce((sum, item) => sum + item.count, 0);
 }
 
-export function measuredVitusFor(run: RunKey): number | null {
+function measuredVitusFor(run: RunKey): number | null {
   const summary = matchRunSummary(
     run,
     summariesEndedBetween(run.startedAt, run.endedAt + END_SLACK_MS),

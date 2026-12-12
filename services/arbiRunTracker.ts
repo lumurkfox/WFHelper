@@ -21,14 +21,23 @@ const MAX_CADENCE_BACKFILL = 200;
 type MeasuredVitusLookup = (run: ArbiRunRecord) => number | null;
 let _measuredVitus: MeasuredVitusLookup = () => null;
 
-/** Fills `vitusActual` on a record that has none yet. True when it changed. */
+/** Fills `vitusActual` on a record that has none yet and was not set by the player.
+ * True when it changed. */
 function _fillMeasuredVitus(record: ArbiRunRecord): boolean {
-  if (record.vitusActual !== null) return false;
+  if (record.vitusActual !== null || record.vitusSource === "player") return false;
   const vitus = _measuredVitus(record);
   if (vitus === null) return false;
   record.vitusActual = vitus;
   record.vitusSource = "measured";
   return true;
+}
+
+/** True when the player decided this record's Vitus, a typed number or a cleared one. */
+function _isPlayerVitus(record: ArbiRunRecord): boolean {
+  return (
+    record.vitusSource === "player" ||
+    (record.vitusActual !== null && record.vitusSource !== "measured")
+  );
 }
 
 const tracker = createRunTracker<ArbiParsedRun, ArbiRunEndReason, ArbiRunRecord>({
@@ -78,7 +87,9 @@ const tracker = createRunTracker<ArbiParsedRun, ArbiRunEndReason, ArbiRunRecord>
   // Full stats beat none.
   richness: (record) => (record.stats !== null ? 1 : 0),
   adoptAnnotations(winner, loser) {
-    if (winner.vitusActual === null && loser.vitusActual !== null) {
+    if (_isPlayerVitus(winner)) return;
+    // A measured or empty figure on the winner yields to what the player entered.
+    if (_isPlayerVitus(loser) || (winner.vitusActual === null && loser.vitusActual !== null)) {
       winner.vitusActual = loser.vitusActual;
       if (loser.vitusSource) winner.vitusSource = loser.vitusSource;
       else delete winner.vitusSource;
@@ -128,11 +139,11 @@ export const deleteRun = tracker.deleteRun;
 export const addImportedRunFromFile = tracker.addImportedRunFromFile;
 export const getRunLogPath = tracker.getRunLogPath;
 
-/** The player's own figure; it replaces a measured one and is never overwritten by one. */
+/** The player's own figure, or none; it replaces a measured one and is never overwritten by one. */
 export function setRunVitus(id: string, vitus: number | null): ArbiRunRecord | null {
   return tracker.updateRun(id, (run) => {
     run.vitusActual = vitus;
-    delete run.vitusSource;
+    run.vitusSource = "player";
   });
 }
 
