@@ -7,6 +7,7 @@ import {
   buildMasteryPlan,
   groupPlannedItems,
   missingOnly,
+  plannerMaterialRows,
   plannerModalTarget,
   plannerPartState,
   sortPlannedItems,
@@ -788,6 +789,7 @@ describe("mastery planner credits row", () => {
       needed: 20_000,
       owned: 12_000,
       missing: 8000,
+      known: true,
     });
   });
 
@@ -796,11 +798,13 @@ describe("mastery planner credits row", () => {
       needed: 70_000,
       owned: 0,
       missing: 70_000,
+      known: false,
     });
     expect(creditsRow(70_000, {})).toEqual({
       needed: 70_000,
       owned: 0,
       missing: 70_000,
+      known: false,
     });
     expect(creditsRow(70_000, { RegularCredits: "nope" }).owned).toBe(0);
   });
@@ -810,6 +814,82 @@ describe("mastery planner credits row", () => {
       needed: 70_000,
       owned: 90_000,
       missing: 0,
+      known: true,
     });
+  });
+});
+
+describe("mastery planner material rows", () => {
+  const ferrite = {
+    uniqueName: FERRITE,
+    name: "Ferrite",
+    needed: 100,
+    owned: 100,
+    missing: 0,
+  };
+  const options = (showCovered: boolean) => ({
+    showCovered,
+    label: (row: { name: string }) => row.name,
+    creditsLabel: "Credits",
+    creditsIconUrl: "credits.png",
+  });
+  const keys = (rows: { key: string }[]) => rows.map((row) => row.key);
+
+  it("does not count an absent balance as a shortfall", () => {
+    const credits = creditsRow(70_000, {});
+    const short = plannerMaterialRows([ferrite], credits, options(false));
+
+    expect(keys(short.rows)).toEqual(["credits"]);
+    expect(short.rows[0]).toMatchObject({ missing: 0, known: false });
+    expect(short.hiddenCount).toBe(1);
+    expect(short.allCount).toBe(2);
+
+    const all = plannerMaterialRows([ferrite], credits, options(true));
+    expect(all.rows.find((row) => row.key === "credits")).toMatchObject({
+      needed: 70_000,
+      missing: 0,
+      known: false,
+    });
+  });
+
+  it("keeps an absent balance visible when every resource is covered", () => {
+    const short = plannerMaterialRows([ferrite], creditsRow(70_000, {}), options(false));
+
+    expect(short.rows).toHaveLength(1);
+    expect(short.rows[0]).toMatchObject({ key: "credits", needed: 70_000, known: false });
+  });
+
+  it("shows an absent balance after the real shortfalls in the short view", () => {
+    const plastids = { ...ferrite, uniqueName: PLASTIDS, name: "Plastids", owned: 50, missing: 50 };
+    const short = plannerMaterialRows([ferrite, plastids], creditsRow(70_000, {}), options(false));
+
+    expect(keys(short.rows)).toEqual([PLASTIDS, "credits"]);
+    expect(short.hiddenCount).toBe(1);
+  });
+
+  it("sorts an absent balance after the real shortfalls", () => {
+    const plastids = { ...ferrite, uniqueName: PLASTIDS, name: "Plastids", owned: 50, missing: 50 };
+    const result = plannerMaterialRows(
+      [ferrite, plastids],
+      creditsRow(70_000, null),
+      options(true),
+    );
+
+    expect(keys(result.rows)).toEqual([PLASTIDS, "credits", FERRITE]);
+  });
+
+  it("counts an explicit zero balance as a shortfall", () => {
+    const credits = creditsRow(70_000, { RegularCredits: 0 });
+    const short = plannerMaterialRows([ferrite], credits, options(false));
+
+    expect(short.rows).toHaveLength(1);
+    expect(short.rows[0]).toMatchObject({
+      key: "credits",
+      owned: 0,
+      needed: 70_000,
+      missing: 70_000,
+      known: true,
+    });
+    expect(short.hiddenCount).toBe(1);
   });
 });

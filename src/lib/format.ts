@@ -73,6 +73,22 @@ export function formatNumber(num: number, locale?: string): string {
   return num.toLocaleString(locale);
 }
 
+/** An owned/needed pair for "X of Y". Compacting both can make a shortfall read
+ *  as equal (49,999 of 50,000 -> "50K of 50K"), so a pair that collides while the
+ *  exact values differ is spelled out in full instead. */
+export function formatOwnedNeeded(
+  owned: number,
+  needed: number,
+  locale?: string,
+): { owned: string; needed: string } {
+  const compactOwned = formatNumber(owned, locale);
+  const compactNeeded = formatNumber(needed, locale);
+  if (compactOwned === compactNeeded && owned !== needed) {
+    return { owned: owned.toLocaleString(locale), needed: needed.toLocaleString(locale) };
+  }
+  return { owned: compactOwned, needed: compactNeeded };
+}
+
 export function formatTimeRemaining(endDate: Date, nowMs: number = Date.now()): string {
   return formatDurationMs(endDate.getTime() - nowMs, "remaining");
 }

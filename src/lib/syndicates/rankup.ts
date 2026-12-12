@@ -31,13 +31,17 @@ interface CreditsRow {
   needed: number;
   owned: number;
   missing: number;
+  /** False when the balance is absent or unreadable, so owned and missing are
+   *  a zero placeholder rather than a real shortfall. */
+  known: boolean;
 }
 
 /** Credits are one inventory balance, so every cost row reads them off the raw payload. */
 export function creditsRow(needed: number, inv: RawInventoryData | null): CreditsRow {
-  const owned = Math.max(0, toFiniteNumber(inv?.RegularCredits) ?? 0);
+  const balance = toFiniteNumber(inv?.RegularCredits);
+  const owned = Math.max(0, balance ?? 0);
   const total = Math.max(0, needed);
-  return { needed: total, owned, missing: Math.max(0, total - owned) };
+  return { needed: total, owned, missing: Math.max(0, total - owned), known: balance !== null };
 }
 
 export interface RankUpStep {
