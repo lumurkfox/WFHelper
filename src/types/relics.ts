@@ -19,12 +19,21 @@ export interface RelicQualityData {
   rewards: RelicReward[];
 }
 
+export interface RelicDropLocation {
+  location: string;
+  rotation?: string;
+  /** Drop chance in percent, matching relic reward chances. */
+  chance: number;
+}
+
 export interface RelicGroup {
   key: string;
   name: string;
   tier: string;
   code: string;
   vaulted?: boolean;
+  /** Undefined when the source has no known locations. */
+  dropLocations?: RelicDropLocation[];
   imageUrl: string | null;
   qualities: Partial<Record<RelicQuality, RelicQualityData>>;
   [key: string]: unknown;

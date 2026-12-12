@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { getRelicRewardItems } from "../../services/relicService";
+import { getRelicDatabase, getRelicRewardItems } from "../../services/relicService";
 
 const relics = vi.hoisted(() => {
   const relic = (name: string, vaulted: boolean, rewards: string[], drops = 0) => ({
@@ -14,7 +14,34 @@ const relics = vi.hoisted(() => {
       chance: 0.29,
     })),
   });
+  const withDrops = (name: string, drops: unknown[]) => ({
+    ...relic(name, false, []),
+    drops,
+  });
   return [
+    withDrops("Lith D1 Exceptional", [{ location: "Earlier", chance: 100 }]),
+    withDrops("Lith D1 Intact", [
+      { location: " Mot ", rotation: " C ", chance: 1 },
+      { location: "Mot", rotation: "C", chance: 14.3 },
+      { location: "Mot", rotation: "C", chance: 2 },
+      { location: "Mot", rotation: "B", chance: 0.29 },
+      { location: " Hepit ", rotation: "  ", chance: 14.3 },
+      { location: "Ukko", chance: 5 },
+      { chance: 10 },
+      { location: " ", chance: 10 },
+      { location: 42, chance: 10 },
+      ...["10", 0, -1, NaN, Infinity].map((chance) => ({ location: "Invalid", chance })),
+      null,
+      "invalid",
+    ]),
+    withDrops("Lith D1 Radiant", [{ location: "Later", chance: 100 }]),
+    withDrops(
+      "Neo D2 Flawless",
+      Array.from({ length: 22 }, (_, i) => ({
+        location: `Node ${i}`,
+        chance: i + 1,
+      })),
+    ),
     relic("Lith A1 Intact", true, ["Alpha Prime Blueprint", "Shared Prime Barrel"]),
     relic("Lith A1 Radiant", true, ["Alpha Prime Blueprint", "Shared Prime Barrel"]),
     relic("Meso B2 Intact", false, ["Shared Prime Barrel", "Bravo Prime Stock"]),
@@ -32,6 +59,22 @@ vi.mock("../../services/itemDatabase", () => ({
   lookupItemByNameOrSlug: () => null,
   toIconMirrorUrl: (url: string) => url,
 }));
+
+describe("relic drop locations", () => {
+  it("uses intact drops once, keeps the best per rotation and sorts valid percentages", () => {
+    expect(getRelicDatabase().groups["Lith D1"].dropLocations).toStrictEqual([
+      { location: "Hepit", chance: 14.3 },
+      { location: "Mot", rotation: "C", chance: 14.3 },
+      { location: "Ukko", chance: 5 },
+      { location: "Mot", rotation: "B", chance: 0.29 },
+    ]);
+  });
+
+  it("keeps the top 20 from another refinement when intact is absent", () => {
+    const drops = getRelicDatabase().groups["Neo D2"].dropLocations;
+    expect(drops?.map((drop) => drop.chance)).toEqual(Array.from({ length: 20 }, (_, i) => 22 - i));
+  });
+});
 
 describe("relic reward vaulting", () => {
   it("lists each reward once, vaulted only while every relic dropping it is vaulted", () => {

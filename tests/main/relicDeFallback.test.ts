@@ -116,6 +116,8 @@ describe("DE-only relic fallback", () => {
     const legacyOnly = {
       ...sample,
       name: "Meso Z95 Intact",
+      drops: undefined,
+      dropCount: 3,
       uniqueName: `${RELIC_PATH}LegacyZ95Bronze`,
     };
     state.relics = Object.fromEntries([
@@ -137,6 +139,7 @@ describe("DE-only relic fallback", () => {
       setDownloadedRelics(legacy);
       const legacyGroups = getRelicDatabase().groups;
       expect(Object.keys(legacyGroups).sort()).toEqual(["Lith Z96", "Meso Z95", "Neo Z97"]);
+      expect(legacyGroups["Meso Z95"].dropLocations).toBeUndefined();
       expect(legacyGroups["Neo Z97"].qualities.intact.uniqueName).toBe(legacyShared.uniqueName);
       expect(legacyGroups["Lith Z96"].qualities.intact.uniqueName).toBe(
         `${RELIC_PATH}T1VoidProjectionFixtureZ96Bronze`,
@@ -178,6 +181,7 @@ describe("DE-only relic fallback", () => {
     const db = await loadDatabase();
 
     const group = db.groups["Axi Z99"];
+    expect(group.dropLocations).toBeUndefined();
     expect(group).toMatchObject({
       key: "Axi Z99",
       name: "Axi Z99",
