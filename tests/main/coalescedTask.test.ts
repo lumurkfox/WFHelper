@@ -64,6 +64,66 @@ describe("createCoalescedTask", () => {
     expect(run).toHaveBeenCalledExactlyOnceWith(["new"]);
   });
 
+  it("postpones while busy and coalesces requests until the next idle check", () => {
+    const run = vi.fn();
+    const isBusy = vi.fn(() => true);
+    const task = createCoalescedTask(run, { ...timing, isBusy, maxBusyWaitMs: 1000 });
+
+    task.request("first");
+    vi.advanceTimersByTime(200);
+    expect(isBusy).toHaveBeenCalledTimes(2);
+    expect(run).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(50);
+    task.request("second");
+    isBusy.mockReturnValue(false);
+    vi.advanceTimersByTime(49);
+    expect(run).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(run).toHaveBeenCalledExactlyOnceWith(["first", "second"]);
+    vi.advanceTimersByTime(1000);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs at maxBusyWaitMs after becoming due at maxWaitMs", () => {
+    const run = vi.fn();
+    const task = createCoalescedTask(run, {
+      ...timing,
+      isBusy: () => true,
+      maxBusyWaitMs: 275,
+    });
+
+    task.request("first");
+    for (let repeat = 0; repeat < 3; repeat++) {
+      vi.advanceTimersByTime(80);
+      task.request("repeat");
+    }
+    vi.advanceTimersByTime(284);
+    expect(run).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    expect(run).toHaveBeenCalledExactlyOnceWith(["first", "repeat"]);
+  });
+
+  it("cancels a busy postponement and gives the next request its own wait", () => {
+    const run = vi.fn();
+    const isBusy = vi.fn(() => true);
+    const task = createCoalescedTask(run, { ...timing, isBusy, maxBusyWaitMs: 500 });
+
+    task.request("cancelled");
+    vi.advanceTimersByTime(400);
+    expect(run).not.toHaveBeenCalled();
+    task.cancel();
+    expect(vi.getTimerCount()).toBe(0);
+
+    task.request("new");
+    vi.advanceTimersByTime(200);
+    expect(run).not.toHaveBeenCalled();
+    isBusy.mockReturnValue(false);
+    vi.advanceTimersByTime(100);
+    expect(run).toHaveBeenCalledExactlyOnceWith(["new"]);
+  });
+
   it("accepts another request after a throwing run", () => {
     const error = new Error("rebuild failed");
     const run = vi.fn().mockImplementationOnce(() => {

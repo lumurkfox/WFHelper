@@ -577,12 +577,15 @@ function registerIpcHandlers(profileStage: ProfileStage): void {
 }
 
 function rebuildGameData(source: string): void {
+  const startedAt = performance.now();
   itemDb.buildDatabase();
   popoutIpc.broadcastToRenderers(ITEM_DB_UPDATED);
-  log.info(`[ItemDB] Rebuilt with refreshed ${source}`);
   // Relics and their reward names depend on both sources.
   relicService.invalidateRelicDatabase();
   onRelicDataUpdated();
+  log.info(
+    `[ItemDB] Rebuilt with refreshed ${source} in ${Math.round(performance.now() - startedAt)} ms`,
+  );
 }
 
 // Both sources can change within seconds at startup, so coalesce their main-thread rebuilds.
@@ -595,7 +598,12 @@ const gameDataRebuild = createCoalescedTask(
       log.error(`[ItemDB] Rebuild failed after refreshing ${source}:`, err);
     }
   },
-  { delayMs: 2000, maxWaitMs: 15000 },
+  {
+    delayMs: 2000,
+    maxWaitMs: 15000,
+    isBusy: rewardOverlayIpc.isRewardFlowActive,
+    maxBusyWaitMs: 60000,
+  },
 );
 
 function onWfcdFeedChanged(): void {

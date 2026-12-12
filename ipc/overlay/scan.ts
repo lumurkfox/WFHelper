@@ -679,6 +679,7 @@ export function createOverlayScanController(options: OverlayScanControllerOption
 
   return {
     dispatchRewardScan,
+    isRewardScanInFlight: () => rewardScanInFlight,
     onRelicRewardTrigger,
     notifyRewardUiReady,
     notifyRewardScreenClosed,
