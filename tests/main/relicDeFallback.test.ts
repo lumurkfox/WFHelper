@@ -169,4 +169,22 @@ describe("DE-only relic fallback", () => {
     state.relics = null;
     expect(await loadDatabase()).toEqual(baseline);
   });
+
+  it("rebuilds with new overlay data only after invalidateRelicDatabase", async () => {
+    vi.resetModules();
+    const { getRelicDatabase, invalidateRelicDatabase } =
+      await import("../../services/relicService");
+    const first = getRelicDatabase();
+    expect(first.groups["Neo Z97"]).toBeUndefined();
+
+    state.relics = Object.fromEntries(deRelic("Neo Z97", "T3VoidProjectionFixtureZ97"));
+    expect(getRelicDatabase()).toBe(first);
+    expect(getRelicDatabase().groups["Neo Z97"]).toBeUndefined();
+
+    invalidateRelicDatabase();
+    const rebuilt = getRelicDatabase();
+    expect(rebuilt).not.toBe(first);
+    expect(rebuilt.groups["Neo Z97"]?.tier).toBe("Neo");
+    expect(getRelicDatabase()).toBe(rebuilt);
+  });
 });

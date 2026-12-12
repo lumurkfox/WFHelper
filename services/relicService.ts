@@ -83,6 +83,11 @@ let _downloaded: DownloadedRelics | null = null;
 /** Rebuilds from these rows on the next read instead of the bundled package; null goes back to it. */
 export function setDownloadedRelics(data: DownloadedRelics | null): void {
   _downloaded = data;
+  invalidateRelicDatabase();
+}
+
+/** Drops the cached database so the next read rebuilds it, e.g. after the DE overlay changes. */
+export function invalidateRelicDatabase(): void {
   _db = null;
 }
 
