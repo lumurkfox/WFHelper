@@ -173,10 +173,17 @@ function getProcessName(pid: number): string | null {
   }
 
   const query = queryExePath(pid);
+  // A stand-in Warframe.x64.exe the exe-path rule rejects is not Warframe in the foreground.
   const processName =
-    query.status === "ok" ? path.win32.basename(query.path).replace(/\.exe$/i, "") || null : null;
+    query.status !== "ok" || isRejectedWarframePath(query.path)
+      ? null
+      : path.win32.basename(query.path).replace(/\.exe$/i, "") || null;
   rememberProcessName(pid, processName, now);
   return processName;
+}
+
+function isRejectedWarframePath(exePath: string): boolean {
+  return exePath.toLowerCase().endsWith("\\warframe.x64.exe") && !isWarframeExePath(exePath);
 }
 
 function rememberProcessName(pid: number, name: string | null, checkedAt: number): void {
@@ -192,12 +199,33 @@ function isWarframeProcessName(processName: string | null): boolean {
     .includes("warframe");
 }
 
+/** The program a command line starts with, as written: quoted, or up to the first space. */
+function commandLineProgram(commandLine: string): string {
+  const trimmed = commandLine.trimStart();
+  if (trimmed.startsWith('"')) {
+    const end = trimmed.indexOf('"', 1);
+    return end > 0 ? trimmed.slice(1, end) : trimmed.slice(1);
+  }
+  const space = trimmed.search(/\s/);
+  return space < 0 ? trimmed : trimmed.slice(0, space);
+}
+
 // Warframe's launcher runs Warframe.x64.exe with -applet: for its content update.
-function readWarframeProcessKind(pid: number): "game" | "applet" | "exiting" {
+function readWarframeProcessKind(pid: number): "game" | "applet" | "exiting" | "other" {
   const result = queryCommandLine(pid);
   if (result.status === "exiting") return "exiting";
+  if (result.status === "unreadable") {
+    // Identity unreadable keeps the game verdict, unless the exe path still names a stand-in.
+    const exe = queryExePath(pid);
+    return exe.status === "ok" && isRejectedWarframePath(exe.path) ? "other" : "game";
+  }
   if (result.status !== "ok") return "game";
-  return result.commandLine.toLowerCase().includes("-applet:") ? "applet" : "game";
+  const commandLine = result.commandLine.toLowerCase();
+  // Only a whole path to a Warframe.x64.exe is judged: a bare name, or an unquoted path
+  // cut at its first space, says nothing about where the exe lives.
+  const program = commandLineProgram(commandLine).replace(/\//g, "\\");
+  if (program.endsWith("\\warframe.x64.exe") && !isWarframeExePath(program)) return "other";
+  return commandLine.includes("-applet:") ? "applet" : "game";
 }
 
 let lastProcessSample: { running: boolean | null; at: number } | null = null;

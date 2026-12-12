@@ -1,8 +1,10 @@
+import fs from "node:fs";
 import Module from "node:module";
+import os from "node:os";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { queryExePath } from "../../services/win32Process";
+import { __resetTempPrefixesForTest, queryExePath } from "../../services/win32Process";
 
 vi.mock("../../services/logger", () => ({
   withScope: () => ({ info: vi.fn(), warn: vi.fn() }),
@@ -10,6 +12,7 @@ vi.mock("../../services/logger", () => ({
 vi.mock("../../services/win32Process", async (original) => ({
   ...(await original<typeof import("../../services/win32Process")>()),
   queryExePath: vi.fn(),
+  getProcessSessionId: vi.fn(() => null),
 }));
 
 const loader = Module as unknown as { _load: (id: string, ...args: unknown[]) => unknown };
@@ -20,6 +23,8 @@ const OVERLAY = 200n;
 const MAIN_WINDOW = 300n;
 const OTHER_APP = 400n;
 const gamePath = "C:\\Warframe\\Warframe.x64.exe";
+const TEMP_DIR = "C:\\Users\\Player\\AppData\\Local\\Temp";
+const standInPath = `${TEMP_DIR}\\wfhelper-keyhook-abc\\Warframe.x64.exe`;
 let foreground: bigint | number;
 let gamePid: number;
 let status: typeof import("../../services/warframeStatus");
@@ -39,6 +44,7 @@ beforeEach(async () => {
   const native = {
     GetForegroundWindow: () => foreground,
     SetForegroundWindow: setForeground,
+    GetWindowRect: () => 0,
     GetWindowThreadProcessId: (window: bigint, out: Buffer) => {
       out.writeUInt32LE(window === GAME ? gamePid : Number(window), 0);
       return 1;
@@ -63,6 +69,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   Object.defineProperty(process, "platform", { value: realPlatform, configurable: true });
 });
 
@@ -137,5 +144,42 @@ describe("overlay foreground guard", () => {
       path: "C:\\Warframe\\WarframeLauncher.exe",
     });
     expect(status.isWarframeOrWindowForeground([])).toBe(false);
+  });
+});
+
+describe("test stand-in in the temp folder", () => {
+  beforeEach(() => {
+    vi.stubEnv("WFHELPER_USER_DATA", "");
+    __resetTempPrefixesForTest();
+    vi.spyOn(os, "tmpdir").mockReturnValue(TEMP_DIR);
+    vi.spyOn(fs.realpathSync, "native").mockReturnValue(TEMP_DIR);
+  });
+
+  afterEach(() => {
+    __resetTempPrefixesForTest();
+  });
+
+  it("is not Warframe in the foreground", () => {
+    vi.mocked(queryExePath).mockReturnValue({ status: "ok", path: standInPath });
+
+    expect(status.isWarframeOrWindowForeground([])).toBe(false);
+  });
+
+  it("does not count as the focused game", async () => {
+    vi.mocked(queryExePath).mockReturnValue({ status: "ok", path: standInPath });
+
+    const result = await status.getStatus({ force: true });
+    expect(result.isFocused).toBe(false);
+    expect(result.focusedProcessName).toBeNull();
+    expect(status.isWarframeForegroundNow()).toBe(false);
+  });
+
+  it("still counts the installed game as the focused game", async () => {
+    expect(status.isWarframeOrWindowForeground([])).toBe(true);
+
+    const result = await status.getStatus({ force: true });
+    expect(result.isFocused).toBe(true);
+    expect(result.focusedProcessName).toBe("Warframe.x64");
+    expect(status.isWarframeForegroundNow()).toBe(true);
   });
 });
