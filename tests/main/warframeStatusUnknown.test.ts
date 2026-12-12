@@ -4,6 +4,8 @@ const probe = vi.hoisted(() => ({
   processes: [{ pid: 2, name: "Warframe.x64.exe" }] as { pid: number; name: string }[] | null,
   sessionOf: ((pid: number) => (pid === 1 ? 1 : 1)) as (pid: number) => number | null,
   commandLine: "Warframe.x64.exe -cluster:public",
+  commandLineReadable: true,
+  exePath: null as string | null,
 }));
 
 vi.mock("../../services/win32Process", () => ({
@@ -14,11 +16,14 @@ vi.mock("../../services/win32Process", () => ({
     (file: string) =>
       file.toLowerCase().endsWith("\\warframe.x64.exe") && !file.toLowerCase().includes("\\temp\\"),
   ),
-  queryExePath: vi.fn(() => null),
-  queryCommandLine: vi.fn(() => ({
-    status: "ok",
-    commandLine: probe.commandLine,
-  })),
+  queryExePath: vi.fn(() =>
+    probe.exePath ? { status: "ok", path: probe.exePath } : { status: "unknown" },
+  ),
+  queryCommandLine: vi.fn(() =>
+    probe.commandLineReadable
+      ? { status: "ok", commandLine: probe.commandLine }
+      : { status: "unreadable" },
+  ),
 }));
 
 vi.mock("../../services/x11WindowQuery", () => ({
@@ -44,6 +49,8 @@ describe("warframe status keeps an unknown process sample from reading as an exi
     probe.processes = [{ pid: 2, name: "Warframe.x64.exe" }];
     probe.sessionOf = () => 1;
     probe.commandLine = "Warframe.x64.exe -cluster:public";
+    probe.commandLineReadable = true;
+    probe.exePath = null;
   });
 
   afterEach(() => {
@@ -131,5 +138,37 @@ describe("warframe status keeps an unknown process sample from reading as an exi
     const status = await loadStatus();
 
     expect((await status.getStatus({ force: true })).processRunning).toBe(true);
+  });
+
+  it("does not take an unreadable command line of a temp stand-in for the game", async () => {
+    probe.commandLineReadable = false;
+    probe.exePath = "C:\\Users\\P\\AppData\\Local\\Temp\\wfhelper-dbwin-x\\Warframe.x64.exe";
+    const status = await loadStatus();
+
+    expect((await status.getStatus({ force: true })).processRunning).toBe(false);
+  });
+
+  it("keeps an unreadable command line of the installed game as the game", async () => {
+    probe.commandLineReadable = false;
+    probe.exePath = "D:\\Steam\\steamapps\\common\\Warframe\\Warframe.x64.exe";
+    const status = await loadStatus();
+
+    expect((await status.getStatus({ force: true })).processRunning).toBe(true);
+  });
+
+  it("keeps a process whose command line and exe path are both unreadable as the game", async () => {
+    probe.commandLineReadable = false;
+    const status = await loadStatus();
+
+    expect((await status.getStatus({ force: true })).processRunning).toBe(true);
+  });
+
+  it("reads no exe path once the command line answers", async () => {
+    const win32 = await import("../../services/win32Process");
+    const status = await loadStatus();
+
+    vi.mocked(win32.queryExePath).mockClear();
+    await status.getStatus({ force: true });
+    expect(win32.queryExePath).not.toHaveBeenCalledWith(2);
   });
 });

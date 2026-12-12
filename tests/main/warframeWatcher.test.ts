@@ -35,7 +35,15 @@ function runWatcher(scene: string): {
     fs.writeFileSync(configPath, scene.includes("invalid") ? "{" : JSON.stringify(config));
     fs.writeFileSync(
       fixturePath,
-      JSON.stringify({ scene, config, configPath, resultPath, watcher, executable }),
+      JSON.stringify({
+        scene,
+        config,
+        configPath,
+        resultPath,
+        watcher,
+        executable,
+        standIn: path.join(os.tmpdir(), "wfhelper-dbwin-x", "Warframe.x64.exe"),
+      }),
     );
     fs.writeFileSync(
       runner,
@@ -63,7 +71,8 @@ function Get-Process {
         $gameId = 500
         $started = $started.AddSeconds(4)
     }
-    return [pscustomobject]@{ ProcessName = 'Warframe.x64'; SessionId = $session; Id = $gameId; StartTime = $started }
+    $exe = if ($fixture.scene -eq 'temp-stand-in') { $fixture.standIn } else { $null }
+    return [pscustomobject]@{ ProcessName = 'Warframe.x64'; SessionId = $session; Id = $gameId; StartTime = $started; Path = $exe }
 }
 function Get-CimInstance {
     param([Parameter(Position = 0)]$ClassName, $Filter, $Property, $OperationTimeoutSec)
@@ -75,6 +84,9 @@ function Get-CimInstance {
     }
     if ($fixture.scene -eq 'applet-exited') { return @() }
     if ($fixture.scene -eq 'unreadable-command-line') { return [pscustomobject]@{ CommandLine = $null } }
+    if ($fixture.scene -eq 'temp-stand-in-command-line') {
+        return [pscustomobject]@{ CommandLine = ('"' + $fixture.standIn + '" emitter.cjs') }
+    }
     $applet = $Filter -eq 'ProcessId=500' -and ($fixture.scene -ne 'reused-applet-pid' -or $script:steps -lt 2)
     $line = if ($applet) {
         '"C:\Warframe\Warframe.x64.exe" -silent -log:/Preprocess.log -graphicsDriver:dx12 -cluster:public -language:en -applet:/EE/Types/Framework/ContentUpdate'
@@ -147,6 +159,8 @@ describe("packaged PowerShell watcher behavior", () => {
     "applet-exited",
     "other-session",
     "changed-executable",
+    "temp-stand-in",
+    "temp-stand-in-command-line",
   ])("does not launch for %s", (scene) => {
     const result = runWatcher(scene);
     expect(result.status).toBe(0);

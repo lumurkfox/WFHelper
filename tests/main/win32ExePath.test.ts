@@ -1,13 +1,22 @@
+import fs from "node:fs";
 import os from "node:os";
-import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __resetTempPrefixesForTest, isWarframeExePath } from "../../services/win32Process";
 
-const standIn = (): string =>
-  path.win32.join(os.tmpdir(), "wfhelper-dbwin-abc", "Warframe.x64.exe");
+// A fixed Windows temp folder, so the rule reads the same on every host OS.
+const SHORT_TEMP = "C:\\Users\\PLAYER~1\\AppData\\Local\\Temp";
+const LONG_TEMP = "C:\\Users\\Player\\AppData\\Local\\Temp";
+const standIn = (dir = SHORT_TEMP): string => `${dir}\\wfhelper-dbwin-abc\\Warframe.x64.exe`;
+
+beforeEach(() => {
+  __resetTempPrefixesForTest();
+  vi.spyOn(os, "tmpdir").mockReturnValue(SHORT_TEMP);
+  vi.spyOn(fs.realpathSync, "native").mockReturnValue(LONG_TEMP);
+});
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   __resetTempPrefixesForTest();
 });
@@ -37,8 +46,27 @@ describe("isWarframeExePath", () => {
     expect(isWarframeExePath(standIn().toUpperCase())).toBe(false);
   });
 
+  it("ignores a stand-in under the resolved spelling of the temp folder", () => {
+    vi.stubEnv("WFHELPER_USER_DATA", "");
+    expect(isWarframeExePath(standIn(LONG_TEMP))).toBe(false);
+    expect(isWarframeExePath(standIn(`${LONG_TEMP}\\`))).toBe(false);
+  });
+
+  it("still ignores a stand-in when the temp folder cannot be resolved", () => {
+    vi.spyOn(fs.realpathSync, "native").mockImplementation(() => {
+      throw new Error("ENOENT");
+    });
+    vi.stubEnv("WFHELPER_USER_DATA", "");
+    expect(isWarframeExePath(standIn())).toBe(false);
+  });
+
+  it("does not take a sibling folder of the temp folder for the temp folder", () => {
+    vi.stubEnv("WFHELPER_USER_DATA", "");
+    expect(isWarframeExePath(standIn(`${LONG_TEMP}-games`))).toBe(true);
+  });
+
   it("lets a test instance see its own stand-in", () => {
-    vi.stubEnv("WFHELPER_USER_DATA", path.join(os.tmpdir(), "user-data"));
+    vi.stubEnv("WFHELPER_USER_DATA", `${SHORT_TEMP}\\user-data`);
     expect(isWarframeExePath(standIn())).toBe(true);
   });
 });
