@@ -113,6 +113,10 @@ export interface ArbiRunRecord {
   drones: number;
   totalEnemies: number;
   vitusActual: number | null;
+  /** "measured" when `vitusActual` came from the inventory diff of the mission's
+   * rewards; "player" once the player typed or cleared it, which is never refilled;
+   * absent when nothing has filled it yet (older records may hold a typed value). */
+  vitusSource?: "measured" | "player";
   /** Filename within arbi-logs/, null once the raw log is deleted. */
   logFile: string | null;
   logSizeBytes: number;

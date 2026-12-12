@@ -58,6 +58,23 @@ let names: string[] = [];
 let nameIndex = new Map<string, number>();
 let missions: StoredMission[] = [];
 let writable = true;
+const changeListeners = new Set<() => void>();
+
+/** Called after the history loads and after each recorded mission. */
+export function onHistoryChanged(listener: () => void): () => void {
+  changeListeners.add(listener);
+  return () => changeListeners.delete(listener);
+}
+
+function notifyChanged(): void {
+  for (const listener of changeListeners) {
+    try {
+      listener();
+    } catch (err) {
+      log.warn("Mission history listener failed:", err);
+    }
+  }
+}
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -177,6 +194,7 @@ export function loadHistory(): void {
   writable = true;
   if (loaded.status === "ok" && loaded.value.version === HISTORY_VERSION) {
     adopt(loaded.value);
+    notifyChanged();
     return;
   }
   adopt({ version: HISTORY_VERSION, names: [], missions: [] });
@@ -233,6 +251,20 @@ export function appendSummary(summary: MissionRewardSummary): void {
   missions.push({ ...fields, items: pairs });
   dropOldest();
   persist();
+  notifyChanged();
+}
+
+/** Missions that ended in [from, to], newest first. */
+export function summariesEndedBetween(from: number, to: number): MissionRewardSummary[] {
+  const out: MissionRewardSummary[] = [];
+  for (let i = missions.length - 1; i >= 0; i -= 1) {
+    const mission = missions[i];
+    if (mission.endedAt > to) continue;
+    // Appended in end order, give or take a carried-over batch; a day's margin stops the walk.
+    if (mission.endedAt < from - 86_400_000) break;
+    if (mission.endedAt >= from) out.push(decode(mission));
+  }
+  return out;
 }
 
 /** Newest first. */

@@ -84,7 +84,11 @@ export function isArbiSummaryWindow(win: InstanceType<typeof BrowserWindow>): bo
   return !!ctx.arbiSummaryWindow && win === ctx.arbiSummaryWindow;
 }
 
+/** Run the summary overlay was last opened for; an update reaches only that one. */
+let shownRunId: string | null = null;
+
 function hideArbiSummary(): void {
+  shownRunId = null;
   arbiSummaryWindowsController.clearOverlayAutoHideTimer();
   arbiSummaryWindowsController.hideOverlayWindow();
 }
@@ -100,6 +104,21 @@ export function maybeShowArbiSummary(run: ArbiRunRecord): void {
   arbiSummaryWindowsController.createOverlayWindow();
   arbiSummaryWindowsController.sendOverlayEvent(ARBI_SUMMARY_DATA, payload);
   arbiSummaryWindowsController.scheduleOverlayAutoHide(AUTO_HIDE_MS);
+  shownRunId = payload.id;
+}
+
+/** Re-sends the figures of the run the overlay is showing, e.g. once its Vitus is
+ * measured. A closed or auto-hidden overlay stays closed and no timer restarts. */
+export function refreshArbiSummary(run: ArbiRunRecord): void {
+  if (shownRunId !== run.id) return;
+  if (
+    !arbiSummaryWindowsController.isOverlayWindowVisible() &&
+    !arbiSummaryWindowsController.isHiddenByUnfocus()
+  ) {
+    return;
+  }
+  const payload = buildArbiSummaryPayload(run);
+  if (payload) arbiSummaryWindowsController.sendOverlayEvent(ARBI_SUMMARY_DATA, payload);
 }
 
 export function getArbiSummaryPlacementRect() {

@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ARBI_SUMMARY_CLOSE, ARBI_SUMMARY_READY } from "../../config/shared/ipcChannels";
+import type { ArbiRunRecord } from "../../config/shared/arbiTypes";
+import {
+  ARBI_SUMMARY_CLOSE,
+  ARBI_SUMMARY_DATA,
+  ARBI_SUMMARY_READY,
+} from "../../config/shared/ipcChannels";
 
 const state = vi.hoisted(() => {
   const value = {
@@ -8,6 +13,10 @@ const state = vi.hoisted(() => {
     mouse: vi.fn(),
     focusable: vi.fn(),
     ready: vi.fn(() => true),
+    hiddenByUnfocus: false,
+    createWindow: vi.fn(),
+    send: vi.fn(),
+    scheduleAutoHide: vi.fn(),
     clearAutoHide: vi.fn(),
     hide: vi.fn(() => {
       value.visible = false;
@@ -17,6 +26,12 @@ const state = vi.hoisted(() => {
 });
 
 vi.mock("electron", () => ({ app: { getAppPath: () => "D:/app" }, BrowserWindow: {}, screen: {} }));
+vi.mock("../../config/shared/arbiSummary", () => ({
+  buildArbiSummaryPayload: (run: { id: string; vitusActual: number | null }) => ({
+    id: run.id,
+    vitusActual: run.vitusActual,
+  }),
+}));
 vi.mock("../../services/logger", () => ({ withScope: () => ({ info: vi.fn(), warn: vi.fn() }) }));
 vi.mock("../../services/windowSecurity", () => ({ hardenBrowserWindowNavigation: vi.fn() }));
 vi.mock("../../ipc/context", () => ({
@@ -47,10 +62,14 @@ vi.mock("../../ipc/overlay/windows", () => ({
     clearOverlayAutoHideTimer: state.clearAutoHide,
     hideOverlayWindow: state.hide,
     markRendererReady: state.ready,
+    isHiddenByUnfocus: () => state.hiddenByUnfocus,
+    createOverlayWindow: state.createWindow,
+    sendOverlayEvent: state.send,
+    scheduleOverlayAutoHide: state.scheduleAutoHide,
   }),
 }));
 
-import { register } from "../../ipc/arbiOverlayIpc";
+import { maybeShowArbiSummary, refreshArbiSummary, register } from "../../ipc/arbiOverlayIpc";
 
 describe("arbitration overlay readiness", () => {
   beforeEach(() => {
@@ -60,6 +79,10 @@ describe("arbitration overlay readiness", () => {
     state.ready.mockClear();
     state.hide.mockClear();
     state.clearAutoHide.mockClear();
+    state.hiddenByUnfocus = false;
+    state.createWindow.mockClear();
+    state.send.mockClear();
+    state.scheduleAutoHide.mockClear();
     state.handlers.clear();
     register();
   });
@@ -88,5 +111,68 @@ describe("arbitration overlay readiness", () => {
 
     expect(state.clearAutoHide).toHaveBeenCalledOnce();
     expect(state.hide).toHaveBeenCalledOnce();
+  });
+});
+
+describe("arbitration overlay refresh", () => {
+  const run = (id: string, vitusActual: number | null) => ({ id, vitusActual }) as ArbiRunRecord;
+
+  beforeEach(() => {
+    state.visible = true;
+    state.hiddenByUnfocus = false;
+    state.createWindow.mockClear();
+    state.send.mockClear();
+    state.scheduleAutoHide.mockClear();
+    state.hide.mockClear();
+    state.handlers.clear();
+    register();
+  });
+
+  it("sends the measured figure to the overlay showing that run, without a new timer", () => {
+    maybeShowArbiSummary(run("run-1", null));
+    state.send.mockClear();
+    state.scheduleAutoHide.mockClear();
+
+    refreshArbiSummary(run("run-1", 14));
+
+    expect(state.send).toHaveBeenCalledExactlyOnceWith(ARBI_SUMMARY_DATA, {
+      id: "run-1",
+      vitusActual: 14,
+    });
+    expect(state.createWindow).toHaveBeenCalledOnce();
+    expect(state.scheduleAutoHide).not.toHaveBeenCalled();
+  });
+
+  it("ignores a run the overlay is not showing", () => {
+    maybeShowArbiSummary(run("run-1", null));
+    state.send.mockClear();
+
+    refreshArbiSummary(run("run-2", 14));
+    expect(state.send).not.toHaveBeenCalled();
+  });
+
+  it("leaves a dismissed or timed-out overlay closed", () => {
+    maybeShowArbiSummary(run("run-1", null));
+    state.send.mockClear();
+    state.visible = false;
+    refreshArbiSummary(run("run-1", 14));
+    expect(state.send).not.toHaveBeenCalled();
+
+    state.visible = true;
+    state.handlers.get(ARBI_SUMMARY_CLOSE)!({ sender: { id: 1 } });
+    state.visible = true;
+    refreshArbiSummary(run("run-1", 14));
+    expect(state.send).not.toHaveBeenCalled();
+    expect(state.createWindow).toHaveBeenCalledOnce();
+  });
+
+  it("keeps an overlay hidden for unfocus current", () => {
+    maybeShowArbiSummary(run("run-1", null));
+    state.send.mockClear();
+    state.visible = false;
+    state.hiddenByUnfocus = true;
+
+    refreshArbiSummary(run("run-1", 14));
+    expect(state.send).toHaveBeenCalledOnce();
   });
 });
