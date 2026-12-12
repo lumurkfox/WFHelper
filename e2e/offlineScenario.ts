@@ -132,11 +132,12 @@ export function createOfflineScenario(
         status: 200,
         body: [],
       },
+      { pattern: "^https://(?:data|cdn)\\.jsdelivr\\.(?:com|net)/", status: 503, body: {} },
       { pattern: "^https://assets\\.wfhelper\\.com/", status: 404, body: {} },
       { pattern: "^https://browse\\.wf/arbys\\.txt$", status: 503, body: {} },
       {
         pattern:
-          "^https://api\\.wfhelper\\.com/v1/(?:snapshot|baro-history|bootstrap|wfm-items|adversary-vendors|nightwave-offerings|wfcd/manifest|wfcd-relics)(?:\\?|$)",
+          "^https://api\\.wfhelper\\.com/v1/(?:snapshot|baro-history|bootstrap|wfm-items|adversary-vendors|nightwave-offerings|wfcd-relics)(?:\\?|$)",
         status: 503,
         body: { error: "fixture_unavailable" },
       },
@@ -162,6 +163,7 @@ export function createOfflineScenario(
   );
   return {
     entryPoint,
+    now,
     async onPage(page: Page): Promise<void> {
       await page.clock.setFixedTime(new Date(now));
     },

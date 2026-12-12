@@ -3,64 +3,54 @@ import fs from "node:fs";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { normalizeErrorMessage } from "../config/shared/errors";
-import { asRecord } from "../config/shared/objectValidation";
 import { trimWfcdCategory, type WfcdFeedCategory } from "../config/shared/wfcdCategories";
 import { writeFileAtomicSync } from "./atomicFile";
 
 interface VerifyJob {
   category: WfcdFeedCategory;
   hash: string;
-  count: number;
+  size: number;
   file: string;
 }
 
-type VerifyResult = { ok: true } | { ok: false; reason: string };
+type VerifyResult =
+  | { ok: true; count: number; dropped: number }
+  | { ok: false; reason: string; permanent?: true };
 
-export function verifyAndStoreWfcdCategory(text: string, job: VerifyJob): VerifyResult {
+export function verifyAndStoreWfcdCategory(bytes: ArrayBuffer, job: VerifyJob): VerifyResult {
+  if (bytes.byteLength !== job.size) return { ok: false, reason: "Size mismatch", permanent: true };
+  if (createHash("sha256").update(new Uint8Array(bytes)).digest("base64") !== job.hash)
+    return { ok: false, reason: "SHA-256 mismatch", permanent: true };
+
+  let rows: unknown;
   try {
-    const body = asRecord(JSON.parse(text));
-    if (body?.ok !== true) return { ok: false, reason: "Invalid category response" };
-    if (body.category !== job.category) return { ok: false, reason: "Category mismatch" };
-    if (body.hash !== job.hash) return { ok: false, reason: "Manifest hash mismatch" };
-    const rows = body.rows;
-    if (!Array.isArray(rows) || rows.length !== job.count) {
-      return { ok: false, reason: "Invalid rows or count mismatch" };
-    }
-    for (const row of rows) {
-      const item = asRecord(row);
-      if (
-        typeof item?.uniqueName !== "string" ||
-        !item.uniqueName ||
-        typeof item.name !== "string"
-      ) {
-        return { ok: false, reason: "Invalid row uniqueName or name" };
-      }
-    }
-    if (trimWfcdCategory(job.category, rows)?.dropped !== 0) {
-      return { ok: false, reason: "Category outside row limits or dropped rows" };
-    }
+    rows = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch (err) {
+    return { ok: false, reason: normalizeErrorMessage(err), permanent: true };
+  }
+  const trimmed = trimWfcdCategory(job.category, rows);
+  if (!trimmed) return { ok: false, reason: "Invalid category or row count", permanent: true };
 
-    // The feed hashes the original rows, including their field order.
-    const data = JSON.stringify(rows);
-    if (createHash("sha256").update(data).digest("hex") !== job.hash) {
-      return { ok: false, reason: "Row SHA-256 mismatch" };
-    }
+  try {
     fs.mkdirSync(path.dirname(job.file), { recursive: true });
-    writeFileAtomicSync(job.file, data);
-    return { ok: true };
+    writeFileAtomicSync(job.file, JSON.stringify(trimmed.rows));
+    return { ok: true, count: trimmed.rows.length, dropped: trimmed.dropped };
   } catch (err) {
     return { ok: false, reason: normalizeErrorMessage(err) };
   }
 }
 
 export async function runWfcdVerifyWorker(
-  text: string,
+  bytes: ArrayBuffer,
   job: VerifyJob,
   timeoutMs: number,
 ): Promise<VerifyResult> {
   let worker: Worker;
   try {
-    worker = new Worker(path.join(__dirname, "wfcdFeedWorker.js"), { workerData: { text, job } });
+    worker = new Worker(path.join(__dirname, "wfcdFeedWorker.js"), {
+      workerData: { bytes, job },
+      transferList: [bytes],
+    });
   } catch (err) {
     return { ok: false, reason: normalizeErrorMessage(err) };
   }

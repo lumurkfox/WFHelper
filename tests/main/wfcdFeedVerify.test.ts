@@ -3,33 +3,24 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  trimWfcdCategory,
-  WFCD_FEED_MAX_STRING,
-  WFCD_FEED_ROW_LIMITS,
-} from "../../config/shared/wfcdCategories";
+import { WFCD_FEED_ROW_LIMITS } from "../../config/shared/wfcdCategories";
 import { verifyAndStoreWfcdCategory } from "../../services/wfcdFeedVerify";
 
-const category = "Archwing";
-const bundled = path.join(
-  path.dirname(require.resolve("@wfcd/items")),
-  "data",
-  "json",
-  "Archwing.json",
-);
-const trimmed = trimWfcdCategory(category, JSON.parse(fs.readFileSync(bundled, "utf8")));
-if (!trimmed) throw new Error("Invalid bundled Archwing fixture");
-const rows = trimmed.rows;
 const { min, max } = WFCD_FEED_ROW_LIMITS.Archwing;
+const rows = Array.from({ length: min }, (_, i) => ({ uniqueName: String(i), name: "Odonata" }));
 
-function download(items: unknown[]) {
-  const hash = createHash("sha256").update(JSON.stringify(items)).digest("hex");
-  const expected = { category, hash, count: items.length } as const;
-  return { body: { ok: true, ...expected, rows: items }, expected };
+function download(input: string | Uint8Array<ArrayBuffer>) {
+  const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
+  const hash = createHash("sha256").update(bytes).digest("base64");
+  return {
+    bytes: bytes.buffer,
+    expected: { category: "Archwing", hash, size: bytes.length },
+  } as const;
 }
 
-const good = download(rows);
-const { body, expected } = good;
+const good = download(
+  JSON.stringify([...rows.map((row) => ({ ...row, extra: true })), null], null, 2),
+);
 
 describe("verifyAndStoreWfcdCategory", () => {
   let dir: string;
@@ -44,37 +35,26 @@ describe("verifyAndStoreWfcdCategory", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it("creates the cache directory and stores the exact hashed rows", () => {
-    expect(
-      verifyAndStoreWfcdCategory(JSON.stringify(body, null, 2), { ...expected, file }),
-    ).toEqual({ ok: true });
-    const bytes = fs.readFileSync(file);
-    expect(bytes.toString()).toBe(JSON.stringify(rows));
-    expect(createHash("sha256").update(bytes).digest("hex")).toBe(expected.hash);
+  it("hashes raw bytes and stores trimmed rows with a dropped count", () => {
+    expect(verifyAndStoreWfcdCategory(good.bytes, { ...good.expected, file })).toEqual({
+      ok: true,
+      count: min,
+      dropped: 1,
+    });
+    expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual(rows);
   });
 
   it.each([
-    ["bad JSON", { body: undefined, expected }],
-    ["null body", { body: null, expected }],
-    ["ok false", { body: { ...body, ok: false }, expected }],
-    ["category mismatch", { body: { ...body, category: "Mods" }, expected }],
-    ["hash mismatch", { body: { ...body, hash: "0".repeat(64) }, expected }],
-    ["non-array rows", { body: { ...body, rows: {} }, expected }],
-    ["count mismatch", { body, expected: { ...expected, count: rows.length + 1 } }],
-    ["null row", download([...rows, null])],
-    ["missing name", download([...rows, { uniqueName: "extra" }])],
-    ["empty uniqueName", download([...rows, { name: "extra", uniqueName: "" }])],
-    ["too few rows", download(rows.slice(0, min - 1))],
-    ["too many rows", download(Array(max + 1).fill(rows[0]))],
-    [
-      "dropped row",
-      download([...rows, { ...rows[0], name: "x".repeat(WFCD_FEED_MAX_STRING + 1) }]),
-    ],
-    ["SHA mismatch", { body: { ...body, rows: [...rows].reverse() }, expected }],
+    ["wrong hash", { ...good, expected: { ...good.expected, hash: download("[]").expected.hash } }],
+    ["wrong size", { ...good, expected: { ...good.expected, size: good.expected.size + 1 } }],
+    ["invalid UTF-8", download(Uint8Array.of(0xff))],
+    ["invalid JSON", download("{")],
+    ["non-array rows", download("{}")],
+    ["too few rows", download(JSON.stringify(rows.slice(1)))],
+    ["too many rows", download(JSON.stringify(Array(max + 1).fill(rows[0])))],
   ] as const)("preserves the cache on %s", (_, input) => {
-    const text = JSON.stringify(input.body) ?? "{";
-    const verify = () => verifyAndStoreWfcdCategory(text, { ...input.expected, file });
-    const failure = { ok: false, reason: expect.any(String) };
+    const verify = () => verifyAndStoreWfcdCategory(input.bytes, { ...input.expected, file });
+    const failure = { ok: false, reason: expect.any(String), permanent: true };
     expect(verify()).toEqual(failure);
     expect(fs.readdirSync(dir)).toEqual([]);
     fs.mkdirSync(path.dirname(file));
@@ -83,8 +63,16 @@ describe("verifyAndStoreWfcdCategory", () => {
     expect(fs.readFileSync(file, "utf8")).toBe("previous");
   });
 
-  it("reports write errors without throwing", () => {
-    expect(verifyAndStoreWfcdCategory(JSON.stringify(body), { ...expected, file: dir })).toEqual({
+  it("reports write errors without marking them permanent", () => {
+    expect(verifyAndStoreWfcdCategory(good.bytes, { ...good.expected, file: dir })).toStrictEqual({
+      ok: false,
+      reason: expect.any(String),
+    });
+  });
+
+  it("reports directory creation errors without marking them permanent", () => {
+    fs.writeFileSync(path.dirname(file), "blocked");
+    expect(verifyAndStoreWfcdCategory(good.bytes, { ...good.expected, file })).toStrictEqual({
       ok: false,
       reason: expect.any(String),
     });

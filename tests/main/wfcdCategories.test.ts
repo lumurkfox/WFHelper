@@ -3,8 +3,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   WFCD_FEED_CATEGORIES,
-  WFCD_FEED_CATEGORY_MAX_BYTES,
-  WFCD_FEED_MAJOR,
   WFCD_FEED_MAX_STRING,
   WFCD_FEED_ROW_LIMITS,
   WFCD_ITEM_CATEGORIES,
@@ -12,8 +10,6 @@ import {
   isWfcdFeedCategory,
   trimWfcdCategory,
   trimWfcdRow,
-  type WfcdFeedCategoryEntry,
-  type WfcdFeedManifest,
 } from "../../config/shared/wfcdCategories";
 
 const DATA_DIR = path.join(process.cwd(), "node_modules", "@wfcd", "items", "data", "json");
@@ -34,19 +30,8 @@ describe("categories", () => {
     expect(isWfcdFeedCategory(7)).toBe(false);
   });
 
-  it("pins the shared constants and wire types", () => {
-    expect(WFCD_FEED_MAJOR).toBe(1);
+  it("pins the string length limit", () => {
     expect(WFCD_FEED_MAX_STRING).toBe(8192);
-    expect(WFCD_FEED_CATEGORY_MAX_BYTES).toBe(16 * 1024 * 1024);
-    const entry = { hash: "a".repeat(64), count: 1, bytes: 2, version: "1.0.0" };
-    const manifest = {
-      version: "1.0.0",
-      publishedAt: "2026-01-01T00:00:00Z",
-      generatedAt: "2026-01-02T00:00:00Z",
-      categories: { Mods: entry },
-    };
-    expect(entry satisfies WfcdFeedCategoryEntry).toBeTruthy();
-    expect(manifest satisfies WfcdFeedManifest).toBeTruthy();
   });
 });
 
