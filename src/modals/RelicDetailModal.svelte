@@ -4,7 +4,14 @@
   import { activeRelic, openRelicSimple } from "../stores/modals.js";
   import { itemDb, componentOwnership, foundryData } from "../stores/data.js";
   import { masteryData } from "../stores/mastery.js";
-  import { relicOwnedCounts } from "../stores/relics.js";
+  import { relicDb, relicOwnedCounts } from "../stores/relics.js";
+  import { worldData } from "../stores/world.js";
+  import { varziaRelicKeysFromWorldState } from "../lib/relic/relicNeed.js";
+  import {
+    formatRelicDropLocation,
+    relicFarmStatus,
+    relicFarmSummary,
+  } from "../lib/relic/relicDropLocations.js";
   import { sortRelicRewards } from "../../config/shared/relicRewardOrder.js";
   import { itemMarksFor, sharedPartMasteryResolver } from "../lib/parentMastery.js";
   import { fetchPriceBySlug } from "../lib/wfm/wfmPrice.js";
@@ -245,6 +252,9 @@
 </script>
 
 {#if group}
+  {@const varziaKeys =
+    group.vaulted && $relicDb ? varziaRelicKeysFromWorldState($relicDb, $worldData) : null}
+  {@const farm = relicFarmSummary(group, varziaKeys?.has(group.key))}
   <DetailModalBase
     ariaLabel={group.name}
     onClose={onModalClose}
@@ -414,6 +424,28 @@
               >{:else}{part}{/if}{/each}
         {/if}
       </div>
+
+      <section class="detail-section" data-testid="relic-drop-locations">
+        <h3 title={$tr("relics.farm.rotationHint")}>{$tr("relics.farm.title")}</h3>
+        {#if farm.kind === "locations"}
+          <div class="detail-acquisition">
+            {#each farm.shown as drop}
+              {@const row = formatRelicDropLocation(drop, $tr)}
+              <div
+                class="flex flex-wrap items-center gap-2 border-b border-dashed border-border-subtle py-1.5 last:border-b-0"
+                data-testid="relic-drop-location"
+              >
+                <span class="text-text-primary">{row.label}</span>
+                {#if row.mission}
+                  <span class="text-xs text-text-muted">{row.mission}</span>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        {:else}
+          <span class="detail-muted">{relicFarmStatus(farm, $tr)}</span>
+        {/if}
+      </section>
     </div>
 
     <svelte:fragment slot="sidePanel">
