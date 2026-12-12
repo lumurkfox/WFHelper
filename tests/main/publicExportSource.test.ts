@@ -75,7 +75,21 @@ const fetchMock = vi.fn(async (url: string) => {
   if (url === `${MANIFEST_BASE}ExportRelicArcane_en.json!00_ra`)
     return jsonResponse({
       ExportRelicArcane: [
-        { uniqueName: NEW_RELIC, name: "Test A1 Relic", relicRewards: [{ rewardName: "x" }] },
+        {
+          uniqueName: NEW_RELIC,
+          name: "Test A1 Relic",
+          relicRewards: [
+            {
+              rewardName: "/Lotus/StoreItems/Types/Recipes/Test",
+              rarity: "RARE",
+              tier: 0,
+              itemCount: 1,
+            },
+            { rewardName: "/Lotus/StoreItems/Types/Recipes/NoRarity", tier: 0, itemCount: 1 },
+            { rarity: "COMMON", tier: 0, itemCount: 1 },
+            null,
+          ],
+        },
         { uniqueName: NEW_ARCANE, name: "Test Arcane" },
       ],
     });
@@ -205,6 +219,51 @@ describe("publicExportSource", () => {
     expect(exports?.ExportArcanes?.[NEW_ARCANE]?.name).toBe("Test Arcane");
     expect(exports?.ExportRelics?.[NEW_ARCANE]).toBeUndefined();
     expect(exports?.ExportArcanes?.[NEW_RELIC]).toBeUndefined();
+  });
+
+  it("keeps trimmed relic rewards on relic entries only", async () => {
+    const service = await importService();
+    await service.refreshOverlayFromDE();
+
+    const exports = service.getOverlay()?.exports;
+    expect(exports?.ExportRelics?.[NEW_RELIC]?.relicRewards).toEqual([
+      { rewardName: "/Lotus/StoreItems/Types/Recipes/Test", rarity: "RARE" },
+    ]);
+    expect(exports?.ExportArcanes?.[NEW_ARCANE]?.relicRewards).toBeUndefined();
+  });
+
+  it("refetches the relic manifest once when the cache holds relics without rewards", async () => {
+    fs.writeFileSync(
+      cachePath,
+      JSON.stringify({
+        updatedAt: new Date().toISOString(),
+        index: { "ExportRelicArcane_en.json": "ExportRelicArcane_en.json!00_ra" },
+        exports: {
+          ExportRelics: { [NEW_RELIC]: { uniqueName: NEW_RELIC, name: "Test A1 Relic" } },
+        },
+      }),
+      "utf8",
+    );
+    const relicUrl = `${MANIFEST_BASE}ExportRelicArcane_en.json!00_ra`;
+
+    const first = await importService();
+    await first.refreshOverlayFromDE();
+    expect(callsTo(relicUrl)).toBe(1);
+    expect(first.getOverlay()?.exports.ExportRelics?.[NEW_RELIC]?.relicRewards).toHaveLength(1);
+
+    const second = await importService();
+    await second.refreshOverlayFromDE();
+    expect(callsTo(relicUrl)).toBe(1);
+  });
+
+  it("reuses a cache whose relics already carry rewards", async () => {
+    const first = await importService();
+    await first.refreshOverlayFromDE();
+
+    const second = await importService();
+    await second.refreshOverlayFromDE();
+
+    expect(callsTo(`${MANIFEST_BASE}ExportRelicArcane_en.json!00_ra`)).toBe(1);
   });
 
   it("refetches when the cache predates the wider manifest coverage, keeping its exports", async () => {

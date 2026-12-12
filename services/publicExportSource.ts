@@ -121,6 +121,12 @@ const KEPT_FIELDS = [
   "ingredients",
 ] as const;
 
+/** One relic drop, trimmed from DE's row (tier and itemCount are never read). */
+interface DeRelicReward {
+  rewardName: string;
+  rarity: string;
+}
+
 /** A node the bundled region table lacks, named from DE's live export. */
 export interface LiveRegion {
   name: string;
@@ -248,13 +254,35 @@ function bundledExports(): Partial<Record<OverlayKey, Record<string, unknown>>> 
   return tables;
 }
 
-function trimEntry(item: DeItem): DeItem {
+function trimRelicRewards(value: unknown): DeRelicReward[] {
+  if (!Array.isArray(value)) return [];
+  const rewards: DeRelicReward[] = [];
+  for (const row of value as Record<string, unknown>[]) {
+    if (typeof row?.rewardName !== "string" || !row.rewardName) continue;
+    if (typeof row.rarity !== "string" || !row.rarity) continue;
+    rewards.push({ rewardName: row.rewardName, rarity: row.rarity });
+  }
+  return rewards;
+}
+
+function trimEntry(item: DeItem, key: OverlayKey): DeItem {
   const source = item as Record<string, unknown>;
   const kept: Record<string, unknown> = {};
   for (const field of KEPT_FIELDS) {
     if (source[field] !== undefined) kept[field] = source[field];
   }
+  if (key === "ExportRelics") kept.relicRewards = trimRelicRewards(item.relicRewards);
   return kept as DeItem;
+}
+
+/** Caches from before relic rewards were kept hold relics with no reward list. */
+function lacksRelicRewards(previous: CachePayload, keys: OverlayKey[]): boolean {
+  return (
+    keys.includes("ExportRelics") &&
+    Object.values(previous.exports?.ExportRelics ?? {}).some(
+      (relic) => !Array.isArray(relic.relicRewards),
+    )
+  );
 }
 
 /** DE's item exports carry no icon field - fill it from the image manifest. */
@@ -377,8 +405,9 @@ export async function refreshOverlayFromDE(): Promise<{ changed: boolean }> {
         nextIndex[file] = hashedName;
         const specs = MANIFESTS.filter((spec) => spec.file === file);
 
-        if (previous?.index?.[file] === hashedName) {
-          for (const key of specs.flatMap((spec) => spec.keys)) {
+        const fileKeys = specs.flatMap((spec) => spec.keys);
+        if (previous?.index?.[file] === hashedName && !lacksRelicRewards(previous, fileKeys)) {
+          for (const key of fileKeys) {
             const kept = previous.exports?.[key];
             if (kept) nextExports[key] = kept;
           }
@@ -393,7 +422,7 @@ export async function refreshOverlayFromDE(): Promise<{ changed: boolean }> {
             if (!raw?.uniqueName) continue;
             const key = spec.target(raw);
             if (bundled[key]?.[raw.uniqueName]) continue;
-            (nextExports[key] ??= {})[raw.uniqueName] = trimEntry(raw);
+            (nextExports[key] ??= {})[raw.uniqueName] = trimEntry(raw, key);
           }
         }
         changed = true;
