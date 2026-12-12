@@ -25,5 +25,11 @@
       nsExec::Exec '"$SYSDIR\schtasks.exe" /Delete /TN "WFHelper\WarframeWatcher-$0" /F'
       Pop $0
     ${EndIf}
+    ; A running watcher sees its config gone within one 2 s poll and logs its exit;
+    ; wait it out so the log removed here is not written again.
+    Sleep 3000
+    Delete "$APPDATA\WFHelper\warframe-watcher-heartbeat.json"
+    Delete "$APPDATA\WFHelper\logs\warframe-watcher.log"
+    Delete "$APPDATA\WFHelper\logs\warframe-watcher.old.log"
   ${EndIf}
 !macroend

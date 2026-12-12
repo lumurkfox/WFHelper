@@ -24,6 +24,7 @@ import { matchesAcceleratorInput } from "../services/acceleratorVk";
 import { resolveWarframeUiScale } from "../services/eeLogPath";
 import * as warframeStatus from "../services/warframeStatus";
 import { configureWarframeLifecycle } from "../services/warframeLifecycle";
+import * as warframeWatcherIpc from "./warframeWatcherIpc";
 import * as rivenOverlayIpc from "./rivenOverlayIpc";
 import * as rewardOverlayIpc from "./rewardOverlayIpc";
 import * as arbiOverlayIpc from "./arbiOverlayIpc";
@@ -426,6 +427,7 @@ function register(): void {
   rivenOverlayIpc.register();
   rewardOverlayIpc.register(pushOverlayThemeVars);
   arbiOverlayIpc.register();
+  warframeWatcherIpc.register();
 
   handleAuthorized(OVERLAY_GET_SETTINGS, assertMainRendererSender, async () => {
     return { ...ctx.overlaySettings };

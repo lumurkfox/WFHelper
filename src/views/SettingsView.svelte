@@ -22,6 +22,7 @@
   import AboutCard from "../components/settings/AboutCard.svelte";
   import SupportersCard from "../components/settings/SupportersCard.svelte";
   import FissureAlerts from "../components/settings/FissureAlerts.svelte";
+  import WarframeWatcherStatus from "../components/settings/WarframeWatcherStatus.svelte";
   import ProtonLaunchOption from "../components/ProtonLaunchOption.svelte";
   import LinuxDisplayBackend from "../components/LinuxDisplayBackend.svelte";
   import LinuxCaptureSetup from "../components/LinuxCaptureSetup.svelte";
@@ -765,6 +766,9 @@
                     on:change={autoSave}
                   />
                 </SettingsRow>
+                {#if form.warframeLifecycleEnabled}
+                  <WarframeWatcherStatus />
+                {/if}
               {/if}
               <SettingsRow label={$tr("settings.autoFocusSearch")}>
                 <input

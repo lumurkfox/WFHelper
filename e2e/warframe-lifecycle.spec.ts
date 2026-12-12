@@ -143,6 +143,20 @@ test("Warframe lifecycle stays opt-in and closes only after an observed game exi
     await expect.poll(enabledOnDisk).toBe(true);
     await expect.poll(async () => (await state()).watcherSpawns).toBe(1);
     expect((await state()).loginRegistrations).toBe(0);
+    // The sandbox watcher never runs, so no heartbeat exists: the line says so, and
+    // Restart starts one through the same path as enabling.
+    const watcherStatus = page.locator("[data-warframe-watcher-status]");
+    await expect(watcherStatus).toHaveAttribute("data-running", "false", { timeout: 20_000 });
+    // The line reads "Checking" through the 35 s settle window a fresh mount starts.
+    await expect(watcherStatus).toHaveText("Watcher not running", { timeout: 45_000 });
+    await page.locator("[data-warframe-watcher-restart]").click();
+    await expect.poll(async () => (await state()).watcherSpawns).toBe(2);
+    fs.writeFileSync(
+      path.join(sandboxDir, "user-data", "warframe-watcher-heartbeat.json"),
+      JSON.stringify({ pid: 1, revision: "e2e", timestamp: new Date().toISOString() }),
+    );
+    await expect(watcherStatus).toHaveAttribute("data-running", "true", { timeout: 30_000 });
+    await expect(watcherStatus).toHaveText("Watcher running");
     await page.reload();
     await openView(page, "settings");
     await expect(toggle).toBeChecked();
@@ -166,6 +180,7 @@ test("Warframe lifecycle stays opt-in and closes only after an observed game exi
 
     await toggle.uncheck();
     await expect.poll(enabledOnDisk).toBeNull();
+    await expect(page.locator("[data-warframe-watcher]")).toHaveCount(0);
     expect(fs.existsSync(path.join(sandboxDir, "user-data", "warframe-watcher.ps1"))).toBe(false);
     await evaluateInMain(app, () => {
       (globalThis as unknown as { lifecycleTest: LifecycleTestState }).lifecycleTest.gameRunning =
@@ -175,7 +190,7 @@ test("Warframe lifecycle stays opt-in and closes only after an observed game exi
     expect(closed).toBe(false);
     await toggle.check();
     await expect.poll(enabledOnDisk).toBe(true);
-    await expect.poll(async () => (await state()).watcherSpawns).toBe(2);
+    await expect.poll(async () => (await state()).watcherSpawns).toBe(3);
     await setGame(true);
     await page.waitForTimeout(2_500);
     const exit = app.waitForEvent("close", { timeout: 20_000 });

@@ -80,6 +80,8 @@ import {
   OVERLAY_EDIT_STATE,
   OVERLAY_SET_SETTINGS,
   OVERLAY_GET_DETECTED_UI_SCALE,
+  WARFRAME_WATCHER_STATUS,
+  WARFRAME_WATCHER_RESTART,
   WARFRAME_UI_SCALE_UPDATED,
   RIVEN_SIMILAR_AUCTIONS,
   OPEN_EXTERNAL,
@@ -304,6 +306,8 @@ try {
     ),
     setOverlaySettings: inv<"setOverlaySettings">(OVERLAY_SET_SETTINGS),
     getDetectedWarframeUiScale: inv<"getDetectedWarframeUiScale">(OVERLAY_GET_DETECTED_UI_SCALE),
+    getWarframeWatcherStatus: inv<"getWarframeWatcherStatus">(WARFRAME_WATCHER_STATUS),
+    restartWarframeWatcher: inv<"restartWarframeWatcher">(WARFRAME_WATCHER_RESTART),
 
     openExternal: (url) => ipcRenderer.send(OPEN_EXTERNAL, url),
     logWarn: (message, ...args) => ipcRenderer.send(LOG_WARN, message, ...args),

@@ -76,12 +76,30 @@ type Lifecycle = typeof import("../../services/warframeLifecycle");
 let lifecycle: Lifecycle;
 const configPath = path.join("C:\\App Data\\WFHelper", "warframe-watcher.json");
 const taskPath = path.join("C:\\App Data\\WFHelper", "warframe-watcher-task.xml");
+const heartbeatPath = path.join("C:\\App Data\\WFHelper", "warframe-watcher-heartbeat.json");
+const HEALTH_CHECK_MS = 3 * 60_000;
 const LEGACY_TASK = "WFHelperWarframeWatcher";
 const USER_TASK = "WFHelper\\WarframeWatcher-Tester";
 const quit = vi.fn();
 
 function schtasksCalls(): string[] {
   return h.execFile.mock.calls.map((call) => (call[1] as string[]).join(" "));
+}
+
+function runCalls(): number {
+  return schtasksCalls().filter((args) => args === `/Run /TN ${USER_TASK}`).length;
+}
+
+/** What the watcher writes: a stamp this many seconds old. */
+function heartbeat(ageSeconds: number): void {
+  h.files.set(
+    heartbeatPath,
+    JSON.stringify({
+      pid: 4242,
+      revision: "r",
+      timestamp: new Date(Date.now() - ageSeconds * 1000).toISOString(),
+    }),
+  );
 }
 
 function escapeForXml(value: string): string {
@@ -635,5 +653,182 @@ describe("Warframe lifecycle", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(h.pids).toHaveBeenCalledTimes(samples);
     expect(quit).not.toHaveBeenCalled();
+  });
+  it("starts at sign-in and repeats every 10 minutes from registration, forever", async () => {
+    vi.setSystemTime(new Date(2026, 8, 8, 12, 34, 56));
+    await lifecycle.configureWarframeLifecycle(true);
+    const xml = Buffer.from(h.files.get(taskPath)! as unknown as Uint8Array).toString("utf16le");
+    const logon = /<LogonTrigger>[\s\S]*?<\/LogonTrigger>/.exec(xml)?.[0] ?? "";
+    expect(logon).toContain("<UserId>");
+    expect(logon).not.toContain("<Repetition>");
+    // A logon repetition would wait for the next sign-in; this one runs in this session.
+    const timed = /<TimeTrigger>[\s\S]*?<\/TimeTrigger>/.exec(xml)?.[0] ?? "";
+    expect(timed).toContain(
+      "<Repetition><Interval>PT10M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>",
+    );
+    expect(timed).toContain("<StartBoundary>2026-09-08T12:34:56</StartBoundary>");
+    expect(timed).not.toContain("<Duration>");
+    expect(timed).not.toContain("<EndBoundary>");
+    // conhost.exe exits 0 whatever the watcher returns, so Windows never sees a failure.
+    expect(xml).not.toContain("<RestartOnFailure>");
+    // A repeat run joins a running watcher through the script's mutex, never IgnoreNew.
+    expect(xml).toContain("<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>");
+  });
+
+  describe("heartbeat health check", () => {
+    it("starts the watcher again when its heartbeat is missing", async () => {
+      await lifecycle.configureWarframeLifecycle(true);
+      expect(runCalls()).toBe(1);
+      await vi.advanceTimersByTimeAsync(HEALTH_CHECK_MS - 1);
+      expect(runCalls()).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(runCalls()).toBe(2);
+      expect(h.warn).toHaveBeenCalledWith(expect.stringContaining("heartbeat is stale or missing"));
+    });
+
+    it("starts the watcher again when its heartbeat is older than two minutes", async () => {
+      await lifecycle.configureWarframeLifecycle(true);
+      heartbeat(121);
+      await vi.advanceTimersByTimeAsync(HEALTH_CHECK_MS);
+      expect(runCalls()).toBe(2);
+    });
+
+    it("leaves a watcher with a fresh heartbeat alone", async () => {
+      await lifecycle.configureWarframeLifecycle(true);
+      for (let check = 0; check < 3; check++) {
+        await vi.advanceTimersByTimeAsync(HEALTH_CHECK_MS - 1000);
+        heartbeat(30);
+        await vi.advanceTimersByTimeAsync(1000);
+      }
+      expect(runCalls()).toBe(1);
+      expect(h.warn).not.toHaveBeenCalled();
+    });
+
+    it("treats an unreadable heartbeat as missing", async () => {
+      await lifecycle.configureWarframeLifecycle(true);
+      h.files.set(heartbeatPath, "{");
+      await vi.advanceTimersByTimeAsync(HEALTH_CHECK_MS);
+      expect(runCalls()).toBe(2);
+    });
+
+    it("keeps checking after Windows refuses a run", async () => {
+      await lifecycle.configureWarframeLifecycle(true);
+      h.runFails = true;
+      await vi.advanceTimersByTimeAsync(HEALTH_CHECK_MS);
+      expect(h.warn).toHaveBeenCalledWith(
+        expect.stringContaining("Could not start the watcher again"),
+        expect.stringContaining("Access is denied"),
+      );
+      h.runFails = false;
+      await vi.advanceTimersByTimeAsync(HEALTH_CHECK_MS);
+      expect(runCalls()).toBe(3);
+    });
+
+    it("does not run while the setting is off", async () => {
+      await lifecycle.configureWarframeLifecycle(false);
+      await vi.advanceTimersByTimeAsync(HEALTH_CHECK_MS * 3);
+      expect(runCalls()).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("clears its timer when the setting is turned off", async () => {
+      await lifecycle.configureWarframeLifecycle(true);
+      expect(vi.getTimerCount()).toBe(1);
+      await lifecycle.configureWarframeLifecycle(false);
+      expect(vi.getTimerCount()).toBe(0);
+      const runs = runCalls();
+      await vi.advanceTimersByTimeAsync(HEALTH_CHECK_MS * 3);
+      expect(runCalls()).toBe(runs);
+    });
+
+    it("clears its timer when the lifecycle stops", async () => {
+      lifecycle.startWarframeLifecycle(quit);
+      await lifecycle.configureWarframeLifecycle(true);
+      expect(vi.getTimerCount()).toBe(2);
+      lifecycle.stopWarframeLifecycle();
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(HEALTH_CHECK_MS * 3);
+      expect(runCalls()).toBe(1);
+    });
+
+    it("keeps a single timer however often the setting is applied", async () => {
+      await lifecycle.configureWarframeLifecycle(true);
+      await lifecycle.configureWarframeLifecycle(false);
+      await lifecycle.configureWarframeLifecycle(true);
+      expect(vi.getTimerCount()).toBe(1);
+    });
+
+    it("removes the heartbeat when the setting is turned off", async () => {
+      await lifecycle.configureWarframeLifecycle(true);
+      heartbeat(5);
+      await lifecycle.configureWarframeLifecycle(false);
+      expect(h.files.has(heartbeatPath)).toBe(false);
+    });
+  });
+
+  describe("watcher status", () => {
+    it.each([
+      ["a fresh heartbeat", () => heartbeat(10), true],
+      ["a heartbeat just inside two minutes", () => heartbeat(119), true],
+      ["a stale heartbeat", () => heartbeat(121), false],
+      ["a heartbeat stamped far in the future", () => heartbeat(-3600), false],
+      ["no heartbeat", () => undefined, false],
+      ["a garbled heartbeat", () => h.files.set(heartbeatPath, "{"), false],
+      ["a heartbeat without a stamp", () => h.files.set(heartbeatPath, "{}"), false],
+    ])("reports %s", (_name, arrange, running) => {
+      arrange();
+      expect(lifecycle.getWarframeWatcherStatus()).toEqual({ running });
+    });
+
+    it("reports not running off Windows", () => {
+      heartbeat(1);
+      Object.defineProperty(process, "platform", { value: "linux", configurable: true });
+      expect(lifecycle.getWarframeWatcherStatus()).toEqual({ running: false });
+    });
+
+    it("never asks Task Scheduler", async () => {
+      await lifecycle.configureWarframeLifecycle(true);
+      const calls = h.execFile.mock.calls.length;
+      lifecycle.getWarframeWatcherStatus();
+      expect(h.execFile).toHaveBeenCalledTimes(calls);
+    });
+  });
+
+  describe("restart", () => {
+    it("runs the sign-in task like enabling the setting does", async () => {
+      await lifecycle.configureWarframeLifecycle(true);
+      await lifecycle.restartWarframeWatcher();
+      expect(runCalls()).toBe(2);
+      expect(h.spawn).not.toHaveBeenCalled();
+    });
+
+    it("refuses while the setting is off", async () => {
+      await expect(lifecycle.restartWarframeWatcher()).rejects.toThrow("turned off");
+      expect(h.execFile).not.toHaveBeenCalled();
+    });
+
+    it("reports a run Windows refuses, keeping the task", async () => {
+      await lifecycle.configureWarframeLifecycle(true);
+      h.runFails = true;
+      await expect(lifecycle.restartWarframeWatcher()).rejects.toThrow("Access is denied");
+      expect(schtasksCalls()).not.toContain(`/Delete /TN ${USER_TASK} /F`);
+    });
+
+    it("starts a sandbox watcher as a hidden child", async () => {
+      vi.stubEnv("WFHELPER_USER_DATA", "C:\\sandbox");
+      await lifecycle.configureWarframeLifecycle(true);
+      await lifecycle.restartWarframeWatcher();
+      expect(h.spawn).toHaveBeenCalledTimes(2);
+      expect(h.execFile).not.toHaveBeenCalled();
+    });
+
+    it("waits for a settings change in progress", async () => {
+      await lifecycle.configureWarframeLifecycle(true);
+      const disabling = lifecycle.configureWarframeLifecycle(false);
+      const restarting = lifecycle.restartWarframeWatcher();
+      await disabling;
+      await expect(restarting).rejects.toThrow("turned off");
+      expect(runCalls()).toBe(1);
+    });
   });
 });

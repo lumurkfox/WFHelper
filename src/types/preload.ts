@@ -200,6 +200,8 @@ export interface PreloadAPI {
   setUpLinuxCapture: () => Promise<IpcInvokeMap["setUpLinuxCapture"]["return"]>;
   getOverlaySettings: () => Promise<IpcInvokeMap["getOverlaySettings"]["return"]>;
   getDetectedWarframeUiScale: () => Promise<IpcInvokeMap["getDetectedWarframeUiScale"]["return"]>;
+  getWarframeWatcherStatus: () => Promise<IpcInvokeMap["getWarframeWatcherStatus"]["return"]>;
+  restartWarframeWatcher: () => Promise<IpcInvokeMap["restartWarframeWatcher"]["return"]>;
   setOverlaySettings: (
     settings: IpcInvokeMap["setOverlaySettings"]["args"][0],
   ) => Promise<IpcInvokeMap["setOverlaySettings"]["return"]>;
