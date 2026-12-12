@@ -17,6 +17,7 @@ const DESCENDING_DEFAULT_SORT_KEYS = new Set<string>([
   "amount",
   "count",
   "owned",
+  "need",
   "disposition",
   "rerolls",
   "grade",

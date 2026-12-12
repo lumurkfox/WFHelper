@@ -502,6 +502,12 @@ function plannerRows() {
   return Array.isArray(plannerPayload?.rows) ? plannerPayload.rows.filter(Boolean) : [];
 }
 
+const NEED_LEVEL_KEYS = {
+  vaultOnly: "relics.need.vaultOnly",
+  alsoUnvaulted: "relics.need.alsoUnvaulted",
+  farmable: "relics.need.farmable",
+};
+
 function renderPlannerCards() {
   const container = plannerGridElement();
   container.innerHTML = "";
@@ -550,6 +556,21 @@ function renderPlannerCards() {
     vaultTag.className = `plan-vault-tag ${row.vaulted ? "vaulted" : "unvaulted"}`;
     vaultTag.textContent = row.vaulted ? t("common.vaulted") : t("common.unvaulted");
     title.appendChild(vaultTag);
+
+    const needKey = Object.hasOwn(NEED_LEVEL_KEYS, row.needLevel)
+      ? NEED_LEVEL_KEYS[row.needLevel]
+      : null;
+    if (needKey && row.needChanceText) {
+      const badge = document.createElement("span");
+      badge.className = "plan-need-tag";
+      badge.textContent = t(needKey) + " · " + row.needChanceText;
+      badge.title =
+        t("relics.need.tooltip", { n: plannerPayload.squadSize }) +
+        " " +
+        t("relics.need.overlayStale");
+      if (row.relicNeedsVarziaUnknown) badge.title += " " + t("relics.need.varziaUnknown");
+      title.appendChild(badge);
+    }
 
     const profit = document.createElement("div");
     profit.className = "plan-profit";

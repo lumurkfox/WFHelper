@@ -12,6 +12,12 @@ import {
   type RelicPlannerFilters,
   type RelicQuality,
 } from "../../config/shared/relicPlannerView";
+import {
+  formatNeedChance,
+  needChance,
+  relicRewardNeedKey,
+  type RelicNeedLevel,
+} from "../../config/shared/relicNeed";
 import { relicGroupMatchesSearch } from "../../config/shared/relicSearch";
 import { sortRelicRewards } from "../../config/shared/relicRewardOrder";
 import { mainMessage } from "../overlayI18n";
@@ -102,7 +108,11 @@ type EraDetection = {
   candidateId?: string | null;
 };
 
+type RelicNeeds = ReadonlyMap<string, { level: RelicNeedLevel; keys: ReadonlySet<string> }>;
+
 type RecommendationRow = {
+  needLevel: RelicNeedLevel | null;
+  needChance: number | null;
   label: string;
   relicName: string;
   quality: string;
@@ -376,13 +386,14 @@ function makeQualityRowBuilder(
   priceLookup: (slug: string) => number | null,
   squadSize: number,
   getDucats: (slug: string) => number | null,
+  needs: RelicNeeds | null,
 ): QualityRowBuilder {
   return (group, quality, count) => {
     const rewards = group.qualities?.[quality]?.rewards || [];
     if (rewards.length === 0) return null;
 
     const normalizedRewards = rewards.map((reward) => ({
-      name: reward.name,
+      name: reward.name || "",
       uniqueName: reward.uniqueName,
       imageUrl: reward.imageUrl,
       chance: clampNumber(toFiniteOr(reward?.chance, 0), 0, 100),
@@ -413,7 +424,17 @@ function makeQualityRowBuilder(
       ? computeSquadExpected(normalizedRewards, ducatValues, squadSize)
       : null;
 
+    const need = needs?.get(group.key);
+    const chance = need
+      ? needChance(
+          normalizedRewards,
+          (reward) => need.keys.has(relicRewardNeedKey(reward)),
+          squadSize,
+        )
+      : null;
     const row: RecommendationRow = {
+      needLevel: chance == null ? null : (need?.level ?? null),
+      needChance: chance,
       label: `${count}x ${group.name} ${QUALITY_LABEL[quality]}`,
       relicName: group.name,
       quality,
@@ -510,6 +531,8 @@ export function createRelicSelectionController(options: OverlayRecommendationCon
   // Null until the planner pushes: the overlay keeps its own ordering until then.
   let desktopFilters: RelicPlannerFilters | null = null;
   let desktopNeededRewardKeys: ReadonlySet<string> | null = null;
+  let desktopRelicNeeds: RelicNeeds | null = null;
+  let desktopRelicNeedsVarziaUnknown = false;
   let desktopPinnedQualities: ReadonlyMap<string, RelicQuality> | null = null;
   let activeMissionTier: string | null = null;
   let activeMissionTierSetAt = 0;
@@ -564,6 +587,8 @@ export function createRelicSelectionController(options: OverlayRecommendationCon
       plat: entry.row.platEv,
       ducat: entry.row.ducatEv,
       ratio: relicDucatonator(entry.row.platEv, entry.row.ducatEv),
+      needLevel: entry.row.needLevel,
+      needChance: entry.row.needChance,
     }));
 
     return selectRelicPlannerRows(plannerRows, filters, {
@@ -615,7 +640,12 @@ export function createRelicSelectionController(options: OverlayRecommendationCon
       return persistedDucats.get(normalized) ?? null;
     };
 
-    const buildRow = makeQualityRowBuilder(getPrice, desktopSquadSize, getDucats);
+    const buildRow = makeQualityRowBuilder(
+      getPrice,
+      desktopSquadSize,
+      getDucats,
+      desktopRelicNeeds,
+    );
     const filters = desktopFilters;
     let totalOwnedCount = 0;
     const built: Array<{ group: RelicGroup; ownedRow: OwnedCountRow; row: RecommendationRow }> = [];
@@ -671,6 +701,8 @@ export function createRelicSelectionController(options: OverlayRecommendationCon
       : null;
     return rows.map((row) => ({
       ...row,
+      needChanceText: row.needChance == null ? null : formatNeedChance(row.needChance),
+      relicNeedsVarziaUnknown: desktopRelicNeedsVarziaUnknown,
       rewards: row.rewards.map((reward) => {
         const resolved = itemDatabase.lookupItemByNameOrSlug(reward.name, reward.urlName);
         const uniqueName = resolved?.uniqueName || reward.uniqueName;
@@ -719,6 +751,7 @@ export function createRelicSelectionController(options: OverlayRecommendationCon
         source,
         era,
         rows,
+        squadSize: desktopSquadSize,
         totalOwnedCount,
         ocrUnavailable: eraOcrUnavailable(),
         detection: {
@@ -904,6 +937,7 @@ export function createRelicSelectionController(options: OverlayRecommendationCon
         source,
         era: effectiveEra,
         rows,
+        squadSize: desktopSquadSize,
         totalOwnedCount,
         ocrUnavailable: eraOcrUnavailable(),
         detection: {
@@ -1019,16 +1053,32 @@ export function createRelicSelectionController(options: OverlayRecommendationCon
   function setDesktopFilters(rawFilters: unknown): void {
     if (!rawFilters || typeof rawFilters !== "object" || Array.isArray(rawFilters)) return;
 
-    const { tierFilter, neededRewardKeys, pinnedQualities, ...filters } =
-      normalizeRelicOverlayFilterPush(
-        rawFilters,
-        desktopFilters ?? { ...DEFAULT_RELIC_PLANNER_FILTERS, squadSize: desktopSquadSize },
-      );
+    const {
+      tierFilter,
+      neededRewardKeys,
+      relicNeeds,
+      relicNeedsVarziaUnknown,
+      pinnedQualities,
+      ...filters
+    } = normalizeRelicOverlayFilterPush(
+      rawFilters,
+      desktopFilters ?? { ...DEFAULT_RELIC_PLANNER_FILTERS, squadSize: desktopSquadSize },
+    );
 
     desktopSquadSize = filters.squadSize;
     desktopTierHint = normalizeEra(tierFilter);
     desktopFilters = filters;
     desktopNeededRewardKeys = neededRewardKeys ? new Set(neededRewardKeys) : null;
+    desktopRelicNeeds =
+      filters.sortMode === "need" && relicNeeds
+        ? new Map(
+            Object.entries(relicNeeds).map(([key, { level, rewards }]) => [
+              key,
+              { level, keys: new Set(rewards) },
+            ]),
+          )
+        : null;
+    desktopRelicNeedsVarziaUnknown = relicNeedsVarziaUnknown;
     desktopPinnedQualities = pinnedQualities ? new Map(Object.entries(pinnedQualities)) : null;
     cache = null;
     log.info(

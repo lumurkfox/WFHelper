@@ -18,6 +18,9 @@
   import type { RelicQualityMode } from "../../stores/relics.js";
   import type { RewardMark } from "../../lib/relic/rewardNeed.js";
 
+  import type { RelicNeedLevel } from "../../../config/shared/relicNeed.js";
+  import { formatNeedChance } from "../../lib/relic/relicNeed.js";
+
   interface RowEvData {
     plat: number | null;
     ducat: number | null;
@@ -29,6 +32,10 @@
   export let qualityMode: RelicQualityMode;
   export let selectedOwned: RelicQuality | null;
   export let selected: RowEvData;
+  export let needLevel: RelicNeedLevel | null;
+  export let chance: number | null;
+  export let squadSize: number;
+  export let varziaStockKnown = true;
   export let rewardIcons: RelicReward[] = [];
   export let plain = false;
   export let ownedCount: (group: RelicGroup, quality: RelicQuality) => number;
@@ -153,6 +160,16 @@
       />
     </span>
   </button>
+
+  {#if needLevel && chance != null}
+    {@const tooltip = $tr("relics.need.tooltip", { n: squadSize })}
+    <span
+      class="relic-status-tag"
+      title={varziaStockKnown ? tooltip : `${tooltip} ${$tr("relics.need.varziaUnknown")}`}
+    >
+      {$tr(`relics.need.${needLevel}`)} · {formatNeedChance(chance)}
+    </span>
+  {/if}
 
   <span class="relic-reward-preview-row grid grid-cols-6 gap-1">
     {#each rewardIcons as reward, rewardIndex}

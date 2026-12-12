@@ -29,6 +29,46 @@ function loadRendererHelper() {
 }
 
 describe("overlay renderer messages", () => {
+  it("shows localized need badges with the pushed squad size and freshness note", () => {
+    const badges: { textContent: string; title: string }[] = [];
+    const node = () => ({
+      dataset: {},
+      classList: { add: vi.fn() },
+      appendChild(child: { className?: string; textContent: string; title: string }) {
+        if (child.className?.includes("plan-need-tag")) badges.push(child);
+      },
+    });
+    const source = fs.readFileSync(path.resolve(__dirname, "../../renderer/overlay.js"), "utf8");
+    runInNewContext(source + "\nplannerPayload = payload; renderPlannerCards();", {
+      URLSearchParams,
+      window: {
+        location: { search: "?mode=planner" },
+        overlayI18n: {
+          t: (key: string, params?: { n: number }) => (params ? key + " " + params.n : key),
+        },
+      },
+      document: { addEventListener: vi.fn(), createElement: node, getElementById: node },
+      payload: {
+        squadSize: 2,
+        rows: [
+          { needLevel: "vaultOnly", needChanceText: "75%" },
+          { needLevel: "farmable", needChanceText: "50%", relicNeedsVarziaUnknown: true },
+          { needLevel: null, needChanceText: null },
+        ],
+      },
+    });
+    expect(badges).toMatchObject([
+      {
+        textContent: "relics.need.vaultOnly · 75%",
+        title: "relics.need.tooltip 2 relics.need.overlayStale",
+      },
+      {
+        textContent: "relics.need.farmable · 50%",
+        title: "relics.need.tooltip 2 relics.need.overlayStale relics.need.varziaUnknown",
+      },
+    ]);
+  });
+
   // Callers gate their first paint on this resolving true, so a false here is
   // an overlay that never opens.
   it("still lets the overlay open when loading messages fails", async () => {

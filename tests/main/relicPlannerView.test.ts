@@ -25,6 +25,8 @@ function row(overrides: Partial<PlannerRow> & { name: string }): PlannerRow {
     plat: null,
     ducat: null,
     ratio: null,
+    needLevel: null,
+    needChance: null,
     ...overrides,
   };
 }
@@ -54,6 +56,8 @@ function plannerFilters(raw: unknown, fallback?: RelicPlannerFilters): RelicPlan
   const {
     tierFilter: _tierFilter,
     neededRewardKeys: _neededRewardKeys,
+    relicNeeds: _relicNeeds,
+    relicNeedsVarziaUnknown: _relicNeedsVarziaUnknown,
     pinnedQualities: _pinnedQualities,
     ...rest
   } = normalizeRelicOverlayFilterPush(raw, fallback);
@@ -86,6 +90,33 @@ describe("relic planner ordering", () => {
       "Lith A2",
       "Lith B2",
       "Neo C3",
+    ]);
+  });
+
+  it("orders by scarcity then chance, keeping tier and name ties stable and nulls last", () => {
+    const needed = [
+      row({ name: "Lith C" }),
+      row({ name: "Neo A", tier: "Neo", needLevel: "vaultOnly", needChance: 0.2 }),
+      row({ name: "Lith B", needLevel: "vaultOnly", needChance: 0.2 }),
+      row({ name: "Lith A", needLevel: "vaultOnly", needChance: 0.2 }),
+      row({ name: "Lith D", needLevel: "vaultOnly", needChance: 0.1 }),
+      row({ name: "Lith E", needLevel: "alsoUnvaulted", needChance: 0.5 }),
+      row({ name: "Lith F", needLevel: "farmable", needChance: 0.9 }),
+    ];
+    const tied = ["Lith A", "Lith B", "Neo A"];
+    expect(sortedNames(needed, "need", "desc")).toEqual([
+      ...tied,
+      "Lith D",
+      "Lith E",
+      "Lith F",
+      "Lith C",
+    ]);
+    expect(sortedNames(needed, "need", "asc")).toEqual([
+      "Lith F",
+      "Lith E",
+      "Lith D",
+      ...tied,
+      "Lith C",
     ]);
   });
 
@@ -237,6 +268,13 @@ describe("relic quality modes", () => {
 });
 
 describe("pushed filter validation", () => {
+  it("preserves need ordering and falls back for unknown modes", () => {
+    const saved = filters({ sortMode: "need", sortDirection: "desc" });
+    expect(normalizeRelicOverlayFilterPush(saved)).toMatchObject(saved);
+    expect(plannerFilters(saved)).toEqual(saved);
+    expect(plannerFilters({ sortMode: "unknown" }).sortMode).toBe("tier");
+  });
+
   it("falls back per field instead of dropping the whole payload", () => {
     const fallback = filters({ squadSize: 4, sortMode: "ev", sortDirection: "desc" });
     expect(
@@ -303,6 +341,41 @@ describe("pushed filter validation", () => {
     expect(normalizeRelicOverlayFilterPush({ pinnedQualities: "radiant" }).pinnedQualities).toBe(
       null,
     );
+  });
+
+  it("accepts older pushes and rejects non-record needs", () => {
+    expect(normalizeRelicOverlayFilterPush({}).relicNeeds).toBeNull();
+    for (const relicNeeds of [null, 1, "bad", []]) {
+      expect(normalizeRelicOverlayFilterPush({ relicNeeds }).relicNeeds).toBeNull();
+    }
+  });
+
+  it("keeps only valid levels and bounded, trimmed reward keys", () => {
+    const need = { level: "alsoUnvaulted", rewards: [" /Lotus/A ", "", "  ", 1, "x".repeat(257)] };
+    const { relicNeeds } = normalizeRelicOverlayFilterPush({
+      relicNeeds: {
+        " Lith A1 ": need,
+        "": need,
+        ["x".repeat(65)]: need,
+        bad: { ...need, level: "constructor" },
+        empty: { ...need, rewards: [" "] },
+        missing: null,
+        invalid: { ...need, rewards: "A" },
+        ["__proto__"]: need,
+      },
+    });
+    expect(relicNeeds).toEqual({ "Lith A1": { level: "alsoUnvaulted", rewards: ["/Lotus/A"] } });
+    expect(Object.getPrototypeOf(relicNeeds ?? {})).toBe(Object.prototype);
+  });
+
+  it("bounds the group and reward lists", () => {
+    const need = { level: "farmable", rewards: Array.from({ length: 17 }, (_, i) => String(i)) };
+    const relicNeeds = Object.fromEntries(
+      Array.from({ length: 4001 }, (_, i) => [String(i), need]),
+    );
+    const push = normalizeRelicOverlayFilterPush({ relicNeeds });
+    expect(Object.keys(push.relicNeeds ?? {})).toHaveLength(4000);
+    expect(push.relicNeeds?.["0"].rewards).toEqual(need.rewards.slice(0, 16));
   });
 
   it("normalizes the tier hint and the needed-reward keys", () => {

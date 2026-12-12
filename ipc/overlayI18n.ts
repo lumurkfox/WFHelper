@@ -9,6 +9,12 @@ type Dictionary = Partial<Record<MessageKey, string>>;
 // The overlays are plain HTML windows with no access to the renderer's i18n
 // store, so main resolves their text and pushes the finished strings over IPC.
 const OVERLAY_MESSAGE_KEYS = [
+  "relics.need.vaultOnly",
+  "relics.need.alsoUnvaulted",
+  "relics.need.farmable",
+  "relics.need.tooltip",
+  "relics.need.overlayStale",
+  "relics.need.varziaUnknown",
   "relics.quality.intact",
   "relics.quality.exceptional",
   "relics.quality.flawless",

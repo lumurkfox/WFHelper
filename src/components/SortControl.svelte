@@ -10,6 +10,9 @@
     onSelect: (value: string) => void;
     onToggleDirection: () => void;
     label?: string;
+    disabledOptions?: ReadonlySet<string> | readonly string[];
+    optionTitles?: Record<string, string | undefined>;
+    title?: string;
   }
 
   let {
@@ -19,7 +22,12 @@
     onSelect,
     onToggleDirection,
     label = $tr("common.sort"),
+    disabledOptions,
+    optionTitles,
+    title,
   }: Props = $props();
+
+  const disabledValues = $derived(new Set(disabledOptions));
 
   function onChange(event: Event): void {
     onSelect((event.currentTarget as HTMLSelectElement).value);
@@ -29,9 +37,11 @@
 <div class="shared-sort-controls">
   <span class="shared-sort-label">{label}</span>
   <div class="sort-control">
-    <select class="shared-filter-select sort-control-select" {value} onchange={onChange}>
+    <select class="shared-filter-select sort-control-select" {value} {title} onchange={onChange}>
       {#each options as [key, text] (key)}
-        <option value={key}>{text}</option>
+        <option value={key} disabled={disabledValues.has(key)} title={optionTitles?.[key]}>
+          {text}
+        </option>
       {/each}
     </select>
     <button

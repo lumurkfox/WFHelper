@@ -317,6 +317,7 @@ body {
   color: var(--uncommon);
 }
 
+.plan-need-tag,
 .plan-vault-tag {
   display: inline-block;
   margin-left: 5px;
@@ -330,6 +331,13 @@ body {
   text-transform: uppercase;
   vertical-align: 1px;
   white-space: nowrap;
+}
+
+.plan-need-tag {
+  color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 16%, transparent);
+  text-transform: none;
+  font-size: 10px;
 }
 
 .plan-vault-tag.vaulted {
