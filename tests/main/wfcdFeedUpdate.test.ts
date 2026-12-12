@@ -35,7 +35,7 @@ const cache = (file: string) => path.join(state.userData, "wfcd-feed", file);
 const indexFile = () => cache("index.json");
 const readIndex = () => JSON.parse(fs.readFileSync(indexFile(), "utf8"));
 
-function fixture(category: "Archwing" | "Arch-Melee", suffix = "") {
+function fixture(category: "Archwing" | "Arch-Melee" | "Components", suffix = "") {
   const { rows } = trimWfcdCategory(category, data.readWfcdItems([category]))!;
   rows[0].name = String(rows[0].name) + suffix;
   const text = JSON.stringify(rows);
@@ -53,6 +53,8 @@ function fixture(category: "Archwing" | "Arch-Melee", suffix = "") {
 const wing = fixture("Archwing");
 const replacement = fixture("Archwing", " updated");
 const melee = fixture("Arch-Melee");
+const components = fixture("Components");
+const newComponents = fixture("Components", " updated");
 
 function seed(...fixtures: (typeof wing)[]) {
   fs.mkdirSync(cache(""), { recursive: true });
@@ -148,7 +150,7 @@ it("replaces only the changed hash and retires the previous file after publishin
 });
 
 it.each([404, 500, 200])(
-  "keeps a previous copy on failed category HTTP %i and retries without a tag",
+  "keeps the previous index on failed category HTTP %i and retries with the old tag",
   async (status) => {
     seed(wing);
     applyCachedWfcdCategories();
@@ -166,40 +168,71 @@ it.each([404, 500, 200])(
     await start();
     expect(getOverride("Archwing")).toBe(active);
     expect(fs.readFileSync(wing.file(), "utf8")).toBe(wing.text);
-    expect(readIndex()).toMatchObject({ etag: null, categories: { Archwing: wing.entry } });
+    expect(readIndex()).toMatchObject({ etag: '"old"', categories: { Archwing: wing.entry } });
     expect(changed).not.toHaveBeenCalled();
     expect(data.preloadWfcdCategory).not.toHaveBeenCalled();
     stopWfcdFeedUpdates();
     await start();
-    expect(new Headers(request.mock.calls[2][1]?.headers).has("if-none-match")).toBe(false);
+    expect(new Headers(request.mock.calls[2][1]?.headers).get("if-none-match")).toBe('"old"');
   },
 );
 
-it("awaits each verification, continues after failure and commits successful categories once", async () => {
-  const request = stubFetch(
-    manifest({ Archwing: wing.entry, "Arch-Melee": melee.entry }),
-    Response.json(wing.body),
-    Response.json(melee.body),
-  );
-  const writes = watchIndexWrites();
-  let requestsDuringVerification = 0;
-  verify.mockImplementationOnce(async () => {
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    requestsDuringVerification = request.mock.calls.length;
-    return { ok: false, reason: "timeout" };
-  });
-  await start();
-  expect(requestsDuringVerification).toBe(2);
-  expect(getOverride("Archwing")).toBeNull();
-  expect(getOverride("Arch-Melee")?.file).toBe(melee.file());
-  expect(readIndex()).toEqual({
-    etag: null,
-    publishedAt,
-    categories: { "Arch-Melee": melee.entry },
-  });
-  expect(writes()).toHaveLength(1);
-  expect(changed).toHaveBeenCalledTimes(1);
-});
+it.each([false, true])(
+  "rolls back a partial refresh and retries it (orphan file: %s)",
+  async (orphan) => {
+    seed(wing, melee, components);
+    if (orphan) fs.writeFileSync(replacement.file(), replacement.text);
+    applyCachedWfcdCategories();
+    const oldIndex = fs.readFileSync(indexFile(), "utf8");
+    const oldWing = getOverride("Archwing");
+    const oldMelee = getOverride("Arch-Melee");
+    const oldComponents = getOverride("Components");
+    const categories = { Archwing: replacement.entry, Components: newComponents.entry };
+    const request = stubFetch(
+      manifest(categories),
+      Response.json(replacement.body),
+      new Response(null, { status: 500 }),
+      manifest(categories),
+      Response.json(replacement.body),
+      Response.json(newComponents.body),
+    );
+    const writes = watchIndexWrites();
+    let requestsDuringVerification = 0;
+    verify.mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      requestsDuringVerification = request.mock.calls.length;
+      return verifyAndStoreWfcdCategory(...args);
+    });
+    await start();
+    expect(requestsDuringVerification).toBe(2);
+    expect(request).toHaveBeenCalledTimes(3);
+    await expect(verify.mock.results[0].value).resolves.toEqual({ ok: true });
+    expect(getOverride("Archwing")).toBe(oldWing);
+    expect(getOverride("Arch-Melee")).toBe(oldMelee);
+    expect(getOverride("Components")).toBe(oldComponents);
+    expect(fs.readFileSync(indexFile(), "utf8")).toBe(oldIndex);
+    expect(writes()).toHaveLength(0);
+    expect(fs.existsSync(replacement.file())).toBe(false);
+    expect(fs.existsSync(wing.file())).toBe(true);
+    expect(fs.existsSync(components.file())).toBe(true);
+    expect(data.preloadWfcdCategory).not.toHaveBeenCalled();
+    expect(changed).not.toHaveBeenCalled();
+
+    stopWfcdFeedUpdates();
+    await start();
+    expect(request).toHaveBeenCalledTimes(6);
+    expect(new Headers(request.mock.calls[3][1]?.headers).get("if-none-match")).toBe('"old"');
+    expect(getOverride("Archwing")?.file).toBe(replacement.file());
+    expect(getOverride("Arch-Melee")).toBeNull();
+    expect(getOverride("Components")?.file).toBe(newComponents.file());
+    expect(readIndex()).toEqual({ etag: '"new"', publishedAt, categories });
+    expect(fs.existsSync(wing.file())).toBe(false);
+    expect(fs.existsSync(melee.file())).toBe(false);
+    expect(fs.existsSync(components.file())).toBe(false);
+    expect(writes()).toHaveLength(1);
+    expect(changed).toHaveBeenCalledTimes(1);
+  },
+);
 
 it("reverts every active category on manifest 404 and removes orphan files too", async () => {
   seed(wing, melee);

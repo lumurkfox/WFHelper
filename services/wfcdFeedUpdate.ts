@@ -236,19 +236,26 @@ async function refresh(verify: typeof runWfcdVerifyWorker): Promise<void> {
   const next: FeedIndex = { ...manifest, categories: { ...index.categories } };
   const changed: WfcdFeedCategory[] = [];
   const obsolete: string[] = [];
+  const staged: string[] = [];
   for (const category of WFCD_FEED_CATEGORIES) {
     const entry = manifest.categories[category];
     const previous = index.categories[category];
     const active = getWfcdCategoryOverride(category);
     if (entry && qualifies(entry.version)) {
       if (active && previous?.hash === entry.hash) continue;
+      const file = categoryFile(category, entry);
+      const unreferenced = previous?.hash !== entry.hash;
+      const existed = fs.existsSync(file);
       try {
         await download(url, category, entry, verify);
       } catch (err) {
         log.warn(`Failed to update ${category}:`, normalizeErrorMessage(err));
-        next.etag = null;
-        continue;
+        if (unreferenced && !existed) removeCacheFile(file);
+        // Keep the published index and its ETag so the new manifest can be retried.
+        staged.forEach(removeCacheFile);
+        return;
       }
+      if (unreferenced) staged.push(file);
       next.categories[category] = entry;
       changed.push(category);
     } else {
