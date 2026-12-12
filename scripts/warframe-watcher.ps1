@@ -85,14 +85,40 @@ function Test-AppRunning($Config) {
     }
 }
 
+# The regression scripts run a stand-in Warframe.x64.exe from the temp folder; it is not the game.
+function Get-TempRoots {
+    $roots = New-Object Collections.Generic.List[string]
+    try {
+        $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\', '/') + '\'
+        $roots.Add($temp)
+        try {
+            $long = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($temp).Path.TrimEnd('\', '/') + '\'
+            if (-not $roots.Contains($long)) { $roots.Add($long) }
+        } catch { }
+    } catch { }
+    return $roots
+}
+
+function Test-UnderTemp($File) {
+    if (-not $File) { return $false }
+    foreach ($root in $script:tempRoots) {
+        if ($File.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return $false
+}
+
 # Warframe's launcher runs Warframe.x64.exe with -applet: for its content update.
 # One Win32_Process query took 150 to 290 ms on 2026-09-24, hence the cache.
 function Test-GameCommandLine($Candidate) {
+    $file = $null
+    try { $file = [IO.Path]::GetFullPath([string]$Candidate.Path) } catch { }
+    if (Test-UnderTemp $file) { return $false }
     try {
         $found = @(Get-CimInstance Win32_Process -Filter "ProcessId=$($Candidate.Id)" -Property CommandLine -OperationTimeoutSec 5)
     } catch { return $true }
     if ($found.Count -eq 0) { return $null }
     $line = $found[0].CommandLine
+    if ($line -and (Test-UnderTemp $line.TrimStart().TrimStart('"'))) { return $false }
     return -not ($line -and $line.IndexOf('-applet:', [StringComparison]::OrdinalIgnoreCase) -ge 0)
 }
 
@@ -260,6 +286,7 @@ $gameVerdicts = @{}
 # Keys (process id and start time) of the game processes seen on the latest poll.
 $gameKeys = @()
 $revision = $null
+$tempRoots = @(Get-TempRoots)
 $mutex = New-Object Threading.Mutex($false, "Local\WFHelperWarframeWatcher-$key")
 $ownsMutex = $false
 try {
