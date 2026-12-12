@@ -78,8 +78,9 @@
   );
   const squadSize = $derived($relicViewState.squadSize);
   const varziaKeys = $derived($relicDb && varziaRelicKeysFromWorldState($relicDb, $worldData));
+  const emptyRelicDb = $derived($relicDb !== null && Object.keys($relicDb.groups).length === 0);
   const plan = $derived(
-    $relicDb && items.length && $inventoryData
+    $relicDb && !emptyRelicDb && items.length && $inventoryData
       ? buildCrackingPlan(
           items,
           $relicDb,
@@ -209,7 +210,7 @@
     <p data-testid="cracking-no-pins">{$tr("mastery.planner.cracking.noPins")}</p>
   {:else if !$inventoryData}
     <p data-testid="cracking-no-inventory">{$tr("mastery.planner.cracking.noInventory")}</p>
-  {:else if !plan && loadFailed}
+  {:else if !plan && (loadFailed || emptyRelicDb)}
     <p data-testid="cracking-load-error">{$tr("relics.loadFailed")}</p>
   {:else if !plan}
     <p data-testid="cracking-loading">{$tr("common.loading")}</p>

@@ -260,11 +260,17 @@ test("Planned groups relics by ownership, ranks fissures and shows relic and par
   });
 });
 
-test("Planned shows a load error when the relic database is unavailable", async () => {
-  test.setTimeout(180_000);
-  await withPlannedCracking(null, async (page) => {
-    const planner = page.getByTestId("cracking-planner");
-    await expect(planner.getByTestId("cracking-load-error")).toBeVisible({ timeout: 30_000 });
-    await expect(planner.getByTestId("cracking-loading")).toBeHidden();
+for (const { state, database } of [
+  { state: "unavailable", database: null },
+  { state: "empty", database: { groups: {}, byUniqueName: {} } },
+]) {
+  test(`Planned shows a load error when the relic database is ${state}`, async () => {
+    test.setTimeout(180_000);
+    await withPlannedCracking(database, async (page) => {
+      const planner = page.getByTestId("cracking-planner");
+      await expect(planner.getByTestId("cracking-load-error")).toBeVisible({ timeout: 30_000 });
+      await expect(planner.getByTestId("cracking-loading")).toBeHidden();
+      await expect(planner.getByTestId("cracking-nonrelic")).toBeHidden();
+    });
   });
-});
+}

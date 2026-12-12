@@ -68,6 +68,12 @@ function targetsByReward(
 ) {
   const nonRelicParts: (Target & { sources: DropInfo[]; more: number })[] = [];
   const targets = new Map<string, Set<Target>>();
+  const isRelicDrop = (drop: DropInfo) =>
+    drop.type === "Relic" ||
+    drop.type === "relic" ||
+    /\bRelic\b/i.test(drop.location) ||
+    relicGroupForDisplayName(db, drop.location) !== null;
+
   for (const item of items) {
     if (ctx.mastery.get(item.uniqueName) === "mastered") continue;
     for (const part of missingOnly(item.components)) {
@@ -77,15 +83,10 @@ function targetsByReward(
       const target = { item, part };
       const rewards = withRelicDbSources([], part.uniqueName, names, db);
       if (!rewards.length) {
-        const drops = dropsFor(part, item)
-          .filter(
-            (drop) =>
-              drop.location.trim() &&
-              drop.type !== "Relic" &&
-              drop.type !== "relic" &&
-              !/\bRelic\b/i.test(drop.location) &&
-              !relicGroupForDisplayName(db, drop.location),
-          )
+        const partDrops = dropsFor(part, item);
+        if (partDrops.some(isRelicDrop)) continue;
+        const drops = partDrops
+          .filter((drop) => drop.location.trim() && !isRelicDrop(drop))
           .sort((a, b) => (b.chance ?? 0) - (a.chance ?? 0));
         const sources = drops.slice(0, 3);
         nonRelicParts.push({ ...target, sources, more: drops.length - sources.length });

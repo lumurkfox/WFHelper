@@ -100,12 +100,21 @@ function plan(
 describe("buildCrackingPlan", () => {
   const lith = relic("Lith L1", false, reward(barrel));
 
+  it.each([
+    { location: "Axi V8 Relic (Radiant)" },
+    { location: "Other", type: "Relic" },
+    { location: "Other", type: "relic" },
+    { location: "Lith L1" },
+  ])("omits a part with a relic drop when the relic DB has no matching reward (%j)", (drop) => {
+    const result = plan([lith], {}, [saryn], {
+      dropsFor: () => [drop, { location: "Earth" }],
+    });
+    expect(result.nonRelicParts).toEqual([]);
+  });
+
   it("ranks only non-relic sources for missing parts and counts the rest", () => {
     const drops = [
       { location: "Earth", chance: 0.5 },
-      { location: "Lith L1", chance: 90 },
-      { location: "Axi Z9 Relic (Radiant)", chance: 80 },
-      { location: "Other", type: "Relic", chance: 70 },
       { location: "Mars", rotation: "C", chance: 5 },
       { location: "Venus", chance: 0.1 },
       { location: "Lua", chance: 10 },
@@ -121,7 +130,7 @@ describe("buildCrackingPlan", () => {
       {
         part: { uniqueName: link },
         item: { uniqueName: akbronco.uniqueName },
-        sources: [drops[6], drops[4], drops[0]],
+        sources: [drops[3], drops[1], drops[0]],
         more: 1,
       },
     ]);
