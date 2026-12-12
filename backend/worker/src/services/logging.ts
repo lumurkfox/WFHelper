@@ -13,6 +13,8 @@ type WorkerLogEntry = {
 	bytes?: number;
 	/** Upstream rows a scheduled stage refused while building its doc. */
 	dropped?: number;
+	/** Items a scheduled stage could not refresh this run, such as categories that kept their last good entry. */
+	failed?: number;
 	/** Upstream a scheduled stage tried, when it has more than one. */
 	source?: string;
 	error?: string;
@@ -49,6 +51,7 @@ export function logEvent(entry: WorkerLogEntry): void {
 	if (entry.count !== undefined) cleanEntry.count = entry.count;
 	if (entry.bytes !== undefined) cleanEntry.bytes = entry.bytes;
 	if (entry.dropped !== undefined) cleanEntry.dropped = entry.dropped;
+	if (entry.failed !== undefined) cleanEntry.failed = entry.failed;
 	if (entry.source !== undefined) cleanEntry.source = entry.source;
 	if (entry.error !== undefined) cleanEntry.error = entry.error;
 

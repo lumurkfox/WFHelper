@@ -18,7 +18,8 @@ type PublicRateLimitRoute =
 	| 'baro-history'
 	| 'adversary-vendors'
 	| 'nightwave-offerings'
-	| 'wfcd-relics';
+	| 'wfcd-relics'
+	| 'wfcd-feed';
 
 function publicLimiter(env: Env, route: PublicRateLimitRoute): RateLimit {
 	if (route === 'healthz') return env.PUBLIC_HEALTH_RATE_LIMITER;

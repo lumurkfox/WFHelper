@@ -14,6 +14,7 @@ import { foldPriceHistory } from './services/priceHistory';
 import { seedPriceHistory } from './services/priceHistorySeed';
 import { syncSupporters } from './services/supporters';
 import { sweepTopTraded } from './services/topTraded';
+import { refreshWfcdFeed } from './services/wfcdFeed';
 import { refreshWfcdRelics } from './services/wfcdRelics';
 import type { Env } from './types';
 
@@ -62,6 +63,8 @@ function routeMetadata(req: Request): RouteMetadata {
 	if (pathname === '/v1/adversary-vendors') return { type: 'request', route: '/v1/adversary-vendors' };
 	if (pathname === '/v1/nightwave-offerings') return { type: 'request', route: '/v1/nightwave-offerings' };
 	if (pathname === '/v1/wfcd-relics') return { type: 'request', route: '/v1/wfcd-relics' };
+	if (pathname === '/v1/wfcd/manifest') return { type: 'request', route: '/v1/wfcd/manifest' };
+	if (pathname.startsWith('/v1/wfcd/')) return { type: 'request', route: '/v1/wfcd/:category' };
 	if (pathname === '/v1/baro-history') return { type: 'request', route: '/v1/baro-history' };
 
 	const publicSlugRoutes = [
@@ -95,10 +98,10 @@ export function sharesTheDailyCronMinute(
 
 // Each cron stage is isolated: one throwing upstream call must not cost the
 // remaining stages their tick.
-async function runCronStage(route: string, stage: () => Promise<unknown>): Promise<void> {
+async function runCronStage<T>(route: string, stage: () => Promise<T>): Promise<T | undefined> {
 	const start = performance.now();
 	try {
-		await stage();
+		return await stage();
 	} catch (err) {
 		logEvent({
 			type: 'error',
@@ -107,6 +110,7 @@ async function runCronStage(route: string, stage: () => Promise<unknown>): Promi
 			latencyMs: Math.round(performance.now() - start),
 			error: err instanceof Error ? err.message : 'unknown_error',
 		});
+		return undefined;
 	}
 }
 
@@ -235,7 +239,11 @@ export default {
 			}
 			await runCronStage('cron:adversary-vendors', () => refreshAdversaryVendors(env));
 			await runCronStage('cron:nightwave-offerings', () => refreshNightwaveOfferings(env));
-			await runCronStage('cron:wfcd-relics', () => refreshWfcdRelics(env));
+			const relics = await runCronStage('cron:wfcd-relics', () => refreshWfcdRelics(env));
+			// The tick's CPU budget is shared, so the feed waits a tick unless the relic refresh did nothing,
+			// which a stage that threw after its upstream work did not.
+			const yieldTick = relics !== 'skipped';
+			await runCronStage('cron:wfcd-feed', () => refreshWfcdFeed(env, { yieldTick }));
 			logEvent({
 				type: 'cron',
 				route,
