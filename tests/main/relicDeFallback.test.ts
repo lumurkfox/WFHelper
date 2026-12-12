@@ -12,6 +12,16 @@ const LOCAL_ITEMS: Record<
     ducats: null,
     imageUrl: null,
   },
+  "/Lotus/Types/Recipes/Components/FormaBlueprint": {
+    name: "Forma Blueprint",
+    ducats: null,
+    imageUrl: null,
+  },
+  "/Lotus/Types/Recipes/Weapons/WeaponParts/FixtureDeGuard": {
+    name: "Fixture De Guard",
+    ducats: 25,
+    imageUrl: null,
+  },
   "/Lotus/Types/Recipes/WarframeRecipes/FixtureFramePrimeHelmetComponent": {
     name: "Fixture Frame Prime Neuroptics",
     ducats: null,
@@ -48,6 +58,7 @@ vi.mock("../../services/itemDatabase", () => ({
 }));
 
 const SUFFIXES = ["Bronze", "Silver", "Gold", "Platinum"] as const;
+// A real relic deck: three commons, two uncommons, one rare.
 const REWARDS = [
   { rewardName: "/Lotus/StoreItems/Types/Items/MiscItems/FixtureDeForma", rarity: "COMMON" },
   {
@@ -55,6 +66,12 @@ const REWARDS = [
     rarity: "UNCOMMON",
   },
   { rewardName: "/Lotus/StoreItems/Types/Missing/NotInTheItemDatabase", rarity: "RARE" },
+  {
+    rewardName: "/Lotus/StoreItems/Types/Recipes/Weapons/WeaponParts/FixtureDeGuard",
+    rarity: "UNCOMMON",
+  },
+  { rewardName: "/Lotus/StoreItems/Types/Missing/CommonPartOne", rarity: "COMMON" },
+  { rewardName: "/Lotus/StoreItems/Types/Missing/CommonPartTwo", rarity: "COMMON" },
 ];
 
 function deRelic(name: string, stem: string, rewards = REWARDS) {
@@ -101,8 +118,23 @@ describe("DE-only relic fallback", () => {
     for (const [quality, expected] of Object.entries(chances)) {
       const rewards = group.qualities[quality].rewards;
       // Rare first, like the rows @wfcd ships.
-      expect(rewards.map((reward) => reward.rarity)).toEqual(["Rare", "Uncommon", "Common"]);
-      expect(rewards.map((reward) => reward.chance)).toEqual([...expected].reverse());
+      expect(rewards.map((reward) => reward.rarity)).toEqual([
+        "Rare",
+        "Uncommon",
+        "Uncommon",
+        "Common",
+        "Common",
+        "Common",
+      ]);
+      const [common, uncommon, rare] = expected;
+      expect(rewards.map((reward) => reward.chance)).toEqual([
+        rare,
+        uncommon,
+        uncommon,
+        common,
+        common,
+        common,
+      ]);
     }
 
     expect(group.qualities.intact.uniqueName).toBe(`${RELIC_PATH}T4VoidProjectionFixtureZ99Bronze`);
@@ -117,7 +149,12 @@ describe("DE-only relic fallback", () => {
       "flawless",
     );
 
-    const [rare, uncommon, common] = group.qualities.intact.rewards;
+    const intact = Object.fromEntries(
+      group.qualities.intact.rewards.map((reward) => [reward.uniqueName, reward]),
+    );
+    const rare = intact["/Lotus/Types/Missing/NotInTheItemDatabase"];
+    const uncommon = intact[BLADE];
+    const common = intact["/Lotus/Types/Items/MiscItems/FixtureDeForma"];
     expect(uncommon).toMatchObject({
       name: "Fixture De Blade",
       uniqueName: BLADE,
@@ -126,7 +163,6 @@ describe("DE-only relic fallback", () => {
       urlName: null,
       wfmId: null,
     });
-    expect(common.uniqueName).toBe("/Lotus/Types/Items/MiscItems/FixtureDeForma");
     expect(common.ducats).toBeNull();
     expect(rare).toMatchObject({
       name: "Not In The Item Database",
@@ -174,6 +210,100 @@ describe("DE-only relic fallback", () => {
       { name: "Fixture Vitrica Prime Blueprint", ducats: null },
     );
     expect(byUniqueName["/Lotus/Types/Missing/"].name).toBe("Unknown");
+  });
+
+  it("writes a bonus count the way WFCD names it", async () => {
+    const forma = "/Lotus/StoreItems/Types/Recipes/Components/FormaBlueprint";
+    const rewards = [
+      { rewardName: forma, rarity: "COMMON", itemCount: 2 },
+      { rewardName: forma, rarity: "UNCOMMON" },
+      { rewardName: forma, rarity: "RARE", itemCount: 1 },
+      { rewardName: "/Lotus/StoreItems/Types/Missing/CountedPart", rarity: "COMMON", itemCount: 3 },
+    ];
+    state.relics = Object.fromEntries(deRelic("Lith Z95", "T1VoidProjectionFixtureZ95", rewards));
+    const db = await loadDatabase();
+
+    const byRarity = db.groups["Lith Z95"].qualities.intact.rewards;
+    expect(byRarity.map((reward) => [reward.rarity, reward.name])).toEqual([
+      ["Rare", "Forma Blueprint"],
+      ["Uncommon", "Forma Blueprint"],
+      ["Common", "2X Forma Blueprint"],
+      ["Common", "3X Counted Part"],
+    ]);
+    expect(byRarity[2].uniqueName).toBe("/Lotus/Types/Recipes/Components/FormaBlueprint");
+  });
+
+  it("prices a DE-only relic's reward through the market data a WFCD relic carries", async () => {
+    const barrel = "/Lotus/Types/Recipes/Weapons/WeaponParts/AkstilettoPrimeBarrel";
+    const baseline = await loadDatabase();
+    const wfcdReward = Object.values(baseline.groups)
+      .flatMap((group) => Object.values(group.qualities))
+      .flatMap((quality) => quality.rewards)
+      .find((reward) => reward.uniqueName === barrel);
+    expect(wfcdReward?.urlName).toBe("akstiletto_prime_barrel");
+    expect(wfcdReward?.wfmId).toBeTruthy();
+
+    const rewards = [
+      ...REWARDS,
+      { rewardName: `/Lotus/StoreItems${barrel.slice("/Lotus".length)}`, rarity: "COMMON" },
+    ];
+    state.relics = Object.fromEntries(deRelic("Axi Z94", "T4VoidProjectionFixtureZ94", rewards));
+    const db = await loadDatabase();
+
+    const byUniqueName = Object.fromEntries(
+      db.groups["Axi Z94"].qualities.radiant.rewards.map((reward) => [reward.uniqueName, reward]),
+    );
+    expect(byUniqueName[barrel]).toMatchObject({
+      urlName: wfcdReward?.urlName,
+      wfmId: wfcdReward?.wfmId,
+    });
+    // No WFCD relic lists these, so nothing maps them to a market listing.
+    expect(byUniqueName[BLADE]).toMatchObject({ urlName: null, wfmId: null });
+  });
+
+  it.each([
+    ["a reward with no name", [...REWARDS.slice(0, 5), { rarity: "COMMON" }]],
+    [
+      "a reward with an unknown rarity",
+      [...REWARDS.slice(0, 5), { ...REWARDS[5], rarity: "LEGENDARY" }],
+    ],
+    ["a reward with no rarity", [...REWARDS.slice(0, 5), { rewardName: REWARDS[5].rewardName }]],
+    ["a reward with a bad count", [...REWARDS.slice(0, 5), { ...REWARDS[5], itemCount: 0 }]],
+    ["a null row", [...REWARDS.slice(0, 5), null]],
+    ["no rewards", []],
+  ])(
+    "skips a relic whose list has %s instead of publishing part of it",
+    async (_label, rewards) => {
+      state.relics = Object.fromEntries(
+        deRelic("Neo Z93", "T3VoidProjectionFixtureZ93", rewards as typeof REWARDS),
+      );
+      const db = await loadDatabase();
+
+      expect(db.groups["Neo Z93"]).toBeUndefined();
+      expect(Object.keys(db.byUniqueName).some((key) => key.includes("FixtureZ93"))).toBe(false);
+    },
+  );
+
+  it("skips only the refinement whose list is malformed", async () => {
+    const entries = deRelic("Meso Z92", "T2VoidProjectionFixtureZ92");
+    const silver = entries[1][1];
+    state.relics = Object.fromEntries([
+      entries[0],
+      [
+        silver.uniqueName,
+        { ...silver, relicRewards: [...REWARDS.slice(0, 5), { rarity: "RARE" }] },
+      ],
+      entries[2],
+      entries[3],
+    ]);
+    const db = await loadDatabase();
+
+    expect(Object.keys(db.groups["Meso Z92"].qualities).sort()).toEqual([
+      "flawless",
+      "intact",
+      "radiant",
+    ]);
+    expect(db.byUniqueName[silver.uniqueName]).toBeUndefined();
   });
 
   it("skips entries it cannot parse", async () => {

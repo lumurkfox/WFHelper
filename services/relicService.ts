@@ -6,6 +6,8 @@ import { normalizeWfmSlug } from "../config/shared/wfm";
 import type { RelicDataInfo } from "../config/shared/relicDataInfo";
 import { relicRewardRarity } from "./relicRarity";
 import { sortRelicRewards } from "../config/shared/relicRewardOrder";
+import { isWfcdRewardCount } from "../config/shared/wfcdRelicRules";
+import { rewardDisplayName } from "./overlayNames";
 import { getOverlay, type DeRelicReward } from "./publicExportSource";
 import { isRelicVaulted } from "./relicVaulting";
 import {
@@ -197,6 +199,9 @@ const TIER_IMAGE: Record<string, string> = {
   Vanguard: "RelicAxiD.png",
 };
 
+/** Market slug and id of rewards the WFCD rows already resolved, keyed by item uniqueName. */
+type RewardMarketIndex = Map<string, { urlName: string | null; wfmId: string | null }>;
+
 interface DeOverlayRelic {
   uniqueName?: string;
   name?: string;
@@ -225,30 +230,42 @@ function deFallbackReward(uniqueName: string): {
   return { name, item: part };
 }
 
+/**
+ * A relic's rewards at one refinement, or null when the list cannot be trusted: a
+ * malformed row (no name, unknown rarity, bad count) or an empty or oversized list would
+ * publish a distribution with missing drops, so that refinement is skipped whole.
+ */
 function deRelicRewards(
   rewards: readonly DeRelicReward[],
   quality: RelicQualityKey,
-): RelicReward[] {
+  market: RewardMarketIndex,
+): RelicReward[] | null {
+  if (!isWfcdRewardCount(rewards.length)) return null;
   const out: RelicReward[] = [];
   for (const row of rewards) {
-    const rarity = DE_RARITY[row.rarity];
-    if (!rarity) continue;
+    const rarity = typeof row?.rarity === "string" ? DE_RARITY[row.rarity] : undefined;
+    if (typeof row?.rewardName !== "string" || !row.rewardName || !rarity) return null;
+    const count = row.itemCount ?? 1;
+    if (!Number.isInteger(count) || count < 1) return null;
     // DE lists store paths; the item database keys the same items without "StoreItems".
     const uniqueName = row.rewardName.replace("/Lotus/StoreItems/", "/Lotus/");
     const known = lookupItem(uniqueName);
     const fallback = known?.name ? null : deFallbackReward(uniqueName);
     const item = fallback?.item ?? known;
-    // The "Unknown" stand-in the WFCD rows use when an item has no name.
-    const name = known?.name || fallback?.name || "Unknown";
+    const itemName = known?.name || fallback?.name;
+    // The bonus count reads as WFCD writes it ("2X Forma Blueprint"); "Unknown" is the
+    // stand-in the WFCD rows use when an item has no name.
+    const name = itemName ? (count > 1 ? `${count}X ${itemName}` : itemName) : "Unknown";
+    const listing = market.get(uniqueName);
     out.push({
       name,
-      ...localizedNameFields(uniqueName, name),
+      ...rewardDisplayName(uniqueName, name),
       uniqueName,
       imageUrl: item?.imageUrl ?? null,
       rarity,
       chance: DE_CHANCE[quality][rarity],
-      urlName: null,
-      wfmId: null,
+      urlName: listing?.urlName ?? null,
+      wfmId: listing?.wfmId ?? null,
       ducats: normalizeDucats(item?.ducats),
     });
   }
@@ -263,6 +280,7 @@ function deRelicRewards(
 function addDeOnlyRelics(
   groupsMap: Map<string, RelicGroup>,
   byUniqueNameMap: Map<string, { groupKey: string; quality: RelicQualityKey }>,
+  market: RewardMarketIndex,
 ): void {
   const overlayRelics = getOverlay()?.exports.ExportRelics;
   if (!overlayRelics) return;
@@ -281,6 +299,8 @@ function addDeOnlyRelics(
     if (groupsMap.has(baseName)) continue;
 
     const quality = DE_QUALITY_BY_SUFFIX[suffix];
+    const rewards = deRelicRewards(relic.relicRewards as DeRelicReward[], quality, market);
+    if (!rewards) continue;
     let group = added.get(baseName);
     if (!group) {
       group = {
@@ -296,7 +316,7 @@ function addDeOnlyRelics(
     }
     group.qualities[quality] = {
       uniqueName,
-      rewards: deRelicRewards(relic.relicRewards as DeRelicReward[], quality),
+      rewards,
     };
     byUniqueNameMap.set(uniqueName, { groupKey: baseName, quality });
   }
@@ -309,6 +329,7 @@ function buildRelicDatabase(): RelicDatabase {
 
   const groupsMap = new Map<string, RelicGroup>();
   const byUniqueNameMap = new Map<string, { groupKey: string; quality: RelicQualityKey }>();
+  const market: RewardMarketIndex = new Map();
 
   for (const relic of relics) {
     const parts = (relic.name || "").split(" ");
@@ -349,6 +370,11 @@ function buildRelicDatabase(): RelicDatabase {
       rewards: (relic.rewards || []).map((r) => {
         const rawSlug = r.item?.warframeMarket?.urlName || r.item?.warframeMarket?.url_name || null;
         const uniqueName = rewardItemUniqueName(r.item, rawSlug);
+        const urlName = normalizeWfmSlug(rawSlug);
+        const wfmId = r.item?.warframeMarket?.id || null;
+        if (uniqueName && (urlName || wfmId) && !market.has(uniqueName)) {
+          market.set(uniqueName, { urlName, wfmId });
+        }
         return {
           name: r.item?.name || "Unknown",
           ...localizedNameFields(uniqueName, r.item?.name || "Unknown"),
@@ -356,8 +382,8 @@ function buildRelicDatabase(): RelicDatabase {
           imageUrl: buildMirroredWfcdImageUrl(r.item?.imageName),
           rarity: relicRewardRarity(quality, r.chance || 0, r.rarity || "Common"),
           chance: r.chance || 0,
-          urlName: normalizeWfmSlug(rawSlug),
-          wfmId: r.item?.warframeMarket?.id || null,
+          urlName,
+          wfmId,
           ducats: normalizeDucats(r.item?.ducats),
         };
       }),
@@ -371,7 +397,7 @@ function buildRelicDatabase(): RelicDatabase {
     }
   }
 
-  addDeOnlyRelics(groupsMap, byUniqueNameMap);
+  addDeOnlyRelics(groupsMap, byUniqueNameMap, market);
 
   const groups = Object.fromEntries(groupsMap);
   const byUniqueName = Object.fromEntries(byUniqueNameMap);

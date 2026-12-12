@@ -24,6 +24,14 @@ const NEW_RELIC = "/Lotus/Types/Game/Projections/TestVoidProjectionA";
 const PEP_ONLY_RELIC = "/Lotus/Types/Game/Projections/T4VoidProjectionCitrinePrimeCBronze";
 // In the bundled export and in WFCD, so the overlay has no use for DE's copy.
 const WFCD_RELIC = "/Lotus/Types/Game/Projections/T5VoidProjectionImmortalDSilver";
+// DE rows with a malformed reward (no rarity, no name, bad count) cannot be trusted whole.
+const BROKEN_RELICS = {
+  noRarity: "/Lotus/Types/Game/Projections/TestVoidProjectionNoRarityBronze",
+  noName: "/Lotus/Types/Game/Projections/TestVoidProjectionNoNameBronze",
+  badCount: "/Lotus/Types/Game/Projections/TestVoidProjectionBadCountBronze",
+  hole: "/Lotus/Types/Game/Projections/TestVoidProjectionHoleBronze",
+};
+const FORMA = "/Lotus/StoreItems/Types/Recipes/Components/FormaBlueprint";
 const NEW_ARCANE = "/Lotus/Upgrades/CosmeticEnhancers/Test/TestArcane";
 
 const indexText = [
@@ -37,6 +45,8 @@ const indexText = [
 ].join("\n");
 
 let compressedIndex: Buffer;
+// Replaces the relic rows DE serves, for tests that need their own set.
+let relicRowsOverride: unknown[] | null = null;
 
 function jsonResponse(body: unknown): Response {
   return { ok: true, status: 200, text: async () => JSON.stringify(body) } as Response;
@@ -78,7 +88,7 @@ const fetchMock = vi.fn(async (url: string) => {
     });
   if (url === `${MANIFEST_BASE}ExportRelicArcane_en.json!00_ra`)
     return jsonResponse({
-      ExportRelicArcane: [
+      ExportRelicArcane: relicRowsOverride ?? [
         {
           uniqueName: NEW_RELIC,
           name: "Test A1 Relic",
@@ -89,8 +99,37 @@ const fetchMock = vi.fn(async (url: string) => {
               tier: 0,
               itemCount: 1,
             },
+            { rewardName: FORMA, rarity: "COMMON", tier: 0, itemCount: 2 },
+          ],
+        },
+        {
+          uniqueName: BROKEN_RELICS.noRarity,
+          name: "Axi B1 Relic",
+          relicRewards: [
+            { rewardName: "/Lotus/StoreItems/Types/Recipes/Test", rarity: "RARE", itemCount: 1 },
             { rewardName: "/Lotus/StoreItems/Types/Recipes/NoRarity", tier: 0, itemCount: 1 },
+          ],
+        },
+        {
+          uniqueName: BROKEN_RELICS.noName,
+          name: "Axi B2 Relic",
+          relicRewards: [
+            { rewardName: "/Lotus/StoreItems/Types/Recipes/Test", rarity: "RARE", itemCount: 1 },
             { rarity: "COMMON", tier: 0, itemCount: 1 },
+          ],
+        },
+        {
+          uniqueName: BROKEN_RELICS.badCount,
+          name: "Axi B3 Relic",
+          relicRewards: [
+            { rewardName: "/Lotus/StoreItems/Types/Recipes/Test", rarity: "RARE", itemCount: 0 },
+          ],
+        },
+        {
+          uniqueName: BROKEN_RELICS.hole,
+          name: "Axi B4 Relic",
+          relicRewards: [
+            { rewardName: "/Lotus/StoreItems/Types/Recipes/Test", rarity: "RARE", itemCount: 1 },
             null,
           ],
         },
@@ -163,6 +202,7 @@ function compressIndex(text: string): Promise<Buffer> {
 describe("publicExportSource", () => {
   beforeEach(async () => {
     fs.rmSync(cachePath, { force: true });
+    relicRowsOverride = null;
     compressedIndex = await compressIndex(indexText);
     fetchMock.mockClear();
     vi.stubGlobal("fetch", fetchMock);
@@ -240,10 +280,23 @@ describe("publicExportSource", () => {
     await service.refreshOverlayFromDE();
 
     const exports = service.getOverlay()?.exports;
+    // A count of one is the default; only a bonus count is kept.
     expect(exports?.ExportRelics?.[NEW_RELIC]?.relicRewards).toEqual([
       { rewardName: "/Lotus/StoreItems/Types/Recipes/Test", rarity: "RARE" },
+      { rewardName: FORMA, rarity: "COMMON", itemCount: 2 },
     ]);
     expect(exports?.ExportArcanes?.[NEW_ARCANE]?.relicRewards).toBeUndefined();
+  });
+
+  it("keeps no rewards for a relic with any malformed row instead of a partial list", async () => {
+    const service = await importService();
+    await service.refreshOverlayFromDE();
+
+    const relics = service.getOverlay()?.exports.ExportRelics;
+    for (const uniqueName of Object.values(BROKEN_RELICS)) {
+      expect(relics?.[uniqueName]?.relicRewards).toEqual([]);
+    }
+    expect(relics?.[NEW_RELIC]?.relicRewards).toHaveLength(2);
   });
 
   it("refetches the relic manifest once when the cache holds relics without rewards", async () => {
@@ -263,11 +316,85 @@ describe("publicExportSource", () => {
     const first = await importService();
     await first.refreshOverlayFromDE();
     expect(callsTo(relicUrl)).toBe(1);
-    expect(first.getOverlay()?.exports.ExportRelics?.[NEW_RELIC]?.relicRewards).toHaveLength(1);
+    expect(first.getOverlay()?.exports.ExportRelics?.[NEW_RELIC]?.relicRewards).toHaveLength(2);
 
     const second = await importService();
     await second.refreshOverlayFromDE();
     expect(callsTo(relicUrl)).toBe(1);
+  });
+
+  it.each([
+    ["an empty relic map", { ExportRelics: {} }],
+    ["no relic map", {}],
+    [
+      "relics trimmed without itemCount",
+      {
+        ExportRelics: {
+          [NEW_RELIC]: {
+            uniqueName: NEW_RELIC,
+            name: "Test A1 Relic",
+            relicRewards: [{ rewardName: FORMA, rarity: "COMMON" }],
+          },
+        },
+      },
+    ],
+  ])(
+    "refetches relics for a cache with %s that predates the relic data version",
+    async (_label, exports) => {
+      const first = await importService();
+      await first.refreshOverlayFromDE();
+      const current = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+      expect(current.relicDataVersion).toBeTypeOf("number");
+      // Same manifest hashes as DE serves now, but written before the version existed.
+      delete current.relicDataVersion;
+      current.exports = { ...current.exports, ExportRelics: undefined, ...exports };
+      fs.writeFileSync(cachePath, JSON.stringify(current), "utf8");
+      const relicUrl = `${MANIFEST_BASE}ExportRelicArcane_en.json!00_ra`;
+      expect(callsTo(relicUrl)).toBe(1);
+
+      const second = await importService();
+      await second.refreshOverlayFromDE();
+      expect(callsTo(relicUrl)).toBe(2);
+      const relics = second.getOverlay()?.exports.ExportRelics;
+      expect(relics?.[PEP_ONLY_RELIC]).toBeDefined();
+      expect(relics?.[NEW_RELIC]?.relicRewards).toContainEqual({
+        rewardName: FORMA,
+        rarity: "COMMON",
+        itemCount: 2,
+      });
+      expect(JSON.parse(fs.readFileSync(cachePath, "utf8")).relicDataVersion).toBeTypeOf("number");
+
+      const third = await importService();
+      await third.refreshOverlayFromDE();
+      expect(callsTo(relicUrl)).toBe(2);
+    },
+  );
+
+  it("reads the bundled WFCD relic list once per refresh, even when it fails", async () => {
+    const actual = await vi.importActual<typeof import("../../services/bundledGameData")>(
+      "../../services/bundledGameData",
+    );
+    const bundledRelics = Object.keys(actual.readPepExport("ExportRelics") ?? {}).slice(0, 4);
+    expect(bundledRelics).toHaveLength(4);
+    relicRowsOverride = bundledRelics.map((uniqueName) => ({
+      uniqueName,
+      name: "Axi Q1 Relic",
+      relicRewards: [{ rewardName: "/Lotus/StoreItems/Types/Test/Reward", rarity: "COMMON" }],
+    }));
+    const readWfcdItems = vi.fn(() => {
+      throw new Error("Relics.json unreadable");
+    });
+    vi.resetModules();
+    vi.doMock("../../services/bundledGameData", () => ({ ...actual, readWfcdItems }));
+    try {
+      const service = await import("../../services/publicExportSource");
+      await service.refreshOverlayFromDE();
+      expect(readWfcdItems).toHaveBeenCalledTimes(1);
+      // Unreadable list: trust the bundled relic export, so none is kept.
+      expect(service.getOverlay()?.exports.ExportRelics).toBeUndefined();
+    } finally {
+      vi.doUnmock("../../services/bundledGameData");
+    }
   });
 
   it("reuses a cache whose relics already carry rewards", async () => {
