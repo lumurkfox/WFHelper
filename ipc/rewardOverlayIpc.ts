@@ -186,6 +186,10 @@ let scanController = createOverlayScanController({
   warframeStatus,
 });
 
+export function isRewardFlowActive(): boolean {
+  return scanController.isRewardScanInFlight() || rewardWindowsController.isOverlayWindowVisible();
+}
+
 const relicSelectionController = createRelicSelectionController({
   log,
   ctx,

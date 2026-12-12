@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { app } from "electron";
 
 import { writeFileAtomicSync } from "./atomicFile";
-import { readWfcdVersion, type WfcdRelicReward } from "./bundledGameData";
+import { readWfcdVersion, type WfcdItem } from "./bundledGameData";
 import { withScope } from "./logger";
 import { setDownloadedRelics } from "./relicService";
 import { userDataPath } from "./userDataPath";
@@ -35,6 +35,7 @@ const REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1000;
 // The deadline covers the body: the trimmed document for @wfcd/items 1.1276.6 is 4.9 MB.
 const FETCH_TIMEOUT_MS = 60_000;
 
+type WfcdRelicReward = NonNullable<WfcdItem["rewards"]>[number];
 type RewardItem = NonNullable<WfcdRelicReward["item"]>;
 
 interface RelicDataRow {
@@ -71,6 +72,7 @@ let appliedVersion: string | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 let running: Promise<void> | null = null;
 let onApplied: (() => void) | null = null;
+let generation = 0;
 
 /** Copies `record[key]` into `target` when it is a bounded string; false when present but invalid. */
 function copyOptionalString<K extends string>(
@@ -241,10 +243,11 @@ function writeCache(payload: CachedRelicData): void {
   }
 }
 
-async function applyCache(): Promise<void> {
+async function applyCache(runGeneration: number): Promise<void> {
   const cached = await readCache();
+  if (runGeneration !== generation) return;
+  etag = cached?.etag ?? null;
   if (!cached) return;
-  etag = cached.etag;
   if (!cached.doc) return;
   const reason = notNewerReason(cached.doc.version);
   if (reason) {
@@ -278,7 +281,7 @@ async function request(url: string): Promise<FetchOutcome> {
   });
 }
 
-async function refresh(): Promise<void> {
+async function refresh(runGeneration: number): Promise<void> {
   const url = routeUrl();
   if (!url) return;
   let outcome: FetchOutcome;
@@ -287,13 +290,14 @@ async function refresh(): Promise<void> {
   } catch (err) {
     outcome = { kind: "failed", reason: normalizeErrorMessage(err) };
   }
+  if (runGeneration !== generation) return;
   if (outcome.kind === "not-modified") {
     log.info("[RelicData] unchanged (304)");
     return;
   }
   if (outcome.kind === "not-ready") {
     log.info("[RelicData] not published (404)");
-    if (revertToBundled("the backend serves no relic data")) {
+    if (revertToBundled("the backend serves no relic data") && runGeneration === generation) {
       etag = null;
       writeCache({ etag, doc: null });
     }
@@ -322,7 +326,7 @@ async function refresh(): Promise<void> {
   if (reason) {
     log.info(`[RelicData] downloaded ${doc.version} unused: ${reason}`);
     const reverted = revertToBundled(`the backend now serves ${doc.version}`);
-    if (etag || reverted) writeCache({ etag, doc: null });
+    if (runGeneration === generation && (etag || reverted)) writeCache({ etag, doc: null });
     return;
   }
   writeCache({ etag, doc });
@@ -331,13 +335,14 @@ async function refresh(): Promise<void> {
 }
 
 function run(withCache: boolean): Promise<void> {
+  const runGeneration = generation;
   running ??= (async () => {
-    if (withCache) await applyCache();
-    await refresh();
+    if (withCache) await applyCache(runGeneration);
+    if (runGeneration === generation) await refresh(runGeneration);
   })()
     .catch((err: unknown) => log.warn("[RelicData] update failed:", normalizeErrorMessage(err)))
     .finally(() => {
-      running = null;
+      if (runGeneration === generation) running = null;
     });
   return running;
 }
@@ -357,4 +362,21 @@ export function stopRelicDataUpdates(): void {
   if (timer) clearInterval(timer);
   timer = null;
   onApplied = null;
+  generation++;
+  running = null;
+}
+
+/** Clears the fallback once an applied feed takes over. */
+export function retireRelicDataUpdates(): boolean {
+  stopRelicDataUpdates();
+  const hadDownloadedRelics = appliedVersion !== null;
+  if (hadDownloadedRelics) setDownloadedRelics(null);
+  appliedVersion = null;
+  etag = null;
+  try {
+    fs.rmSync(userDataPath(CACHE_FILE), { force: true });
+  } catch (err) {
+    log.warn("[RelicData] could not remove the downloaded copy:", normalizeErrorMessage(err));
+  }
+  return hadDownloadedRelics;
 }

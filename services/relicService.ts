@@ -1,5 +1,10 @@
 import { withScope } from "./logger";
-import { readWfcdItems, readWfcdVersion, type WfcdItem } from "./bundledGameData";
+import {
+  getWfcdCategoryOverride,
+  readWfcdItems,
+  readWfcdVersion,
+  type WfcdItem,
+} from "./bundledGameData";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { normalizeDucats } from "../config/shared/numeric";
 import { normalizeWfmSlug } from "../config/shared/wfm";
@@ -82,7 +87,7 @@ interface DownloadedRelics {
 let _db: RelicDatabase | null = null;
 let _downloaded: DownloadedRelics | null = null;
 
-/** Rebuilds from these rows on the next read instead of the bundled package; null goes back to it. */
+/** Updates the fallback rows used when there is no feed override. */
 export function setDownloadedRelics(data: DownloadedRelics | null): void {
   _downloaded = data;
   invalidateRelicDatabase();
@@ -94,11 +99,12 @@ export function invalidateRelicDatabase(): void {
 }
 
 export function getRelicDataInfo(): RelicDataInfo {
-  if (_downloaded) {
+  const downloaded = getWfcdCategoryOverride("Relics") ?? _downloaded;
+  if (downloaded) {
     return {
-      version: _downloaded.version,
+      version: downloaded.version,
       source: "downloaded",
-      publishedAt: _downloaded.publishedAt,
+      publishedAt: downloaded.publishedAt,
     };
   }
   return { version: readWfcdVersion(), source: "bundled", publishedAt: null };
@@ -156,9 +162,11 @@ function rewardItemUniqueName(
 }
 
 function readRelicRows(): readonly RelicSourceRow[] | null {
-  if (_downloaded) return _downloaded.relics;
+  if (_downloaded && !getWfcdCategoryOverride("Relics")) return _downloaded.relics;
   try {
     const relics = readWfcdItems(["Relics"]);
+    // Reading the feed can clear a bad override.
+    if (_downloaded && !getWfcdCategoryOverride("Relics")) return _downloaded.relics;
     if (relics.length === 0) throw new Error("Relics.json is missing or empty");
     return relics;
   } catch (err) {
