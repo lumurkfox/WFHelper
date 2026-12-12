@@ -6,6 +6,7 @@
   import { formatDuration, missionKindLabel } from "../../lib/arbi/arbiChartData.js";
   import { ARBI_MISSION_TYPE_KEYS } from "../../lib/arbi/arbiLabels.js";
   import { isIncompleteRun } from "../../lib/arbi/arbiCompare.js";
+  import { arbiHostCount, isClientRun } from "../../lib/arbi/arbiClientRun.js";
   import RunList from "./RunList.svelte";
 
   interface Props {
@@ -55,6 +56,13 @@
         >{$t("common.imported")}</span
       >
     {/if}
+    {#if isClientRun(run)}
+      <span
+        data-arbi-client
+        class="ml-1.5 rounded border border-border px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-text-muted"
+        title={$t("arbi.client.explain")}>{$t("arbi.client.badge")}</span
+      >
+    {/if}
     {#if isIncompleteRun(run)}
       <span
         data-arbi-incomplete
@@ -93,7 +101,12 @@
     >{formatDuration(run.durationSec)}</td
   >
   <td class="px-3 py-2 text-right text-text-secondary">{run.rotations}</td>
-  <td class="px-3 py-2 text-right text-text-secondary">{run.drones.toLocaleString()}</td>
+  <td
+    class="px-3 py-2 text-right text-text-secondary"
+    title={isClientRun(run) ? $t("arbi.client.explain") : undefined}
+  >
+    {arbiHostCount(run, run.drones)}
+  </td>
   <td
     class="px-3 py-2 text-right {run.vitusActual !== null
       ? 'font-semibold text-accent'

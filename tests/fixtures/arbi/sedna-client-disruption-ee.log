@@ -1,0 +1,96 @@
+0.079 Sys [Diag]: Current time: Sat Dec 12 00:29:17 2026 [UTC: Sat Dec 12 06:29:17 2026]
+50.166 Script [Info]: MapRedux.lua: Confirm sector SolNode177_EliteAlert
+50.167 Net [Info]: Set squad mission: {"name":"SolNode177_EliteAlert"}
+50.167 Script [Info]: ThemedSquadOverlay.lua: OnSquadMissionSelected - force=false
+50.167 Script [Info]: ThemedSquadOverlay.lua: GetRegionSectorForNode SolNode177
+50.167 Script [Info]: ThemedSquadOverlay.lua: Found sector mission
+50.167 Script [Info]: ThemedSquadOverlay.lua: Unique name: 
+50.167 Script [Info]: ThemedSquadOverlay.lua: Sector: SolNode177
+50.167 Script [Info]: ThemedSquadOverlay.lua: Pending mission: SolNode177_EliteAlert
+50.167 Script [Info]: ThemedSquadOverlay.lua: Cached mission name=Kappa (Sedna) - Arbitration (SolNode177)
+50.470 Net [Info]: MatchingServiceWeb::JoinSquadSession, current squad state=3
+50.470 Net [Info]: Requested mission: {"name":"SolNode177_EliteAlert"}
+50.523 Net [Info]: JoinSquadSessionCallback. Session id=000000000000000000000000, host name=Player2
+50.523 Net [Info]: Join squad session done.
+50.523 Net [Info]: Squad host address: 203.0.113.1:4950
+54.709 Script [Info]: ThemedSquadOverlay.lua: Mission name: Kappa (Sedna) - Arbitration
+54.822 Net [Info]: MatchingServiceWeb::ProcessSquadMessage received LOAD_LEVEL message mission={"name":"SolNode177_EliteAlert"} teamId=255, hub: , flags: 0
+58.342 Sys [Info]: Client loaded {"name":"SolNode177_EliteAlert"} with MissionInfo:
+58.364 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_ARTIFACT with location SolNode177
+58.408 Game [Info]: Player1 loadout loader finished.
+64.781 Game [Info]: Player2 loadout loader finished.
+65.048 Game [Info]: OnStateStarted, mission type=MT_ARTIFACT
+65.648 Game [Info]: Player3 loadout loader finished.
+67.207 Game [Info]: Player4 loadout loader finished.
+73.886 Script [Info]: SentientArtifactMission.lua: Disruption: Starting script on object /Layer7/Layer9/Prefab9/ScriptTrigger0
+73.886 Script [Info]: SentientArtifactMission.lua: Disruption: Initializing host/client...
+73.886 Script [Info]: SentientArtifactMission.lua: Disruption: Initialize host/client complete
+73.889 Script [Info]: SentientArtifactMission.lua: ModeState = 2 (ModeState)
+78.973 Net [Info]: NAT bound for server to 203.0.113.2:4950
+79.699 Game [Info]: Moonwalk debug: TennoAvatar2787 Setting PM_DODGE to false
+94.387 Script [Info]: SentientArtifactMission.lua: ModeState = 3 (ModeState)
+99.152 Game [Info]: Moonwalk debug: TennoAvatar2781 Setting PM_DODGE to false
+140.949 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf
+141.296 Game [Info]: WallSlideController::ProcessAnimEvent TennoPlayerWallSlideController Setting PM_DODGE to false
+167.607 Game [Info]: WallSlideController::ProcessAnimEvent TennoPlayerWallSlideController Setting PM_DODGE to false
+221.646 Script [Info]: SentientArtifactMission.lua: ModeState = 6 (ModeState)
+221.647 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf
+221.647 Script [Info]: SentientArtifactMission.lua: Disruption: Endless mission reward given (client)
+236.967 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf
+241.653 Script [Info]: SentientArtifactMission.lua: ModeState = 3 (ModeState)
+252.270 Game [Info]: Moonwalk debug: TennoAvatar2787 Setting PM_DODGE to false
+256.874 Net [Info]: NAT bound for client to 203.0.113.2:4955
+340.647 Game [Info]: Moonwalk debug: TennoAvatar2787 Setting PM_DODGE to false
+373.645 Script [Info]: SentientArtifactMission.lua: ModeState = 6 (ModeState)
+373.645 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf
+373.645 Script [Info]: SentientArtifactMission.lua: Disruption: Endless mission reward given (client)
+393.632 Script [Info]: SentientArtifactMission.lua: ModeState = 3 (ModeState)
+436.564 Game [Info]: Moonwalk debug: TennoAvatar2787 Setting PM_DODGE to false
+436.935 Net [Info]: NAT bound for client to 203.0.113.2:4955
+508.909 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf
+514.168 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf
+550.788 Game [Info]: WallSlideController::ProcessAnimEvent TennoPlayerWallSlideController Setting PM_DODGE to false
+616.986 Net [Info]: NAT bound for client to 203.0.113.2:4955
+641.757 Script [Info]: SentientArtifactMission.lua: ModeState = 6 (ModeState)
+641.757 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf
+641.758 Script [Info]: SentientArtifactMission.lua: Disruption: Endless mission reward given (client)
+642.112 Game [Info]: Moonwalk debug: TennoAvatar3709 Setting PM_DODGE to false
+657.505 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf
+661.736 Script [Info]: SentientArtifactMission.lua: ModeState = 3 (ModeState)
+662.764 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf
+662.989 Game [Info]: WallSlideController::ProcessAnimEvent TennoPlayerWallSlideController Setting PM_DODGE to false
+719.399 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf
+790.511 Game [Info]: WallSlideController::ProcessAnimEvent TennoPlayerWallSlideController Setting PM_DODGE to false
+794.037 Script [Info]: SentientArtifactMission.lua: ModeState = 5 (ModeState)
+794.120 Script [Info]: SentientArtifactMission.lua: ModeState = 6 (ModeState)
+794.120 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf
+794.120 Script [Info]: SentientArtifactMission.lua: Disruption: Endless mission reward given (client)
+797.070 Net [Info]: NAT bound for client to 203.0.113.2:4955
+814.041 Script [Info]: SentientArtifactMission.lua: ModeState = 3 (ModeState)
+875.119 Game [Info]: Moonwalk debug: TennoAvatar2787 Setting PM_DODGE to false
+962.514 Script [Info]: SentientArtifactMission.lua: ModeState = 6 (ModeState)
+962.514 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf
+962.514 Script [Info]: SentientArtifactMission.lua: Disruption: Endless mission reward given (client)
+974.193 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf
+977.052 Game [Info]: Moonwalk debug: TennoAvatar2787 Setting PM_DODGE to false
+977.118 Net [Info]: NAT bound for client to 203.0.113.2:4955
+982.520 Script [Info]: SentientArtifactMission.lua: ModeState = 3 (ModeState)
+1056.212 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf
+1059.271 Game [Info]: Moonwalk debug: TennoAvatar2787 Setting PM_DODGE to false
+1090.209 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf
+1116.715 Game [Info]: WallSlideController::ProcessAnimEvent TennoPlayerWallSlideController Setting PM_DODGE to false
+1120.212 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf
+1134.213 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf
+1142.829 Net [Info]: NAT bound for client to 203.0.113.2:4955
+1143.238 Script [Info]: SentientArtifactMission.lua: ModeState = 5 (ModeState)
+1143.316 Script [Info]: SentientArtifactMission.lua: ModeState = 6 (ModeState)
+1143.317 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf
+1143.317 Script [Info]: SentientArtifactMission.lua: Disruption: Endless mission reward given (client)
+1163.252 Script [Info]: SentientArtifactMission.lua: ModeState = 3 (ModeState)
+1225.768 Sys [Info]: Created /Lotus/Interface/SurvivalReward.swf
+1231.602 Game [Info]: Moonwalk debug: TennoAvatar3709 Setting PM_DODGE to false
+1232.059 Script [Info]: EndOfMatch.lua: Mission Succeeded
+1232.069 Sys [Info]: EOM missionLocationUnlocked=1
+1253.135 Net [Info]: NAT bound for client to 203.0.113.2:4955
+1399.348 Net [Info]: NAT bound for server to 203.0.113.2:4950
+1579.403 Net [Info]: NAT bound for server to 203.0.113.2:4950

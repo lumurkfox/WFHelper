@@ -204,7 +204,7 @@ describe("arbiLogImporter", () => {
     expect(run?.durationSec).toBeCloseTo(223.746, 3);
   });
 
-  it("never imports a client-side run, however long", async () => {
+  it("imports a client-side run as a client record, and skips one under two rotations", async () => {
     const { importer } = await freshImporter();
     const logPath = path.join(tmpDir, "EE.log");
     // Client logs carry no OnAgentCreated lines - the host simulates the AI.
@@ -217,13 +217,18 @@ describe("arbiLogImporter", () => {
         rewardLine(500),
         rewardLine(600),
         rewardLine(700),
+        missionLine(900, "Arbitration: Berehynia Interception (Sedna)"),
+        rewardLine(1000),
       ].join("\n"),
       "utf-8",
     );
 
     const result = await importer.importEeLog(logPath);
-    expect(result.imported).toHaveLength(0);
+    expect(result.imported).toHaveLength(1);
     expect(result.skipped).toBe(1);
+    expect(result.imported[0].clientSide).toBe(true);
+    expect(result.imported[0].rotations).toBe(4);
+    expect(result.imported[0].stats).toBeNull();
   });
 
   it("imports a real defense run with wave map and foreign-timezone anchor", async () => {

@@ -92,9 +92,11 @@
 
 <ThemedPanel className="flex flex-col p-5">
   <h3 class="m-0 text-sm font-semibold uppercase tracking-wide text-text-secondary">
-    {$t("arbi.vitus.title")}
+    {stats ? $t("arbi.vitus.title") : $t("arbi.vitus.clientTitle")}
   </h3>
-  <p class="mb-3 mt-1 text-xs text-text-muted">{$t("arbi.vitus.desc")}</p>
+  <p class="mb-3 mt-1 text-xs text-text-muted">
+    {stats ? $t("arbi.vitus.desc") : $t("arbi.vitus.clientDesc")}
+  </p>
 
   <div
     class="mb-3 flex items-center gap-3 rounded-[var(--radius-md)] border border-border bg-bg-raised px-3 py-2"
@@ -112,27 +114,31 @@
     />
     {#if luck}
       <span class="text-sm font-bold" style="color:{luck.color}">{luck.text}</span>
-    {:else}
+    {:else if stats}
       <span class="text-xs text-text-muted">{$t("arbi.vitus.enterAmount")}</span>
     {/if}
   </div>
 
-  <table class="w-full border-collapse text-sm">
-    <thead>
-      <tr class="border-b border-border text-left text-xs uppercase tracking-wide text-text-muted">
-        <th class="px-2 py-1.5 font-semibold">{$t("common.chance")}</th>
-        <th class="px-2 py-1.5 font-semibold">{$t("arbi.vitus.total")}</th>
-        <th class="px-2 py-1.5 font-semibold">{$t("arbi.vitus.luckLevel")}</th>
-      </tr>
-    </thead>
-    <tbody>
-      {#each rows as row (row.key)}
-        <tr class="border-b border-border/40">
-          <td class="px-2 py-1.5 text-text-secondary">{row.prob}</td>
-          <td class="px-2 py-1.5 font-bold text-text-primary">{row.total.toLocaleString()}</td>
-          <td class="px-2 py-1.5 text-text-secondary">{$t(SCENARIO_KEYS[row.key])}</td>
+  {#if stats}
+    <table class="w-full border-collapse text-sm">
+      <thead>
+        <tr
+          class="border-b border-border text-left text-xs uppercase tracking-wide text-text-muted"
+        >
+          <th class="px-2 py-1.5 font-semibold">{$t("common.chance")}</th>
+          <th class="px-2 py-1.5 font-semibold">{$t("arbi.vitus.total")}</th>
+          <th class="px-2 py-1.5 font-semibold">{$t("arbi.vitus.luckLevel")}</th>
         </tr>
-      {/each}
-    </tbody>
-  </table>
+      </thead>
+      <tbody>
+        {#each rows as row (row.key)}
+          <tr class="border-b border-border/40">
+            <td class="px-2 py-1.5 text-text-secondary">{row.prob}</td>
+            <td class="px-2 py-1.5 font-bold text-text-primary">{row.total.toLocaleString()}</td>
+            <td class="px-2 py-1.5 text-text-secondary">{$t(SCENARIO_KEYS[row.key])}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
 </ThemedPanel>

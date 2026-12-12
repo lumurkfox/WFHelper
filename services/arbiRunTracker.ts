@@ -5,7 +5,7 @@ import { withScope } from "./logger";
 import { createRunTracker } from "./runTracker";
 import { createArbiParser } from "./arbiRunParser";
 import type { ArbiParsedRun } from "./arbiRunParser";
-import type { ArbiRunEndReason, ArbiRunRecord } from "../config/shared/arbiTypes";
+import type { ArbiRunEndReason, ArbiRunRecord, ArbiSkippedRun } from "../config/shared/arbiTypes";
 import { ARBI_SPAWN_DATA_VERSION } from "../config/shared/arbiTypes";
 import { normalizeErrorMessage } from "../config/shared/errors";
 
@@ -24,7 +24,6 @@ const tracker = createRunTracker<ArbiParsedRun, ArbiRunEndReason, ArbiRunRecord>
   logsDir: "arbi-logs",
   createParser: createArbiParser,
   skipReason(parsed) {
-    if (!parsed.hostTelemetry) return "client-side run, no AI data in the log";
     if (parsed.rotations < MIN_SAVED_ROTATIONS) return `${parsed.rotations} rotation(s)`;
     return null;
   },
@@ -52,6 +51,8 @@ const tracker = createRunTracker<ArbiParsedRun, ArbiRunEndReason, ArbiRunRecord>
       source: "live",
       stats: parsed.stats,
       players: parsed.players,
+      // Only the host's log has the enemy-spawn lines; the record says so instead of zeros standing in.
+      ...(parsed.hostTelemetry ? {} : { clientSide: true }),
     };
   },
   describe: (record) =>
@@ -71,7 +72,34 @@ export const processArbiLine = tracker.processLine;
 export const setArbiTrackingEnabled = tracker.setTrackingEnabled;
 export const notifyEeLogReset = tracker.notifyEeLogReset;
 export const shutdownArbiTracker = tracker.shutdown;
-export const setArbiCallbacks = tracker.setCallbacks;
+
+interface ArbiCallbacks {
+  onRunSaved: ((run: ArbiRunRecord) => void) | null;
+  /** A live capture was dropped; says why in terms the player can act on. */
+  onRunSkipped: ((info: ArbiSkippedRun) => void) | null;
+}
+
+export function setArbiCallbacks(cbs: Partial<ArbiCallbacks>): void {
+  const forwarded: Parameters<typeof tracker.setCallbacks>[0] = {};
+  if ("onRunSaved" in cbs) forwarded.onRunSaved = cbs.onRunSaved;
+  if ("onRunSkipped" in cbs) {
+    const notify = cbs.onRunSkipped;
+    forwarded.onRunSkipped = notify
+      ? (parsed) => {
+          // A capture that never got past the loading screen has nothing to explain.
+          if (parsed.missionTypeRaw === null) return;
+          notify({
+            node: parsed.node,
+            missionType: parsed.missionType,
+            rotations: parsed.rotations,
+            minRotations: MIN_SAVED_ROTATIONS,
+          });
+        }
+      : null;
+  }
+  tracker.setCallbacks(forwarded);
+}
+
 export const getRuns = tracker.getRuns;
 export const awaitPendingArbiSaves = tracker.awaitPendingSaves;
 export const getDiskUsageBytes = tracker.getDiskUsageBytes;

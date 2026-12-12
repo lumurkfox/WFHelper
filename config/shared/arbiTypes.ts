@@ -127,6 +127,24 @@ export interface ArbiRunRecord {
   notes?: string;
   /** Id of the richer record this one duplicates; absent when the run is unique. */
   duplicateOf?: string;
+  /** True when the player joined someone else's squad: only the host's log carries
+   * the enemy-spawn lines behind drones, enemies and `stats`, so those fields hold no data.
+   * Absent on records written before this existed, which are all host runs. */
+  clientSide?: boolean;
+}
+
+/** True for a run whose drone, enemy and stats fields were never measured. */
+export function isClientRun(run: Pick<ArbiRunRecord, "clientSide">): boolean {
+  return run.clientSide === true;
+}
+
+/** A run the tracker captured and then dropped; what the player is told about it. */
+export interface ArbiSkippedRun {
+  node: string;
+  missionType: ArbiMissionType;
+  rotations: number;
+  /** Rotations a run needs to be kept. */
+  minRotations: number;
 }
 
 export interface ArbiRunsPayload {

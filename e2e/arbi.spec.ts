@@ -193,4 +193,30 @@ describeArbi("Arbitration schedule + post-run overlay", () => {
     // Metric label, two run columns, then the average column.
     await expect(table.locator("tbody tr").first().locator("td")).toHaveCount(4);
   });
+
+  test("records an arbitration joined as a client, with its stats marked unavailable", async () => {
+    await page.locator('#sidebar [data-view="inventory"]').click();
+    const fixture = fs.readFileSync(
+      path.resolve("tests/fixtures/arbi/sedna-client-disruption-ee.log"),
+      "utf8",
+    );
+    fs.appendFileSync(eeLogPath, fixture);
+
+    await page.locator('#sidebar [data-view="arbi"]').click();
+    const row = page.locator("#content [data-arbi-run-table] tbody tr", {
+      hasText: "Kappa (Sedna)",
+    });
+    await expect(row).toBeVisible({ timeout: 30_000 });
+    await expect(row.locator("[data-arbi-client]")).toBeVisible();
+
+    await row.getByText("Kappa (Sedna)").first().click();
+    await expect(page.locator("#content [data-arbi-client-notice]")).toContainText(
+      "Joined as a client",
+    );
+    // The player can still record the Vitus the run earned.
+    await expect(page.locator("#content #arbi-actual-vitus")).toBeVisible();
+    // No drone or enemy block, and no claim that the counts come from the log.
+    await expect(page.locator("#content [data-arbi-confidence]")).toHaveCount(0);
+    await expect(page.locator("#content [data-arbi-timeline]")).toHaveCount(0);
+  });
 });

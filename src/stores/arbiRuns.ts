@@ -1,6 +1,9 @@
-import { writable } from "svelte/store";
+import { get, writable } from "svelte/store";
 
 import { invoke, on } from "../lib/ipc.js";
+import { tr } from "../lib/i18n.js";
+import { addToast } from "./toasts.js";
+import { isPopoutWindow } from "./popout.js";
 import { createRunStore } from "./runStore.js";
 import type { ArbiRunRecord } from "../types/ipc.js";
 
@@ -21,6 +24,25 @@ export const pendingArbiRunId = writable<string | null>(null);
 export const loadArbiRuns = store.load;
 export const refreshArbiRuns = store.refresh;
 export const subscribeArbiRunSaved = store.subscribeSaved;
+
+/** A captured run that was dropped would otherwise just never show up in the list.
+ *  Main sends it to every window; only the main window says so, once. */
+export function subscribeArbiRunSkipped(): () => void {
+  if (isPopoutWindow) return () => {};
+  return on("arbi-run-skipped", (info) => {
+    const t = get(tr);
+    addToast({
+      level: "info",
+      title: t("arbi.skipped.title"),
+      message: t("arbi.skipped.message", {
+        node: info.node,
+        count: String(info.rotations),
+        min: String(info.minRotations),
+      }),
+      durationMs: 10000,
+    });
+  });
+}
 export const deleteArbiRun = store.remove;
 export const deleteArbiRunLog = store.removeLog;
 

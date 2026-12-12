@@ -1,5 +1,6 @@
 import type { MessageKey } from "../i18n.js";
 import type { ArbiRunRecord } from "../../types/ipc.js";
+import { isClientRun } from "../../../config/shared/arbiTypes.js";
 import {
   ARBI_SATURATION_THRESHOLD,
   formatDuration,
@@ -71,7 +72,23 @@ export function isIncompleteRun(run: ArbiRunRecord): boolean {
   return run.endReason === "log-truncated";
 }
 
+/** Metrics built from the host's enemy-spawn lines; a joined player's log has none, so a
+ * stored 0 there is "not measured", never a real count. */
+const HOST_ONLY_METRICS: ReadonlySet<ArbiMetricKey> = new Set([
+  "drones",
+  "totalEnemies",
+  "killsPerDrone",
+  "avgDroneIntervalSec",
+  "dronesPerMin",
+  "enemiesPerMin",
+  "dronesPerRotation",
+  "expectedVitus",
+  "expectedVitusPerMin",
+  "saturationPct",
+]);
+
 export function arbiMetricValue(run: ArbiRunRecord, key: ArbiMetricKey): number | null {
+  if (isClientRun(run) && HOST_ONLY_METRICS.has(key)) return null;
   const minutes = run.durationSec > 0 ? run.durationSec / 60 : 0;
   switch (key) {
     case "durationSec":
@@ -121,9 +138,26 @@ export function formatArbiMetric(value: number | null, format: ArbiMetricFormat)
 
 export type ArbiAverageScope = "filtered" | "missionType" | "node" | "squad";
 
-/** Runs that may feed an average or a personal-best pool. */
+/** Runs that may feed an average or a personal-best pool. A client run is left out
+ * entirely: its drone and enemy fields were never measured, so averaging it in
+ * would pull every host-side figure down. */
 export function arbiUsableRuns(runs: readonly ArbiRunRecord[]): ArbiRunRecord[] {
-  return runs.filter((run) => !isIncompleteRun(run) && run.duplicateOf === undefined);
+  return runs.filter(
+    (run) => !isIncompleteRun(run) && !isClientRun(run) && run.duplicateOf === undefined,
+  );
+}
+
+function inScope(
+  runs: readonly ArbiRunRecord[],
+  reference: ArbiRunRecord | null,
+  scope: ArbiAverageScope,
+): ArbiRunRecord[] {
+  if (!reference || scope === "filtered") return [...runs];
+  if (scope === "missionType")
+    return runs.filter((run) => run.missionType === reference.missionType);
+  if (scope === "node") return runs.filter((run) => run.node === reference.node);
+  const squad = reference.players?.length ?? 0;
+  return runs.filter((run) => (run.players?.length ?? 0) === squad);
 }
 
 export function arbiAveragePool(
@@ -131,14 +165,19 @@ export function arbiAveragePool(
   reference: ArbiRunRecord | null,
   scope: ArbiAverageScope,
 ): ArbiRunRecord[] {
-  const usable = arbiUsableRuns(runs);
-  if (!reference || scope === "filtered") return usable;
-  if (scope === "missionType") {
-    return usable.filter((run) => run.missionType === reference.missionType);
-  }
-  if (scope === "node") return usable.filter((run) => run.node === reference.node);
-  const squad = reference.players?.length ?? 0;
-  return usable.filter((run) => (run.players?.length ?? 0) === squad);
+  return arbiUsableRuns(inScope(runs, reference, scope));
+}
+
+/** Client runs the same average had to leave out, so the pool size can be explained. */
+export function arbiClientRunsLeftOut(
+  runs: readonly ArbiRunRecord[],
+  reference: ArbiRunRecord | null,
+  scope: ArbiAverageScope,
+): number {
+  // A duplicate or truncated client run is already out of every pool for its own reason.
+  return inScope(runs, reference, scope).filter(
+    (run) => isClientRun(run) && !isIncompleteRun(run) && run.duplicateOf === undefined,
+  ).length;
 }
 
 interface ArbiCompareCell {
@@ -157,6 +196,10 @@ function mean(values: readonly number[]): number | null {
   return values.reduce((a, b) => a + b, 0) / values.length;
 }
 
+/** A client run is timed from mission start to extraction, a host run from its first
+ * wave to its last activity, so these two never rank a client run against a host one. */
+const WINDOW_METRICS: ReadonlySet<ArbiMetricKey> = new Set(["durationSec", "vitusPerMin"]);
+
 /** One row per metric, cells in `runs` order, best value flagged (ties share it). */
 export function buildArbiComparison(
   runs: readonly ArbiRunRecord[],
@@ -164,7 +207,13 @@ export function buildArbiComparison(
 ): ArbiCompareRow[] {
   return ARBI_COMPARE_METRICS.map((metric) => {
     const values = runs.map((run) => arbiMetricValue(run, metric.key));
-    const present = values.filter((v): v is number => v !== null && Number.isFinite(v));
+    const mixed = runs.some(isClientRun) && runs.some((run) => !isClientRun(run));
+    // With mixed columns a window metric ranks only the host runs.
+    const ranks = (index: number): boolean =>
+      !(mixed && WINDOW_METRICS.has(metric.key) && isClientRun(runs[index]));
+    const present = values.filter(
+      (v, index): v is number => v !== null && Number.isFinite(v) && ranks(index),
+    );
     const bestValue =
       present.length > 0
         ? metric.better === "high"
@@ -176,10 +225,10 @@ export function buildArbiComparison(
       .filter((v): v is number => v !== null && Number.isFinite(v));
     return {
       metric,
-      cells: values.map((value) => ({
+      cells: values.map((value, index) => ({
         value,
         // A single column has no comparison to win.
-        best: bestValue !== null && present.length > 1 && value === bestValue,
+        best: bestValue !== null && present.length > 1 && ranks(index) && value === bestValue,
       })),
       average: mean(poolValues),
     };

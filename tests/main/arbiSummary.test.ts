@@ -145,6 +145,11 @@ describe("buildArbiSummaryPayload", () => {
     }
   });
 
+  it("skips a client run, whose drone and enemy counts were never measured", () => {
+    expect(buildArbiSummaryPayload(makeRun({ clientSide: true }))).toBeNull();
+    expect(buildArbiSummaryPayload(makeRun({ clientSide: false }))).not.toBeNull();
+  });
+
   it("skips runs without computed stats", () => {
     expect(buildArbiSummaryPayload(makeRun({ stats: null }))).toBeNull();
   });

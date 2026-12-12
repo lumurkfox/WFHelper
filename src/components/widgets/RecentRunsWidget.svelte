@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
 
   import { formatDuration } from "../../lib/arbi/arbiChartData.js";
+  import { isClientRun } from "../../lib/arbi/arbiClientRun.js";
   import { tr, locale } from "../../lib/i18n.js";
   import { log } from "../../lib/log.js";
   import { arbiRuns, arbiRunsLoaded, loadArbiRuns } from "../../stores/arbiRuns.js";
@@ -58,7 +59,16 @@
         data-widget-run={run.id}
       >
         <span class="shrink-0 whitespace-nowrap tabular-nums">{runDate(run.startedAt)}</span>
-        <span class="min-w-0 truncate">{run.node || run.missionName}</span>
+        <span class="min-w-0 truncate">
+          {run.node || run.missionName}
+          {#if isClientRun(run)}
+            <span
+              data-arbi-client
+              class="ml-1 rounded border border-border px-1 py-0.5 text-[0.6rem] uppercase tracking-wide text-text-muted"
+              title={$tr("arbi.client.explain")}>{$tr("arbi.client.badge")}</span
+            >
+          {/if}
+        </span>
         <span class="shrink-0 whitespace-nowrap tabular-nums">
           {formatDuration(run.durationSec)}
         </span>

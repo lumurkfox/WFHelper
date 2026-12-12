@@ -104,6 +104,20 @@ describe("arbiPersonalBest", () => {
     expect(dpm.isPb).toBe(true);
   });
 
+  it("leaves client runs out of the record pool and gives them no record of their own", () => {
+    const host = makeRun("host", { ...base, drones: 20 });
+    const client = makeRun("client", {
+      ...base,
+      clientSide: true,
+      drones: 0,
+      totalEnemies: 0,
+      stats: null,
+    });
+    // A client run read as 0 drones would otherwise rank last behind the host.
+    expect(arbiPersonalBest(host, [host, client])[0]?.poolSize).toBe(1);
+    expect(arbiPersonalBest(client, [host, client])).toEqual([]);
+  });
+
   it("omits a metric the run cannot supply", () => {
     const run = makeRun("run", { ...base, stats: null });
     expect(arbiPersonalBest(run, [run])).toHaveLength(1);

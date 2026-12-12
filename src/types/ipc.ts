@@ -928,6 +928,7 @@ import type {
   ArbiRunRecord,
   ArbiRunStats,
   ArbiRunsPayload,
+  ArbiSkippedRun,
 } from "../../config/shared/arbiTypes.js";
 export type { ArbiMissionType, ArbiRunRecord, ArbiRunStats };
 import type {
@@ -976,6 +977,7 @@ export interface IpcEventMap {
   "trade-recorded": TradeRecordedEvent;
   "world-state-fetch-error": string;
   "arbi-run-saved": ArbiRunRecord;
+  "arbi-run-skipped": ArbiSkippedRun;
   "arbi-open-run": string;
   "pt-run-saved": PtRunRecord;
   "mission-rewards-updated": MissionRewardsPayload;

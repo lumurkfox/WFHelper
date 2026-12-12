@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   arbiAveragePool,
+  arbiClientRunsLeftOut,
   arbiMetricValue,
   arbiUsableRuns,
   buildArbiComparison,
@@ -160,6 +161,26 @@ describe("buildArbiComparison", () => {
     expect(kpd?.cells.map((c) => c.best)).toEqual([true, false]);
   });
 
+  it("never ranks a client run's longer window against a host run", () => {
+    // The client run is timed through load-in and extraction, so it reads longer.
+    const client = makeRun({
+      id: "client",
+      clientSide: true,
+      stats: null,
+      durationSec: 1200,
+      vitusActual: 400,
+    });
+    const host = makeRun({ id: "host", durationSec: 600, vitusActual: 300 });
+    const rows = buildArbiComparison([client, host], []);
+    const duration = rows.find((row) => row.metric.key === "durationSec");
+    expect(duration?.cells.map((c) => c.best)).toEqual([false, false]);
+    const vpm = rows.find((row) => row.metric.key === "vitusPerMin");
+    expect(vpm?.cells.map((c) => c.best)).toEqual([false, false]);
+    // Vitus itself is a total, so it still compares.
+    const vitus = rows.find((row) => row.metric.key === "vitusActual");
+    expect(vitus?.cells.map((c) => c.best)).toEqual([true, false]);
+  });
+
   it("highlights nothing when a single run is compared", () => {
     const rows = buildArbiComparison([fast], []);
     expect(rows.every((row) => row.cells.every((cell) => !cell.best))).toBe(true);
@@ -184,5 +205,94 @@ describe("buildArbiComparison", () => {
     const rows = buildArbiComparison([makeRun({ id: "other", stats: null })], []);
     const saturation = rows.find((row) => row.metric.key === "saturationPct");
     expect(saturation?.cells[0].value).toBeNull();
+  });
+});
+
+describe("client runs", () => {
+  // A joined player's record stores zeros where the host's enemy-spawn lines would have gone.
+  const client = (overrides: Partial<ArbiRunRecord> = {}): ArbiRunRecord =>
+    makeRun({
+      id: "client",
+      clientSide: true,
+      drones: 0,
+      totalEnemies: 0,
+      stats: null,
+      ...overrides,
+    });
+
+  it("reports every host-only metric as unavailable instead of zero", () => {
+    const run = client();
+    for (const key of [
+      "drones",
+      "totalEnemies",
+      "killsPerDrone",
+      "avgDroneIntervalSec",
+      "dronesPerMin",
+      "enemiesPerMin",
+      "dronesPerRotation",
+      "expectedVitus",
+      "expectedVitusPerMin",
+      "saturationPct",
+    ] as const) {
+      expect(arbiMetricValue(run, key), key).toBeNull();
+    }
+    // What the log did measure stays.
+    expect(arbiMetricValue(run, "durationSec")).toBe(600);
+    expect(arbiMetricValue(run, "rotations")).toBe(4);
+  });
+
+  it("keeps a typed-in vitus total usable, but never a modelled rate", () => {
+    expect(arbiMetricValue(client({ vitusActual: 60 }), "vitusPerMin")).toBeCloseTo(6, 6);
+    expect(arbiMetricValue(client(), "vitusPerMin")).toBeNull();
+  });
+
+  it("stays out of every average and personal-best pool", () => {
+    const host = makeRun({ id: "host" });
+    expect(arbiUsableRuns([host, client()]).map((r) => r.id)).toEqual(["host"]);
+    expect(arbiAveragePool([host, client()], host, "filtered").map((r) => r.id)).toEqual(["host"]);
+    expect(arbiAveragePool([host, client()], host, "node").map((r) => r.id)).toEqual(["host"]);
+  });
+
+  it("does not drag the drones-per-minute average down", () => {
+    const hosts = [makeRun({ id: "a", drones: 20 }), makeRun({ id: "b", drones: 40 })];
+    const withClient = buildArbiComparison(
+      hosts,
+      arbiAveragePool([...hosts, client()], null, "filtered"),
+    );
+    const without = buildArbiComparison(hosts, arbiAveragePool(hosts, null, "filtered"));
+    const dronesRow = (rows: typeof without) => rows.find((r) => r.metric.key === "dronesPerMin");
+    expect(dronesRow(withClient)?.average).toBeCloseTo(3, 6);
+    expect(dronesRow(withClient)?.average).toBe(dronesRow(without)?.average);
+  });
+
+  it("leaves a client column empty and never marks it best", () => {
+    const host = makeRun({ id: "host" });
+    const rows = buildArbiComparison([host, client()], arbiAveragePool([host], host, "filtered"));
+    const drones = rows.find((r) => r.metric.key === "drones");
+    expect(drones?.cells.map((c) => c.value)).toEqual([20, null]);
+    expect(drones?.cells.map((c) => c.best)).toEqual([false, false]);
+  });
+
+  it("counts the client runs an average had to leave out, within its scope", () => {
+    const reference = makeRun({ id: "ref", node: "Casta", missionType: "defense" });
+    const runs = [
+      reference,
+      client({ id: "c1", node: "Casta" }),
+      client({ id: "c2", node: "Elsewhere" }),
+    ];
+    expect(arbiClientRunsLeftOut(runs, reference, "filtered")).toBe(2);
+    expect(arbiClientRunsLeftOut(runs, reference, "node")).toBe(1);
+    expect(arbiClientRunsLeftOut([reference], reference, "node")).toBe(0);
+  });
+
+  it("does not count a duplicate or truncated client run as left out", () => {
+    const reference = makeRun({ id: "ref" });
+    const runs = [
+      reference,
+      client({ id: "kept" }),
+      client({ id: "copy", duplicateOf: "kept" }),
+      client({ id: "cut", endReason: "log-truncated" }),
+    ];
+    expect(arbiClientRunsLeftOut(runs, reference, "filtered")).toBe(1);
   });
 });

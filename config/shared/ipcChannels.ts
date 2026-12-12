@@ -204,6 +204,7 @@ export const ARBI_IMPORT_LOG = "arbi:import-log";
 export const ARBI_SAVE_IMAGE = "arbi:save-image";
 export const ARBI_SHOW_LOG_IN_FOLDER = "arbi:show-log-in-folder";
 export const ARBI_RUN_SAVED = "arbi-run-saved";
+export const ARBI_RUN_SKIPPED = "arbi-run-skipped";
 export const WARFRAME_UI_SCALE_UPDATED = "warframe-ui-scale-updated";
 export const ARBI_OPEN_RUN = "arbi-open-run";
 

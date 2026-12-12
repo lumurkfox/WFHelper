@@ -115,6 +115,46 @@ describe("arbi run store", () => {
     expect(get(store.arbiRuns)[1].vitusActual).toBe(90);
   });
 
+  it("tells the player why a captured run was not kept", async () => {
+    const store = await importArbi();
+    const { toasts } = await import("../../../src/stores/toasts.js");
+    toasts.set([]);
+
+    store.subscribeArbiRunSkipped();
+    const [channel, push] = h.on.mock.calls[0] as [
+      string,
+      (info: {
+        node: string;
+        missionType: string;
+        rotations: number;
+        minRotations: number;
+      }) => void,
+    ];
+    expect(channel).toBe("arbi-run-skipped");
+
+    push({ node: "Kappa (Sedna)", missionType: "disruption", rotations: 1, minRotations: 2 });
+    const [toast] = get(toasts);
+    expect(toast.title).toBe("Arbitration not saved");
+    expect(toast.message).toBe(
+      "Kappa (Sedna) ended after 1 of the 2 rotations a run needs, so it was not saved.",
+    );
+    expect(toast.level).toBe("info");
+  });
+
+  it("leaves the skipped-run notice to the main window, not every popout", async () => {
+    vi.resetModules();
+    vi.doMock("../../../src/stores/popout.js", () => ({ isPopoutWindow: true }));
+    try {
+      const store = await import("../../../src/stores/arbiRuns.js");
+      h.on.mockClear();
+      store.subscribeArbiRunSkipped()();
+      expect(h.on).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock("../../../src/stores/popout.js");
+      vi.resetModules();
+    }
+  });
+
   it("drops a deleted run and re-reads the disk usage", async () => {
     replies({
       getArbiRuns: { runs: [arbiRun("a"), arbiRun("b")], diskUsageBytes: 100 },

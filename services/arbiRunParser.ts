@@ -78,6 +78,22 @@ const DISRUPTION_ROUND_START =
 const DISRUPTION_ROUND_DONE =
   /SentientArtifactMission\.lua: Disruption: State change: ARTIFACT_ROUND_DONE/;
 const DISRUPTION_CONDUITS_PER_ROUND = 4;
+// A joined player never sees ARTIFACT_ROUND_DONE; the mission script logs the round
+// reward on their side instead, once per finished round.
+const CLIENT_ROUND_REWARD =
+  /SentientArtifactMission\.lua: Disruption: Endless mission reward given \(client\)/;
+// Any Disruption script line (ModeState changes, round rewards) shows a joined player
+// is still playing; the host never needs this because its enemy-spawn lines already say so.
+const CLIENT_DISRUPTION_ACTIVITY = /SentientArtifactMission\.lua:/;
+// Fires only while the player's avatar moves, which the orbiter and loading screens
+// never do. Without it a joined player's Excavation or Survival logs nothing at all.
+const CLIENT_AVATAR_MOVE = /Setting PM_DODGE to /;
+// A level load is logged when the player leaves the mission for the orbiter or a hub, and
+// avatar movement there (relay, dojo) reads the same as in a mission.
+const LEVEL_CONNECTED = /Sys \[Info\]: ===\[ Game successfully connected to: (\S+) \]===/;
+const LEVEL_OPENED = /Game \[Info\]: FrameworkCmd::OpenLevel - (\S+)/;
+/** Mission levels are generated under Proc; the orbiter shares that folder. */
+const MISSION_LEVEL = /^\/Lotus\/Levels\/Proc\/(?!PlayerShip)/;
 
 const SATURATION_BUCKET_WIDTH = 3;
 const SATURATION_MAX_COUNT = 30;
@@ -108,7 +124,8 @@ export interface ArbiParsedRun {
   rotations: number;
   drones: number;
   totalEnemies: number;
-  /** False for client-side runs, whose logs carry no AI data to analyze. */
+  /** False for client-side runs, whose logs carry no AI data to analyze, and for a run
+   * that began as a client and became the host: its enemy lines cover only the later part. */
   hostTelemetry: boolean;
   /** Squad member names in load order, the local player included. */
   players: string[];
@@ -161,10 +178,20 @@ interface RunState {
   /** Timestamp of the StartRound game-state line (gameplay actually begins). */
   missionStartSec: number | null;
   runEndSec: number | null;
+  /** runEndSec came from the EOM commit or a confirmed abort, not a following mission. */
+  endedByMarker: boolean;
   lastActivitySec: number;
   eventCount: number;
   /** Saw an AI spawn line. Only the host logs those, so false means client-side. */
   hostTelemetry: boolean;
+  /** Rotations counted before any enemy-spawn line: the player was a client then. When
+   * spawn lines follow, the player became the host mid-run and the host-only figures
+   * would cover only the part after the migration. */
+  clientRotations: number;
+  /** Level the mission loaded into (the first connection after the run began). */
+  missionLevel: string | null;
+  /** A level other than the mission's loaded after the mission started. */
+  leftMission: boolean;
   players: string[];
   rotations: number;
   lastRewardSec: number;
@@ -291,9 +318,13 @@ export function createArbiParser(): ArbiParser {
       runStartSec: gameTimeSec,
       missionStartSec: null,
       runEndSec: null,
+      endedByMarker: false,
       lastActivitySec: gameTimeSec,
       eventCount: 0,
       hostTelemetry: false,
+      clientRotations: 0,
+      missionLevel: null,
+      leftMission: false,
       players: [],
       rotations: 0,
       lastRewardSec: 0,
@@ -358,11 +389,17 @@ export function createArbiParser(): ArbiParser {
     if (!run) return null;
 
     if (ABORT_CONFIRMED.test(line)) {
-      if (ts > 0) run.runEndSec = ts;
+      if (ts > 0) {
+        run.runEndSec = ts;
+        run.endedByMarker = true;
+      }
       return { type: "run-end", reason: "aborted" };
     }
     if (EOM_COMMIT.test(line)) {
-      if (ts > 0) run.runEndSec = ts;
+      if (ts > 0) {
+        run.runEndSec = ts;
+        run.endedByMarker = true;
+      }
       return { type: "run-end", reason: "mission-end" };
     }
 
@@ -449,6 +486,40 @@ export function createArbiParser(): ArbiParser {
       }
     }
 
+    const connected = line.match(LEVEL_CONNECTED);
+    if (connected) {
+      if (run.missionLevel === null) run.missionLevel = connected[1];
+    }
+    const levelPath = connected?.[1] ?? line.match(LEVEL_OPENED)?.[1];
+    if (
+      levelPath !== undefined &&
+      run.missionStartSec !== null &&
+      levelPath !== run.missionLevel &&
+      !MISSION_LEVEL.test(levelPath)
+    ) {
+      run.leftMission = true;
+    }
+
+    if (!run.hostTelemetry) {
+      if (run.missionType === "disruption" && CLIENT_DISRUPTION_ACTIVITY.test(line)) {
+        run.eventCount++;
+        if (ts > 0) run.lastActivitySec = Math.max(run.lastActivitySec, ts);
+        if (ts > 0 && run.roundEnds.length === 0 && CLIENT_ROUND_REWARD.test(line)) {
+          run.rotations++;
+          run.clientRotations++;
+          run.rewardTimestamps.push(ts);
+        }
+      }
+      if (
+        run.missionStartSec !== null &&
+        !run.leftMission &&
+        line.includes("PM_DODGE") &&
+        CLIENT_AVATAR_MOVE.test(line)
+      ) {
+        run.eventCount++;
+      }
+    }
+
     // The survival reward UI also gets created in other modes (seen 25s before
     // an interception's DefenseReward) - only trust it in actual survivals.
     const isSurvivalReward = run.missionTypeRaw === "MT_SURVIVAL" && SURVIVAL_REWARD.test(line);
@@ -456,6 +527,7 @@ export function createArbiParser(): ArbiParser {
     if (isSurvivalReward || DEFENSE_REWARD.test(line)) {
       if (ts - run.lastRewardSec > REWARD_DEBOUNCE_SEC) {
         run.rotations++;
+        if (!run.hostTelemetry) run.clientRotations++;
         run.lastRewardSec = ts;
         run.rewardTimestamps.push(ts);
         run.lastActivitySec = Math.max(run.lastActivitySec, ts);
@@ -661,13 +733,26 @@ export function createArbiParser(): ArbiParser {
     const r = run;
     run = null;
 
-    const drones = r.droneTimestamps.length;
-    const validSpawns = countValidEnemies(r.spawnEvents);
+    // No spawn lines means the player was a client throughout. Spawn lines that follow
+    // counted rotations mean they became the host partway: the rotations cover the whole
+    // run but the drones, enemies and precise start only the part after the migration, so
+    // the run stays a client run rather than mixing two windows into one drones/rotation.
+    const migrated = r.hostTelemetry && r.clientRotations > 0;
+    const clientSide = !r.hostTelemetry || migrated;
+    const drones = clientSide ? 0 : r.droneTimestamps.length;
+    const validSpawns = clientSide ? 0 : countValidEnemies(r.spawnEvents);
     const totalEnemies = validSpawns + drones;
 
-    const startSec =
-      r.preciseStartSec ?? r.droneTimestamps[0] ?? r.missionStartSec ?? r.runStartSec;
-    let durationSec = Math.max(0, r.lastActivitySec - startSec);
+    const startSec = migrated
+      ? (r.missionStartSec ?? r.runStartSec)
+      : (r.preciseStartSec ?? r.droneTimestamps[0] ?? r.missionStartSec ?? r.runStartSec);
+    // A joined player's last activity is a reward, not the end: the mission carried on
+    // to extraction, and its own end marker is the only place that shows it.
+    const windowEndSec =
+      clientSide && r.endedByMarker && r.runEndSec !== null
+        ? Math.max(r.lastActivitySec, r.runEndSec)
+        : r.lastActivitySec;
+    let durationSec = Math.max(0, windowEndSec - startSec);
     // No real combat window (early abort; a few load-time drone spawns can
     // still span a few ms) - the end marker pins the actual mission window.
     if (durationSec < 1 && r.runEndSec !== null) {
@@ -675,7 +760,9 @@ export function createArbiParser(): ArbiParser {
     }
 
     let stats: ArbiRunStats | null = null;
-    if (hasFullStats(r)) {
+    // No enemy-spawn lines means no drones, enemies or timeline to analyze, so a joined
+    // player's run keeps no stats at all rather than a block of zeros.
+    if (hasFullStats(r) && !clientSide) {
       let avgDroneIntervalSec: number | null = null;
       if (drones > 1) {
         let sum = 0;
@@ -729,7 +816,7 @@ export function createArbiParser(): ArbiParser {
       rotations: r.rotations,
       drones,
       totalEnemies,
-      hostTelemetry: r.hostTelemetry,
+      hostTelemetry: !clientSide,
       players: r.players,
       stats,
     };

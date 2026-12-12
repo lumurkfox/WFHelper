@@ -133,6 +133,7 @@ import {
   ITEM_DB_UPDATED,
   RELIC_DB_UPDATED,
   ARBI_RUN_SAVED,
+  ARBI_RUN_SKIPPED,
   PT_RUN_SAVED,
   WARFRAME_UI_SCALE_UPDATED,
 } from "./config/shared/ipcChannels";
@@ -680,6 +681,7 @@ function initGameMonitoring(profileStage: ProfileStage): void {
       popoutIpc.broadcastToRenderers(ARBI_RUN_SAVED, run);
       arbiOverlayIpc.maybeShowArbiSummary(run);
     },
+    onArbiRunSkipped: (info) => popoutIpc.broadcastToRenderers(ARBI_RUN_SKIPPED, info),
     onPtRunSaved: (run) => popoutIpc.broadcastToRenderers(PT_RUN_SAVED, run),
   });
   if (eeLogPath) log.info("[EELog] Monitoring:", eeLogPath);

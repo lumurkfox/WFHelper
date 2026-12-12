@@ -22,6 +22,7 @@
   import { ARBI_MISSION_TYPE_KEYS } from "../../lib/arbi/arbiLabels.js";
   import { hasCadenceData } from "../../lib/arbi/arbiCadence.js";
   import { isIncompleteRun } from "../../lib/arbi/arbiCompare.js";
+  import { arbiDetailSections, arbiKpiKeys, isClientRun } from "../../lib/arbi/arbiClientRun.js";
   import { arbiPersonalBest, type ArbiTrendMetric } from "../../lib/arbi/arbiTrends.js";
   import type { MessageKey } from "../../lib/i18n.js";
   import type { ArbiRunEndReason } from "../../../config/shared/arbiTypes.js";
@@ -67,39 +68,64 @@
       ? (run.vitusActual / (run.durationSec / 60)).toFixed(2)
       : null;
 
+  $: sections = arbiDetailSections(run);
+
   $: kpiItems = ((): SummaryStripItem[] => {
-    const items: SummaryStripItem[] = [
-      { key: "drones", label: $tr("arbi.kpi.drones"), value: run.drones.toLocaleString() },
-      {
-        key: "enemies",
-        label: $tr("arbi.kpi.totalEnemies"),
-        value: run.totalEnemies.toLocaleString(),
-      },
-      {
-        key: "duration",
-        label: $tr("common.duration"),
-        value: formatDuration(run.durationSec),
-        subtext: `${run.rotations} rot.`,
-      },
-    ];
-    if (stats) {
-      items.splice(2, 0, {
-        key: "kpd",
-        label: $tr("arbi.kpi.killsPerDrone"),
-        value: run.drones > 0 ? stats.killsPerDrone.toFixed(2) : "–",
-      });
-      items.push({
-        key: "interval",
-        label: $tr("arbi.kpi.avgInterval"),
-        value:
-          stats.avgDroneIntervalSec !== null ? `${stats.avgDroneIntervalSec.toFixed(2)}s` : "–",
-      });
-      items.push({
-        key: "vpm",
-        label: $tr("arbi.kpi.vitusPerMin"),
-        value: vitusPerMin ?? `≈${stats.vitusPerMin.toFixed(2)}`,
-        tone: vitusPerMin ? "success" : "default",
-      });
+    const items: SummaryStripItem[] = [];
+    for (const key of arbiKpiKeys(run)) {
+      if (key === "drones") {
+        items.push({ key, label: $tr("arbi.kpi.drones"), value: run.drones.toLocaleString() });
+      } else if (key === "enemies") {
+        items.push({
+          key,
+          label: $tr("arbi.kpi.totalEnemies"),
+          value: run.totalEnemies.toLocaleString(),
+        });
+      } else if (key === "duration") {
+        items.push({
+          key,
+          label: $tr("common.duration"),
+          value: formatDuration(run.durationSec),
+          subtext: `${run.rotations} rot.`,
+        });
+      } else if (key === "vitus") {
+        items.push({
+          key,
+          label: $tr("arbi.col.vitus"),
+          value: (run.vitusActual ?? 0).toLocaleString(),
+          tone: "success",
+        });
+      } else if (key === "vpm" && !stats) {
+        // A client run has no modelled rate, only the one from the Vitus the player entered.
+        items.push({
+          key,
+          label: $tr("arbi.kpi.vitusPerMin"),
+          value: vitusPerMin ?? "–",
+          tone: vitusPerMin ? "success" : "default",
+        });
+      } else if (stats) {
+        if (key === "kpd") {
+          items.push({
+            key,
+            label: $tr("arbi.kpi.killsPerDrone"),
+            value: run.drones > 0 ? stats.killsPerDrone.toFixed(2) : "–",
+          });
+        } else if (key === "interval") {
+          items.push({
+            key,
+            label: $tr("arbi.kpi.avgInterval"),
+            value:
+              stats.avgDroneIntervalSec !== null ? `${stats.avgDroneIntervalSec.toFixed(2)}s` : "–",
+          });
+        } else {
+          items.push({
+            key,
+            label: $tr("arbi.kpi.vitusPerMin"),
+            value: vitusPerMin ?? `≈${stats.vitusPerMin.toFixed(2)}`,
+            tone: vitusPerMin ? "success" : "default",
+          });
+        }
+      }
     }
     return items;
   })();
@@ -288,6 +314,12 @@
         <span class="text-xs text-text-muted">
           {formatRunDate(run.startedAt)} · {typeLabel} · {endReasonLabel}
           {#if run.source === "imported"}· {$tr("common.imported")}{/if}
+          {#if isClientRun(run)}
+            ·
+            <span data-arbi-client title={$tr("arbi.client.explain")}
+              >{$tr("arbi.client.badge")}</span
+            >
+          {/if}
           {#if (run.players ?? []).length > 0}· {(run.players ?? []).join(", ")}{/if}
         </span>
       </div>
@@ -407,19 +439,23 @@
     {/if}
     <SummaryStrip items={kpiItems} variant="grid" />
 
-    <p class="m-0 flex flex-wrap items-center gap-2 px-1 text-xs text-text-muted">
-      <span
-        class="cursor-help rounded border border-border px-1.5 py-0.5 uppercase tracking-wide"
-        data-arbi-confidence
-        title={$tr("arbi.confidence.hint")}>{$tr("arbi.confidence.label")}</span
-      >
-      <span>{$tr("arbi.confidence.summary")}</span>
-      {#if isIncompleteRun(run)}
-        <span class="text-warning">{$tr("arbi.incompleteHint")}</span>
-      {/if}
-    </p>
+    {#if sections.confidence || isIncompleteRun(run)}
+      <p class="m-0 flex flex-wrap items-center gap-2 px-1 text-xs text-text-muted">
+        {#if sections.confidence}
+          <span
+            class="cursor-help rounded border border-border px-1.5 py-0.5 uppercase tracking-wide"
+            data-arbi-confidence
+            title={$tr("arbi.confidence.hint")}>{$tr("arbi.confidence.label")}</span
+          >
+          <span>{$tr("arbi.confidence.summary")}</span>
+        {/if}
+        {#if isIncompleteRun(run)}
+          <span class="text-warning">{$tr("arbi.incompleteHint")}</span>
+        {/if}
+      </p>
+    {/if}
 
-    {#if stats}
+    {#if sections.charts && stats}
       <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <ArbiVitusPanel {run} />
         <ArbiSaturationChart {stats} />
@@ -434,10 +470,22 @@
         <ArbiClearMap {stats} missionType={run.missionType} />
       </div>
       <ArbiSpawnMap {stats} {run} />
+    {:else if sections.clientNotice}
+      <ThemedPanel className="p-5">
+        <p class="m-0 text-sm text-text-muted" data-arbi-client-notice>
+          {$tr("arbi.client.explain")}
+        </p>
+      </ThemedPanel>
+      {#if sections.vitusEntry}
+        <ArbiVitusPanel {run} />
+      {/if}
     {:else}
       <ThemedPanel className="p-5">
         <p class="m-0 text-sm text-text-muted">{$tr("arbi.noStats")}</p>
       </ThemedPanel>
+      {#if sections.vitusEntry}
+        <ArbiVitusPanel {run} />
+      {/if}
     {/if}
   </div>
 </div>

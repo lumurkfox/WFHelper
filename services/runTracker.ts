@@ -113,7 +113,12 @@ interface RunTracker<TParsed, TReason, TRecord> {
   /** EE.log was truncated or unlinked (game restart) - finalize with what we have. */
   notifyEeLogReset(): void;
   shutdown(): void;
-  setCallbacks(cbs: Partial<{ onRunSaved: ((run: TRecord) => void) | null }>): void;
+  setCallbacks(
+    cbs: Partial<{
+      onRunSaved: ((run: TRecord) => void) | null;
+      onRunSkipped: ((parsed: TParsed, reason: string) => void) | null;
+    }>,
+  ): void;
   getRuns(): TRecord[];
   /** Resolve once every in-flight gzip and index write has landed. */
   awaitPendingSaves(): Promise<void>;
@@ -152,6 +157,7 @@ export function createRunTracker<
    * back-to-back runs in the same wall-clock second from sharing capture files. */
   const _reservedIds = new Set<string>();
   let _onRunSaved: ((run: TRecord) => void) | null = null;
+  let _onRunSkipped: ((parsed: TParsed, reason: string) => void) | null = null;
   let _inactivityTimer: ReturnType<typeof setInterval> | null = null;
   let _initialized = false;
   let _trackingEnabled = true;
@@ -387,6 +393,14 @@ export function createRunTracker<
         // nothing flushed yet -> no file
       }
       log.info(`${L} Run not saved (${skip})`);
+      // Not on app quit: the window is already closing, so nobody could read it.
+      if (!sync && _onRunSkipped) {
+        try {
+          _onRunSkipped(parsed, skip);
+        } catch (err) {
+          log.warn(`${L} Run-skipped notification failed:`, normalizeErrorMessage(err));
+        }
+      }
       return;
     }
 
@@ -511,11 +525,18 @@ export function createRunTracker<
     _stopInactivityTimer();
     _parser = null;
     _onRunSaved = null;
+    _onRunSkipped = null;
     _initialized = false;
   }
 
-  function setCallbacks(cbs: Partial<{ onRunSaved: ((run: TRecord) => void) | null }>): void {
+  function setCallbacks(
+    cbs: Partial<{
+      onRunSaved: ((run: TRecord) => void) | null;
+      onRunSkipped: ((parsed: TParsed, reason: string) => void) | null;
+    }>,
+  ): void {
     if ("onRunSaved" in cbs) _onRunSaved = cbs.onRunSaved ?? null;
+    if ("onRunSkipped" in cbs) _onRunSkipped = cbs.onRunSkipped ?? null;
   }
 
   /** Reparse partial capture files left behind by a crash into proper records. */
@@ -714,6 +735,7 @@ export function createRunTracker<
     _reservedIds.clear();
     _pendingSaves.clear();
     _onRunSaved = null;
+    _onRunSkipped = null;
     _initialized = false;
     _trackingEnabled = true;
   }

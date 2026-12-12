@@ -12,10 +12,12 @@
   import { ARBI_MISSION_TYPE_KEYS } from "../../lib/arbi/arbiLabels.js";
   import {
     arbiAveragePool,
+    arbiClientRunsLeftOut,
     buildArbiComparison,
     formatArbiMetric,
   } from "../../lib/arbi/arbiCompare.js";
   import type { ArbiAverageScope } from "../../lib/arbi/arbiCompare.js";
+  import { isClientRun } from "../../lib/arbi/arbiClientRun.js";
 
   const {
     runs,
@@ -40,7 +42,13 @@
     arbiAveragePool(scope === "filtered" ? filteredRuns : allRuns, reference, scope),
   );
   const rows = $derived(buildArbiComparison(runs, pool));
-  const hasStatsGap = $derived(runs.some((run) => run.stats === null));
+  // A client run has its own note; the generic one is about mission types.
+  const hasStatsGap = $derived(runs.some((run) => run.stats === null && !isClientRun(run)));
+  const hasClientRun = $derived(runs.some(isClientRun));
+  // The average only counts host runs; saying how many it skipped keeps the pool honest.
+  const clientExcluded = $derived(
+    arbiClientRunsLeftOut(scope === "filtered" ? filteredRuns : allRuns, reference, scope),
+  );
 
   const SCOPE_KEYS: Record<ArbiAverageScope, MessageKey> = {
     filtered: "arbi.compare.scope.filtered",
@@ -73,6 +81,11 @@
     <span class="text-xs text-text-muted"
       >{$t("arbi.compare.poolSize", { count: String(pool.length) })}</span
     >
+    {#if clientExcluded > 0}
+      <span class="text-xs text-text-muted" data-arbi-client-excluded
+        >{$t("arbi.compare.clientExcluded", { count: String(clientExcluded) })}</span
+      >
+    {/if}
     <button
       type="button"
       class="ml-auto cursor-pointer rounded border border-border px-2 py-1 text-xs text-text-secondary transition-colors hover:border-accent hover:text-accent"
@@ -89,7 +102,16 @@
           <th class="px-3 py-2 font-semibold">{$t("common.mission")}</th>
           {#each runs as run (run.id)}
             <th class="px-3 py-2 text-right font-semibold">
-              <span class="block text-text-primary">{run.node}</span>
+              <span class="block text-text-primary">
+                {run.node}
+                {#if isClientRun(run)}
+                  <span
+                    data-arbi-client
+                    class="ml-1 rounded border border-border px-1 py-0.5 text-[10px] font-normal uppercase tracking-wide text-text-muted"
+                    title={$t("arbi.client.explain")}>{$t("arbi.client.badge")}</span
+                  >
+                {/if}
+              </span>
               <span class="block font-normal normal-case tracking-normal">
                 {formatRunDate(run.startedAt)} · {columnLabel($t, run)}
               </span>
@@ -125,6 +147,9 @@
     </table>
   </div>
 
+  {#if hasClientRun}
+    <p class="mb-0 mt-3 text-xs text-text-muted">{$t("arbi.client.explain")}</p>
+  {/if}
   {#if hasStatsGap}
     <p class="mb-0 mt-3 text-xs text-text-muted">{$t("arbi.noStats")}</p>
   {/if}

@@ -1,3 +1,4 @@
+import { isClientRun } from "./arbiTypes";
 import type { ArbiMissionType, ArbiRunEndReason, ArbiRunRecord } from "./arbiTypes";
 
 /** Compact payload for the post-run summary overlay. */
@@ -33,6 +34,8 @@ function finiteNonnegative(value: number | null): number | null {
 /** Returns an overlay payload only for eligible completed live runs. */
 export function buildArbiSummaryPayload(run: ArbiRunRecord): ArbiSummaryPayload | null {
   if (run.source !== "live") return null;
+  // Every figure on the overlay is a host-side count a joined player never logged.
+  if (isClientRun(run)) return null;
   if (run.rotations < 2) return null;
   if (run.endReason !== "mission-end" && run.endReason !== "aborted") return null;
   const stats = run.stats;

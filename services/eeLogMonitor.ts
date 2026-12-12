@@ -34,7 +34,7 @@ import {
   setPtCallbacks,
 } from "./profitTakerTracker";
 import { announceTradeDialog, settleTradeDialog } from "./tradeDialogWatch";
-import type { ArbiRunRecord } from "../config/shared/arbiTypes";
+import type { ArbiRunRecord, ArbiSkippedRun } from "../config/shared/arbiTypes";
 import type { PtRunRecord } from "../config/shared/profitTakerTypes";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import type { TradeType, TradeDirection } from "../config/shared/statsTypes";
@@ -775,6 +775,7 @@ interface EeLogHandlers {
   onRivenChatView?: (() => void) | null;
   onRivenWeaponPath?: ((weaponPath: string) => void) | null;
   onArbiRunSaved?: ((run: ArbiRunRecord) => void) | null;
+  onArbiRunSkipped?: ((info: ArbiSkippedRun) => void) | null;
   onPtRunSaved?: ((run: PtRunRecord) => void) | null;
 }
 
@@ -803,6 +804,7 @@ const NULL_EE_LOG_HANDLERS: NormalizedEeLogHandlers = {
   onRivenChatView: null,
   onRivenWeaponPath: null,
   onArbiRunSaved: null,
+  onArbiRunSkipped: null,
   onPtRunSaved: null,
 };
 
@@ -843,6 +845,7 @@ function normalizeHandlers(
     onRivenChatView: asFunction(handlers.onRivenChatView),
     onRivenWeaponPath: asFunction(handlers.onRivenWeaponPath),
     onArbiRunSaved: asFunction(handlers.onArbiRunSaved),
+    onArbiRunSkipped: asFunction(handlers.onArbiRunSkipped),
     onPtRunSaved: asFunction(handlers.onPtRunSaved),
   };
 }
@@ -884,7 +887,10 @@ export function startWatching(
     onRivenChatView: normalized.onRivenChatView,
     onRivenWeaponPath: normalized.onRivenWeaponPath,
   });
-  setArbiCallbacks({ onRunSaved: normalized.onArbiRunSaved });
+  setArbiCallbacks({
+    onRunSaved: normalized.onArbiRunSaved,
+    onRunSkipped: normalized.onArbiRunSkipped,
+  });
   setPtCallbacks({ onRunSaved: normalized.onPtRunSaved });
 
   clearPollTimer();

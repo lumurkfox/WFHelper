@@ -7,7 +7,11 @@ import { tr } from "./i18n.js";
 import { refreshItemDatabase, refreshRelicDatabase } from "./startupLoader.js";
 import { handleWfmNotification } from "./wfmNotifications.js";
 import { statusText } from "../stores/app.js";
-import { pendingArbiRunId, subscribeArbiRunSaved } from "../stores/arbiRuns.js";
+import {
+  pendingArbiRunId,
+  subscribeArbiRunSaved,
+  subscribeArbiRunSkipped,
+} from "../stores/arbiRuns.js";
 import { subscribePtRunSaved } from "../stores/ptRuns.js";
 import { currentView } from "../stores/app.js";
 import { inventoryData, inventoryModifiedAt, parsedItems } from "../stores/data.js";
@@ -40,6 +44,7 @@ export function initRendererEvents(): () => void {
       );
     }),
     subscribeArbiRunSaved(),
+    subscribeArbiRunSkipped(),
     subscribePtRunSaved(),
 
     on("inventory-updated", async (data) => {
