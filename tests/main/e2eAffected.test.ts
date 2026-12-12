@@ -61,6 +61,7 @@ const SPECS = [
   "e2e/notification-history.spec.ts",
   "e2e/text-scale-layout.spec.ts",
   "e2e/overlay-opacity.spec.ts",
+  "e2e/relic-data-update.spec.ts",
   "e2e/sub/nested.spec.ts",
 ];
 
@@ -252,6 +253,25 @@ describe("e2e-affected spec selection", () => {
     const plan = selectSpecs(["src/components/StatusBar.svelte"], SPECS, read);
     expect(plan.specs).toEqual(
       expect.arrayContaining(["e2e/notification-history.spec.ts", "e2e/text-scale-layout.spec.ts"]),
+    );
+  });
+
+  it("sends the bundled game data and WFCD feed files to the relic data update spec", () => {
+    for (const file of [
+      "services/bundledGameData.ts",
+      "services/wfcdFeedUpdate.ts",
+      "services/wfcdFeedVerify.ts",
+      "services/wfcdFeedWorker.ts",
+      "config/shared/wfcdCategories.ts",
+      "services/relicDataUpdate.ts",
+      "services/relicService.ts",
+    ]) {
+      expect(selectSpecs([file], SPECS, read).specs, file).toContain(
+        "e2e/relic-data-update.spec.ts",
+      );
+    }
+    expect(selectSpecs(["services/publicExportSource.ts"], SPECS, read).specs).not.toContain(
+      "e2e/relic-data-update.spec.ts",
     );
   });
 

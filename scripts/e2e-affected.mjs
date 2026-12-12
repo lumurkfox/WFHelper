@@ -44,6 +44,12 @@ export const PATH_SPECS = [
   ],
   // docs-links asserts these pages exist.
   [/^docs\/features\//, ["e2e/docs-links.spec.ts"]],
+  // relic-data-update checks downloaded relic data against the bundled WFCD data, so
+  // the bundle reader and the WFCD feed and config files go to it.
+  [
+    /^(services\/(bundledGameData|wfcd[A-Za-z]*)|config\/shared\/wfcd[A-Za-z]*)\.ts$/,
+    ["e2e/relic-data-update.spec.ts"],
+  ],
 ];
 
 // Screenshot comparisons of the whole UI; any markup or style change can move them.
