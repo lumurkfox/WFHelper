@@ -13,16 +13,26 @@
 
   let vitusInput: string = run.vitusActual !== null ? String(run.vitusActual) : "";
   let editedRunId = run.id;
+  let seededVitus = run.vitusActual;
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
-  // Re-seed the input when a different run is shown.
+  // Re-seed the input when a different run is shown, or when the run's Vitus changes
+  // underneath it (a measured value landing) while the player is not typing.
   $: reseedFor(run.id, run.vitusActual);
 
   function reseedFor(id: string, vitusActual: number | null): void {
-    if (id === editedRunId) return;
+    if (id === editedRunId) {
+      if (vitusActual === seededVitus || saveTimer) return;
+    } else if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
     editedRunId = id;
+    seededVitus = vitusActual;
     vitusInput = vitusActual !== null ? String(vitusActual) : "";
   }
+
+  $: measured = run.vitusSource === "measured";
 
   $: stats = run.stats;
   $: rows = stats
@@ -72,9 +82,12 @@
 
   function onVitusInput(): void {
     if (saveTimer) clearTimeout(saveTimer);
+    const id = run.id;
+    const value = actualVitus;
     saveTimer = setTimeout(() => {
       saveTimer = null;
-      void updateArbiVitus(run.id, actualVitus);
+      seededVitus = value;
+      void updateArbiVitus(id, value);
     }, 600);
   }
 
@@ -114,10 +127,15 @@
     />
     {#if luck}
       <span class="text-sm font-bold" style="color:{luck.color}">{luck.text}</span>
-    {:else if stats}
+    {:else if stats && !measured}
       <span class="text-xs text-text-muted">{$t("arbi.vitus.enterAmount")}</span>
     {/if}
   </div>
+  {#if measured}
+    <p class="-mt-1 mb-3 text-xs text-text-muted" data-testid="arbi-vitus-measured">
+      {$t("arbi.vitus.measured")}
+    </p>
+  {/if}
 
   {#if stats}
     <table class="w-full border-collapse text-sm">

@@ -139,6 +139,7 @@ import {
 } from "./config/shared/ipcChannels";
 import * as statsTracker from "./services/statsTracker";
 import * as arbiRunTracker from "./services/arbiRunTracker";
+import { initArbiVitusLink, stopArbiVitusLink } from "./services/arbiVitusLink";
 import * as ptRunTracker from "./services/profitTakerTracker";
 import { setOcrDebugDumpsEnabled } from "./services/rewardScanDebug";
 import * as arbiIpc from "./ipc/arbiIpc";
@@ -501,6 +502,8 @@ function initTrackersAndSettings(profileStage: ProfileStage): void {
   statsTracker.loadHistory();
   tradeTracker.loadTradeLog();
   arbiRunTracker.initArbiTracker();
+  // Each window upserts by id, so a run that gained measured Vitus goes out as a save.
+  initArbiVitusLink((run) => popoutIpc.broadcastToRenderers(ARBI_RUN_SAVED, run));
   arbiRunTracker.setArbiTrackingEnabled(ctx.overlaySettings.arbiTrackingEnabled !== false);
   ptRunTracker.initPtTracker();
   // One user-facing toggle covers both EE.log run trackers.
@@ -896,6 +899,7 @@ app.on("before-quit", (event) => {
   apiHelperRunner.stopPolling();
   eeLogMonitor.stopWatching();
   missionRewardsIpc.stop();
+  stopArbiVitusLink();
   marketAlerts.stopMarketAlerts();
   relicDataUpdate.stopRelicDataUpdates();
   stopOverlayHotkeyGate();
