@@ -45,6 +45,8 @@ export interface Env {
 	WFCD_RELEASE_AGE_HOURS?: string;
 	/** 0 turns the route into its not-ready 404, so apps fall back to bundled relics; the refresh keeps running. */
 	WFCD_RELICS_ENABLED?: string;
+	/** 0 makes the category feed routes answer their not-ready 404, so apps use bundled items; the refresh keeps running. */
+	WFCD_FEED_ENABLED?: string;
 	/** "enforce" refuses clients outside PUBLIC_CLIENT_ALLOW; anything else only logs them. */
 	PUBLIC_CLIENT_POLICY?: string;
 	/** Comma list of product names accepted under "enforce". Defaults to "WFHelper". */

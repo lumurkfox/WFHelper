@@ -26,12 +26,12 @@ import {
 const REGISTRY_URL = 'https://registry.npmjs.org/@wfcd%2Fitems';
 const WORKER_UA = 'WFHelper-worker/1.0 (+https://wfhelper.com)';
 const REGISTRY_TIMEOUT_MS = 15_000;
-const DATA_TIMEOUT_MS = 30_000;
+export const DATA_TIMEOUT_MS = 30_000;
 // Relics.json of 1.1276.6 is 8.8 MB raw; the trimmed doc is 4.9 MB against KV's 25 MiB.
 const MAX_REGISTRY_BYTES = 16 * 1024 * 1024;
-const MAX_DATA_BYTES = 32 * 1024 * 1024;
-const CHECK_INTERVAL_MS = 60 * 60 * 1000;
-const STATE_TTL_SEC = 7 * 24 * 60 * 60;
+export const MAX_DATA_BYTES = 32 * 1024 * 1024;
+export const CHECK_INTERVAL_MS = 60 * 60 * 1000;
+export const STATE_TTL_SEC = 7 * 24 * 60 * 60;
 interface WfcdMarketRef {
 	id?: string;
 	urlName?: string;
@@ -148,8 +148,8 @@ export function trimWfcdRelics(rows: unknown): { relics: WfcdRelic[]; dropped: n
 	return { relics, dropped: rows.length - relics.length };
 }
 
-/** Newest plain x.y.z release that is old enough, not deprecated and not above dist-tags.latest. */
-export function pickWfcdRelease(packument: unknown, now: number, minAgeMs: number): WfcdRelease | null {
+/** Newest plain x.y.z release that is old enough, not deprecated and not above dist-tags.latest; `major` skips other majors. */
+export function pickWfcdRelease(packument: unknown, now: number, minAgeMs: number, major?: number): WfcdRelease | null {
 	if (!isRecord(packument) || !isRecord(packument.versions) || !isRecord(packument.time)) return null;
 	const { versions, time } = packument;
 	const tags = isRecord(packument['dist-tags']) ? packument['dist-tags'] : {};
@@ -158,6 +158,7 @@ export function pickWfcdRelease(packument: unknown, now: number, minAgeMs: numbe
 	let best: { version: string; publishedMs: number } | null = null;
 	for (const [version, published] of Object.entries(time)) {
 		if (!isWfcdVersion(version) || typeof published !== 'string') continue;
+		if (major !== undefined && Number(version.split('.')[0]) !== major) continue;
 		const manifest = versions[version];
 		if (!isRecord(manifest) || manifest.deprecated) continue;
 		const publishedMs = Date.parse(published);
@@ -177,7 +178,7 @@ function parseStoredMeta(value: unknown): StoredDocMeta | null {
 	return { version, publishedAt, generatedAt, count, ...(typeof relicsHash === 'string' ? { relicsHash } : {}) };
 }
 
-async function sha256Hex(text: string): Promise<string> {
+export async function sha256Hex(text: string): Promise<string> {
 	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
 	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
@@ -187,7 +188,7 @@ async function writeState(env: Env, checkedAt: number, seenVersion: string | nul
 	await env.ITEM_META.put(WFCD_RELICS_STATE_KEY, JSON.stringify(state), { expirationTtl: STATE_TTL_SEC });
 }
 
-async function fetchText(url: string, timeoutMs: number, maxBytes: number): Promise<string | null> {
+export async function fetchText(url: string, timeoutMs: number, maxBytes: number): Promise<string | null> {
 	try {
 		return await withAbortTimeout(timeoutMs, async (signal) => {
 			const response = await fetch(url, {
@@ -202,7 +203,7 @@ async function fetchText(url: string, timeoutMs: number, maxBytes: number): Prom
 	}
 }
 
-function parseJson(text: string): unknown {
+export function parseJson(text: string): unknown {
 	try {
 		return JSON.parse(text) as unknown;
 	} catch {
@@ -211,11 +212,11 @@ function parseJson(text: string): unknown {
 }
 
 // Kept apart so the packument is garbage before the 8.8 MB relic table is fetched.
-async function fetchNewestRelease(now: number, minAgeMs: number): Promise<{ release: WfcdRelease | null } | null> {
+export async function fetchNewestRelease(now: number, minAgeMs: number, major?: number): Promise<{ release: WfcdRelease | null } | null> {
 	const text = await fetchText(REGISTRY_URL, REGISTRY_TIMEOUT_MS, MAX_REGISTRY_BYTES);
 	const packument = text == null ? null : parseJson(text);
 	if (!isRecord(packument) || !isRecord(packument.versions) || !isRecord(packument.time)) return null;
-	return { release: pickWfcdRelease(packument, now, minAgeMs) };
+	return { release: pickWfcdRelease(packument, now, minAgeMs, major) };
 }
 
 async function fetchTrimmedRelics(version: string): Promise<ReturnType<typeof trimWfcdRelics> | 'unavailable'> {

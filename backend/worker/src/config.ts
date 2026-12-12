@@ -64,6 +64,7 @@ interface WorkerConfig {
 	topTradedBatchSize: number;
 	wfcdReleaseAgeHours: number;
 	wfcdRelicsEnabled: boolean;
+	wfcdFeedEnabled: boolean;
 	discordGuildId: string;
 	discordRoleTierMap: Record<string, SupporterTier>;
 }
@@ -103,6 +104,7 @@ export function getWorkerConfig(env: Env): WorkerConfig {
 		topTradedBatchSize: clamp(parsePositiveInt(env.TOP_TRADED_BATCH_SIZE, 150), 1, 300),
 		wfcdReleaseAgeHours: clamp(parsePositiveInt(env.WFCD_RELEASE_AGE_HOURS, 24), 1, 720),
 		wfcdRelicsEnabled: (env.WFCD_RELICS_ENABLED || '1').trim() !== '0',
+		wfcdFeedEnabled: (env.WFCD_FEED_ENABLED || '1').trim() !== '0',
 		discordGuildId: (env.DISCORD_GUILD_ID || '').trim(),
 		discordRoleTierMap: parseRoleTierMap(env.DISCORD_ROLE_TIER_MAP),
 	};
