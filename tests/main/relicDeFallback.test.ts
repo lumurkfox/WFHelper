@@ -1,4 +1,10 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { WfcdCategoryOverride } from "../../services/bundledGameData";
 
 const RELIC_PATH = "/Lotus/Types/Game/Projections/";
 const BLADE = "/Lotus/Types/Recipes/Weapons/WeaponParts/FixtureDeBlade";
@@ -90,6 +96,81 @@ async function loadDatabase() {
 describe("DE-only relic fallback", () => {
   beforeEach(() => {
     state.relics = null;
+  });
+
+  it("prefers feed relics over legacy relics and legacy over bundled, with DE filling gaps", async () => {
+    vi.resetModules();
+    const { readWfcdItems, readWfcdVersion, setWfcdCategoryOverride } =
+      await import("../../services/bundledGameData");
+    const { getRelicDatabase, getRelicDataInfo, invalidateRelicDatabase, setDownloadedRelics } =
+      await import("../../services/relicService");
+    const bundled = readWfcdItems(["Relics"]);
+    const sample = bundled[0];
+    const feedOnly = {
+      ...sample,
+      name: "Axi Z99 Intact",
+      uniqueName: `${RELIC_PATH}FeedZ99Bronze`,
+    };
+    const shared = { ...sample, name: "Neo Z97 Intact", uniqueName: `${RELIC_PATH}FeedZ97Bronze` };
+    const legacyShared = { ...shared, uniqueName: `${RELIC_PATH}LegacyZ97Bronze` };
+    const legacyOnly = {
+      ...sample,
+      name: "Meso Z95 Intact",
+      uniqueName: `${RELIC_PATH}LegacyZ95Bronze`,
+    };
+    state.relics = Object.fromEntries([
+      ...deRelic("Neo Z97", "T3VoidProjectionFixtureZ97"),
+      ...deRelic("Lith Z96", "T1VoidProjectionFixtureZ96"),
+    ]);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wfh-relics-"));
+    const override: WfcdCategoryOverride = {
+      file: path.join(dir, "Relics.json"),
+      version: "1.1299.0",
+      publishedAt: "2026-09-20T08:00:00.000Z",
+    };
+    try {
+      const legacy = {
+        version: "1.1300.0",
+        publishedAt: "2026-09-19T08:00:00.000Z",
+        relics: [legacyShared, legacyOnly],
+      };
+      setDownloadedRelics(legacy);
+      const legacyGroups = getRelicDatabase().groups;
+      expect(Object.keys(legacyGroups).sort()).toEqual(["Lith Z96", "Meso Z95", "Neo Z97"]);
+      expect(legacyGroups["Neo Z97"].qualities.intact.uniqueName).toBe(legacyShared.uniqueName);
+      expect(legacyGroups["Lith Z96"].qualities.intact.uniqueName).toBe(
+        `${RELIC_PATH}T1VoidProjectionFixtureZ96Bronze`,
+      );
+      expect(getRelicDataInfo()).toEqual({
+        source: "downloaded",
+        version: legacy.version,
+        publishedAt: legacy.publishedAt,
+      });
+      fs.writeFileSync(override.file, JSON.stringify([...bundled, feedOnly, shared]));
+      setWfcdCategoryOverride("Relics", override);
+      invalidateRelicDatabase();
+      const { groups } = getRelicDatabase();
+      expect(groups["Meso Z95"]).toBeUndefined();
+      expect(groups["Axi Z99"].qualities.intact.uniqueName).toBe(feedOnly.uniqueName);
+      expect(groups["Neo Z97"].qualities.intact.uniqueName).toBe(shared.uniqueName);
+      expect(groups["Lith Z96"].qualities.intact.uniqueName).toBe(
+        `${RELIC_PATH}T1VoidProjectionFixtureZ96Bronze`,
+      );
+      expect(getRelicDataInfo()).toEqual({
+        source: "downloaded",
+        version: override.version,
+        publishedAt: override.publishedAt,
+      });
+    } finally {
+      setWfcdCategoryOverride("Relics", null);
+      setDownloadedRelics(null);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+    expect(getRelicDataInfo()).toEqual({
+      source: "bundled",
+      version: readWfcdVersion(),
+      publishedAt: null,
+    });
   });
 
   it("adds a relic only DE lists, with four refinements, percent chances and resolved rewards", async () => {

@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
   destroyed: false,
   returnFocus: vi.fn(() => true),
   scanTrigger: vi.fn(),
+  scanInFlight: false,
   rivenInteractive: false,
   invokeHandlers: new Map<string, () => unknown>(),
   nativeWayland: false,
@@ -58,7 +59,10 @@ vi.mock("../../ipc/context", () => ({
   },
 }));
 vi.mock("../../ipc/overlay/scan", () => ({
-  createOverlayScanController: () => ({ onRelicRewardTrigger: state.scanTrigger }),
+  createOverlayScanController: () => ({
+    onRelicRewardTrigger: state.scanTrigger,
+    isRewardScanInFlight: () => state.scanInFlight,
+  }),
 }));
 vi.mock("../../ipc/overlay/relicSelection", () => ({
   createRelicSelectionController: () => ({ suppressReopenForClose: vi.fn() }),
@@ -116,7 +120,12 @@ vi.mock("../../ipc/overlay/windows", () => ({
 
 import ctx from "../../ipc/context";
 import { registerZOrderSubscriber, syncOverlayWindowZOrder } from "../../ipc/overlay/zOrder";
-import { onRelicRewardTrigger, onRelicSelectionClose, register } from "../../ipc/rewardOverlayIpc";
+import {
+  isRewardFlowActive,
+  onRelicRewardTrigger,
+  onRelicSelectionClose,
+  register,
+} from "../../ipc/rewardOverlayIpc";
 
 const zOrderSubscriber = vi.mocked(registerZOrderSubscriber).mock.calls[0]![0];
 
@@ -141,6 +150,22 @@ function interactionEvents(controller: FakeController): unknown[] {
     .filter(([channel]) => channel === OVERLAY_INTERACTION_MODE)
     .map(([, payload]) => payload);
 }
+
+it("keeps the reward flow active through the scan and visible reward overlay", () => {
+  resetControllers();
+  planner.visible = true;
+  expect(isRewardFlowActive()).toBe(false);
+
+  state.scanInFlight = true;
+  expect(isRewardFlowActive()).toBe(true);
+
+  reward.visible = true;
+  state.scanInFlight = false;
+  expect(isRewardFlowActive()).toBe(true);
+
+  reward.hideOverlayWindow();
+  expect(isRewardFlowActive()).toBe(false);
+});
 
 describe("reward content height IPC", () => {
   beforeEach(() => {
