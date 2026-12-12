@@ -18,15 +18,21 @@ const relics = vi.hoisted(() => {
     ...relic(name, false, []),
     drops,
   });
+  const source = (location: string, chance: number) => ({
+    location,
+    chance,
+    type: "Lith D1 Relic",
+    rarity: "Uncommon",
+  });
   return [
     withDrops("Lith D1 Exceptional", [{ location: "Earlier", chance: 100 }]),
     withDrops("Lith D1 Intact", [
-      { location: " Mot ", rotation: " C ", chance: 1 },
-      { location: "Mot", rotation: "C", chance: 14.3 },
-      { location: "Mot", rotation: "C", chance: 2 },
-      { location: "Mot", rotation: "B", chance: 0.29 },
-      { location: " Hepit ", rotation: "  ", chance: 14.3 },
-      { location: "Ukko", chance: 5 },
+      source(" Void/Mot (Survival), rotation C ", 1),
+      source("Void/Mot (Survival), Rotation C", 14.3),
+      source("Void/Mot (Survival), Rotation C", 2),
+      { ...source("Void/Mot (Survival), Rotation C", 0.29), rotation: " B " },
+      source(" Void/Hepit (Capture) ", 14.3),
+      source("Void/Ukko (Capture)", 5),
       { chance: 10 },
       { location: " ", chance: 10 },
       { location: 42, chance: 10 },
@@ -40,7 +46,7 @@ const relics = vi.hoisted(() => {
       Array.from({ length: 22 }, (_, i) => ({
         location: `Node ${i}`,
         chance: i + 1,
-      })),
+      })).concat({ location: "Node 21", chance: 1 }),
     ),
     relic("Lith A1 Intact", true, ["Alpha Prime Blueprint", "Shared Prime Barrel"]),
     relic("Lith A1 Radiant", true, ["Alpha Prime Blueprint", "Shared Prime Barrel"]),
@@ -63,16 +69,17 @@ vi.mock("../../services/itemDatabase", () => ({
 describe("relic drop locations", () => {
   it("uses intact drops once, keeps the best per rotation and sorts valid percentages", () => {
     expect(getRelicDatabase().groups["Lith D1"].dropLocations).toStrictEqual([
-      { location: "Hepit", chance: 14.3 },
-      { location: "Mot", rotation: "C", chance: 14.3 },
-      { location: "Ukko", chance: 5 },
-      { location: "Mot", rotation: "B", chance: 0.29 },
+      { location: "Void/Hepit (Capture)", chance: 14.3 },
+      { location: "Void/Mot (Survival)", rotation: "C", chance: 14.3 },
+      { location: "Void/Ukko (Capture)", chance: 5 },
+      { location: "Void/Mot (Survival)", rotation: "B", chance: 0.29 },
     ]);
   });
 
-  it("keeps the top 20 from another refinement when intact is absent", () => {
-    const drops = getRelicDatabase().groups["Neo D2"].dropLocations;
+  it("keeps the top 20 and counts all distinct locations when intact is absent", () => {
+    const { dropLocations: drops, dropLocationTotal } = getRelicDatabase().groups["Neo D2"];
     expect(drops?.map((drop) => drop.chance)).toEqual(Array.from({ length: 20 }, (_, i) => 22 - i));
+    expect(dropLocationTotal).toBe(22);
   });
 });
 

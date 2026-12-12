@@ -61,6 +61,8 @@ interface RelicGroup {
   code: string;
   vaulted: boolean;
   dropLocations?: RelicDropLocation[];
+  dropLocationTotal?: number;
+  dropLocationsOutdated?: true;
   imageUrl: string | null;
   qualities: Record<string, RelicQuality>;
 }
@@ -340,18 +342,21 @@ function addDeOnlyRelics(
   for (const [key, group] of added) groupsMap.set(key, group);
 }
 
-function normalizeDropLocations(drops: unknown): RelicDropLocation[] | undefined {
+function normalizeDropLocations(drops: unknown) {
   if (!Array.isArray(drops)) return undefined;
   const best = new Map<string, RelicDropLocation>();
   for (const raw of drops) {
     const row = asRecord(raw);
     if (!row || typeof row.location !== "string") continue;
-    const location = row.location.trim();
+    const source = row.location.trim();
+    const suffix = /,\s*rotation\s+(\S+)$/i.exec(source);
+    const location = suffix ? source.slice(0, suffix.index).trimEnd() : source;
     // WFCD already reports percentages, including values below 1%.
     const { chance } = row;
     if (!location || typeof chance !== "number" || !Number.isFinite(chance) || chance <= 0)
       continue;
-    const rotation = typeof row.rotation === "string" ? row.rotation.trim() : "";
+    const explicitRotation = typeof row.rotation === "string" ? row.rotation.trim() : "";
+    const rotation = explicitRotation || suffix?.[1] || "";
     const key = JSON.stringify([location, rotation]);
     const previous = best.get(key);
     if (!previous || chance > previous.chance) {
@@ -359,9 +364,10 @@ function normalizeDropLocations(drops: unknown): RelicDropLocation[] | undefined
     }
   }
   if (!best.size) return undefined;
-  return [...best.values()]
+  const locations = [...best.values()]
     .sort((a, b) => b.chance - a.chance || a.location.localeCompare(b.location))
     .slice(0, MAX_RELIC_DROP_LOCATIONS);
+  return { locations, total: best.size };
 }
 
 function readBundledRelicDrops(): Map<string, WfcdItem["drops"]> {
@@ -379,7 +385,7 @@ function buildRelicDatabase(): RelicDatabase {
   const relics = readRelicRows();
   if (!relics) return { groups: {}, byUniqueName: {} };
 
-  const usingLegacyRows = relics === _downloaded?.relics;
+  const usingDownloadedRows = relics === _downloaded?.relics;
   let bundledDrops: Map<string, WfcdItem["drops"]> | undefined;
   const groupsMap = new Map<string, RelicGroup>();
   const byUniqueNameMap = new Map<string, { groupKey: string; quality: RelicQualityKey }>();
@@ -415,14 +421,23 @@ function buildRelicDatabase(): RelicDatabase {
 
     if (quality === "Intact" || (!group.qualities.intact && !group.dropLocations)) {
       let drops = relic.drops;
-      // Legacy rows carry only dropCount, so recover known locations from the bundled relic.
-      if (usingLegacyRows && !Array.isArray(drops) && (relic.dropCount ?? 0) > 0) {
+      let outdated = false;
+      // Downloaded rows carry only dropCount, so recover known locations from the bundled relic.
+      if (usingDownloadedRows && !Array.isArray(drops) && (relic.dropCount ?? 0) > 0) {
         bundledDrops ??= readBundledRelicDrops();
         drops = bundledDrops.get(relic.uniqueName);
+        outdated = Array.isArray(drops) && drops.length !== relic.dropCount;
       }
-      const locations = normalizeDropLocations(drops);
-      if (locations) group.dropLocations = locations;
-      else if (quality === "Intact") delete group.dropLocations;
+      const normalized = normalizeDropLocations(drops);
+      if (normalized) {
+        group.dropLocations = normalized.locations;
+        group.dropLocationTotal = normalized.total;
+      } else if (quality === "Intact") {
+        delete group.dropLocations;
+        delete group.dropLocationTotal;
+      }
+      if (normalized && outdated) group.dropLocationsOutdated = true;
+      else delete group.dropLocationsOutdated;
     }
 
     if (relic.imageName) {

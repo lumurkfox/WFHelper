@@ -34,6 +34,10 @@ export interface RelicGroup {
   vaulted?: boolean;
   /** Undefined when the source has no known locations. */
   dropLocations?: RelicDropLocation[];
+  /** Distinct drop locations before the display cap. */
+  dropLocationTotal?: number;
+  /** Bundled locations are shown and their raw count differs from the downloaded count. */
+  dropLocationsOutdated?: true;
   imageUrl: string | null;
   qualities: Partial<Record<RelicQuality, RelicQualityData>>;
   [key: string]: unknown;

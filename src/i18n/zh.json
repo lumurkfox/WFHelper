@@ -1289,6 +1289,8 @@
   "relics.farm.vaulted": "目前无法刷取",
   "relics.farm.varzia": "瓦奇娅本周有售",
   "relics.farm.unknown": "暂无已知掉落地点",
+  "relics.farm.outdated": "来自旧版游戏数据，可能已有变动",
+  "relics.farm.outdatedShort": "旧版数据",
   "relics.farm.rotation": "{rotation} 轮",
   "relics.farm.rotationHint": "轮次表示无尽任务各阶段的奖励等级（A、B、C）。",
   "relics.farm.separator": " · ",

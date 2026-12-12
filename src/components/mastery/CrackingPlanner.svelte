@@ -202,10 +202,7 @@
   class="mt-3 grid gap-3 rounded-[var(--radius-lg)] border border-[var(--ui-panel-border)] bg-[var(--ui-panel-bg)] p-3 text-xs text-text-muted"
   data-testid="cracking-planner"
 >
-  <h3
-    class="font-display text-sm font-semibold text-text-secondary"
-    title={$tr("relics.farm.rotationHint")}
-  >
+  <h3 class="font-display text-sm font-semibold text-text-secondary">
     {$tr("mastery.planner.cracking.title")}
   </h3>
   {#if !items.length}

@@ -1257,6 +1257,8 @@
   "relics.farm.vaulted": "현재 파밍 불가",
   "relics.farm.varzia": "이번 주 바르지아가 판매 중",
   "relics.farm.unknown": "알려진 드롭 위치 없음",
+  "relics.farm.outdated": "이전 게임 데이터 기준으로, 변경되었을 수 있습니다",
+  "relics.farm.outdatedShort": "이전 데이터",
   "relics.farm.rotation": "로테이션 {rotation}",
   "relics.farm.rotationHint": "로테이션은 무한 미션의 각 단계에서 받는 보상 등급(A, B, C)입니다.",
   "relics.farm.separator": "ㆍ",

@@ -5,6 +5,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { WfcdCategoryOverride } from "../../services/bundledGameData";
+import { formatRelicDropLocation } from "../../src/lib/relic/relicDropLocations";
 
 const RELIC_PATH = "/Lotus/Types/Game/Projections/";
 const BLADE = "/Lotus/Types/Recipes/Weapons/WeaponParts/FixtureDeBlade";
@@ -140,6 +141,8 @@ describe("DE-only relic fallback", () => {
       const legacyGroups = getRelicDatabase().groups;
       expect(Object.keys(legacyGroups).sort()).toEqual(["Lith Z96", "Meso Z95", "Neo Z97"]);
       expect(legacyGroups["Meso Z95"].dropLocations).toBeUndefined();
+      expect(legacyGroups["Meso Z95"].dropLocationTotal).toBeUndefined();
+      expect(legacyGroups["Meso Z95"].dropLocationsOutdated).toBeUndefined();
       expect(legacyGroups["Neo Z97"].qualities.intact.uniqueName).toBe(legacyShared.uniqueName);
       expect(legacyGroups["Lith Z96"].qualities.intact.uniqueName).toBe(
         `${RELIC_PATH}T1VoidProjectionFixtureZ96Bronze`,
@@ -176,33 +179,48 @@ describe("DE-only relic fallback", () => {
     });
   });
 
-  it.each([
-    ["a positive drop count", 1],
-    ["a zero drop count", 0],
-    ["no drop count", undefined],
-  ])(
-    "uses bundled drop locations only for legacy rows with a positive count (%s)",
-    async (_, dropCount) => {
+  it("splits and parses a rotation from a real bundled relic", async () => {
+    const db = await loadDatabase();
+    const drop = db.groups["Axi A21"].dropLocations?.find(
+      (row) => row.location === "Eris/Phalan (Interception)" && row.rotation === "C",
+    );
+    expect(drop).toEqual({ location: "Eris/Phalan (Interception)", rotation: "C", chance: 14.29 });
+    if (!drop) throw new Error("Expected the Phalan rotation C drop");
+    expect(formatRelicDropLocation(drop, (key) => key)).toMatchObject({
+      node: "Phalan",
+      planet: "Eris",
+      mission: "Interception",
+    });
+  });
+
+  it.each(["equal", "different", "zero", "missing"] as const)(
+    "uses the bundled drop locations and marks their age based on the downloaded count (%s)",
+    async (count) => {
       vi.resetModules();
       const { readWfcdItems } = await import("../../services/bundledGameData");
       const { getRelicDatabase, setDownloadedRelics } = await import("../../services/relicService");
-      const relic = readWfcdItems(["Relics"]).find(
-        (row) => row.name.endsWith(" Intact") && (row.drops?.length ?? 0) > 0,
-      );
-      if (!relic) throw new Error("Expected a bundled Intact relic with drops");
+      const relic = readWfcdItems(["Relics"]).find((row) => row.name === "Axi A21 Intact");
+      if (!relic?.drops) throw new Error("Expected drops for Axi A21 Intact");
+      const rawCount = relic.drops.length;
+      const dropCount = { equal: rawCount, different: rawCount + 1, zero: 0, missing: undefined }[
+        count
+      ];
       const bundled = getRelicDatabase();
       const { groupKey } = bundled.byUniqueName[relic.uniqueName];
-      const expected = bundled.groups[groupKey].dropLocations;
+      const { dropLocations: expected, dropLocationTotal: expectedTotal } =
+        bundled.groups[groupKey];
       expect(expected?.length).toBeGreaterThan(0);
+      expect(expectedTotal).toBeLessThan(rawCount);
 
       setDownloadedRelics({
         version: "1.1300.0",
         publishedAt: null,
         relics: [{ ...relic, drops: undefined, dropCount }],
       });
-      expect(getRelicDatabase().groups[groupKey].dropLocations).toEqual(
-        dropCount ? expected : undefined,
-      );
+      const group = getRelicDatabase().groups[groupKey];
+      expect(group.dropLocations).toEqual(dropCount ? expected : undefined);
+      expect(group.dropLocationTotal).toBe(dropCount ? expectedTotal : undefined);
+      expect(group.dropLocationsOutdated).toBe(count === "different" ? true : undefined);
     },
   );
 

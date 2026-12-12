@@ -426,7 +426,7 @@
       </div>
 
       <section class="detail-section" data-testid="relic-drop-locations">
-        <h3 title={$tr("relics.farm.rotationHint")}>{$tr("relics.farm.title")}</h3>
+        <h3>{$tr("relics.farm.title")}</h3>
         {#if farm.kind === "locations"}
           <div class="detail-acquisition">
             {#each farm.shown as drop}
@@ -442,6 +442,15 @@
               </div>
             {/each}
           </div>
+          {#if farm.more > 0}
+            <p class="detail-muted">{$tr("common.moreCount", { count: farm.more })}</p>
+          {/if}
+          {#if farm.outdated}
+            <p class="detail-muted">{$tr("relics.farm.outdated")}</p>
+          {/if}
+          {#if farm.hasRotation}
+            <p class="detail-muted">{$tr("relics.farm.rotationHint")}</p>
+          {/if}
         {:else}
           <span class="detail-muted">{relicFarmStatus(farm, $tr)}</span>
         {/if}

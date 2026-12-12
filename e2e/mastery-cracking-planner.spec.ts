@@ -83,11 +83,35 @@ const mastery = {
 const axi = "/Lotus/Types/Game/Projections/AxiA1_intact";
 const neoIntact = "/Lotus/Types/Game/Projections/NeoB2_intact";
 const axiLocations = [
-  { location: "Lua/Apollo (Disruption)", rotation: "B", chance: 14.29 },
-  { location: "Eris/Xini (Interception)", rotation: "C", chance: 12.5 },
-  { location: "Void/Mot (Survival)", rotation: "C", chance: 10 },
-  { location: "Sedna/Hydron (Defense)", rotation: "B", chance: 5 },
-];
+  {
+    location: "Eris/Phalan (Interception), Rotation B",
+    type: "Axi A21 Relic",
+    chance: 14.29,
+    rarity: "Uncommon",
+  },
+  {
+    location: "Eris/Sporid (Interception), Rotation C",
+    type: "Axi A21 Relic",
+    chance: 14.29,
+    rarity: "Uncommon",
+  },
+  {
+    location: "Lua/Apollo (Disruption), Rotation B",
+    type: "Axi A21 Relic",
+    chance: 14.29,
+    rarity: "Uncommon",
+  },
+  {
+    location: "Eris/Zabala (Survival), Rotation C",
+    type: "Axi A21 Relic",
+    chance: 12.5,
+    rarity: "Uncommon",
+  },
+].map((drop) => {
+  const [location, rotation] = drop.location.split(", Rotation ");
+  return { location, rotation, chance: drop.chance };
+});
+const rotationHint = "Rotation is the reward tier for a stage of an endless mission (A, B, C).";
 const relics: RelicDatabase = { groups: {}, byUniqueName: {} };
 for (const { tier, code, intact, part, vaulted, dropLocations } of [
   {
@@ -110,6 +134,9 @@ for (const { tier, code, intact, part, vaulted, dropLocations } of [
     imageUrl: null,
     vaulted,
     dropLocations,
+    ...(dropLocations.length
+      ? { dropLocationTotal: dropLocations.length, dropLocationsOutdated: true }
+      : {}),
     qualities: { intact: { uniqueName: intact, rewards } },
   };
   relics.byUniqueName[intact] = { groupKey: key, quality: "intact" };
@@ -181,8 +208,11 @@ test("Planned groups relics by ownership, ranks fissures and shows relic and par
     await expect(row).toBeVisible();
     await expect(row).toHaveAttribute("data-relic-key", "Axi A1");
     await expect(row).toContainText(barrel.name);
-    await expect(row.getByTestId("cracking-relic-farm")).toHaveText(
-      "Apollo (Lua) · Rot B · 14.29% +3 more",
+    const farm = row.getByTestId("cracking-relic-farm");
+    await expect(farm).toHaveText("Phalan (Eris) · Rot B · 14.29% +3 more · older data");
+    await expect(farm).toHaveAttribute(
+      "title",
+      `Where to farm\nPhalan (Eris) · Rot B · 14.29%\nSporid (Eris) · Rot C · 14.29%\nApollo (Lua) · Rot B · 14.29%\n+1 more\nFrom older game data, may have changed\n${rotationHint}`,
     );
 
     const fissures = owned.getByTestId("cracking-fissure");
@@ -220,11 +250,13 @@ test("Planned groups relics by ownership, ranks fissures and shows relic and par
     const sources = locations.getByTestId("relic-drop-location");
     await expect(sources).toHaveCount(axiLocations.length);
     await expect(sources).toContainText([
-      "Apollo (Lua)",
-      "Xini (Eris)",
-      "Mot (Void)",
-      "Hydron (Sedna)",
+      "Phalan (Eris) · Rot B · 14.29%",
+      "Sporid (Eris) · Rot C · 14.29%",
+      "Apollo (Lua) · Rot B · 14.29%",
+      "Zabala (Eris) · Rot C · 12.5%",
     ]);
+    await expect(locations.getByText("From older game data, may have changed")).toBeVisible();
+    await expect(locations.getByText(rotationHint)).toBeVisible();
   });
 });
 
