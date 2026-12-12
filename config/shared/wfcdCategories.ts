@@ -1,4 +1,4 @@
-/** Categories, limits and the field allowlist the worker's WFCD feed and the app's reader share. */
+/** Categories, limits and allowed fields for WFCD updates. */
 import { asRecord } from "./objectValidation";
 
 // Order matches the categories the app loads; the feed adds Components for component refs.
@@ -29,10 +29,7 @@ export function isWfcdFeedCategory(value: unknown): value is WfcdFeedCategory {
   return WFCD_FEED_CATEGORIES.some((category) => category === value);
 }
 
-/** The only @wfcd/items major the feed publishes and the app accepts. */
-export const WFCD_FEED_MAJOR = 1;
 export const WFCD_FEED_MAX_STRING = 8192;
-export const WFCD_FEED_CATEGORY_MAX_BYTES = 16 * 1024 * 1024;
 
 // @wfcd/items 1.1276.6 row counts; min = ceil(0.7 * count), max = 4 * count + 50.
 export const WFCD_FEED_ROW_LIMITS: Record<WfcdFeedCategory, { min: number; max: number }> = {
@@ -104,20 +101,6 @@ export const WFCD_ROW_FIELDS: FieldSpec = {
   ],
 };
 
-export interface WfcdFeedCategoryEntry {
-  hash: string;
-  count: number;
-  bytes: number;
-  version: string;
-}
-
-export interface WfcdFeedManifest {
-  version: string;
-  publishedAt: string;
-  generatedAt: string;
-  categories: Partial<Record<WfcdFeedCategory, WfcdFeedCategoryEntry>>;
-}
-
 type Primitive = string | number | boolean | null;
 
 function isPrimitive(value: unknown): value is Primitive {
@@ -159,15 +142,23 @@ function project(source: Record<string, unknown>, spec: FieldSpec, state: { long
   return out;
 }
 
-/** The allowlisted fields of one row, or null when it has no usable uniqueName or an overlong string. */
-export function trimWfcdRow(row: unknown): Record<string, unknown> | null {
+export function isUsableWfcdRow(
+  row: unknown,
+): row is Record<string, unknown> & { uniqueName: string; name: string } {
   const record = asRecord(row);
-  const uniqueName = record?.uniqueName;
-  if (!record || typeof uniqueName !== "string" || !uniqueName || uniqueName.length > 256) {
-    return null;
-  }
+  return (
+    typeof record?.uniqueName === "string" &&
+    record.uniqueName.length > 0 &&
+    record.uniqueName.length <= 256 &&
+    typeof record.name === "string"
+  );
+}
+
+/** The allowlisted fields of one row, or null for an unusable row or an overlong kept string. */
+export function trimWfcdRow(row: unknown): Record<string, unknown> | null {
+  if (!isUsableWfcdRow(row)) return null;
   const state = { long: false };
-  const trimmed = project(record, WFCD_ROW_FIELDS, state);
+  const trimmed = project(row, WFCD_ROW_FIELDS, state);
   return state.long ? null : trimmed;
 }
 

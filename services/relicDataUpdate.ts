@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { app } from "electron";
 
 import { writeFileAtomicSync } from "./atomicFile";
-import { readWfcdVersion, type WfcdItem } from "./bundledGameData";
+import { readWfcdVersion, type WfcdRelicReward } from "./bundledGameData";
 import { withScope } from "./logger";
 import { setDownloadedRelics } from "./relicService";
 import { userDataPath } from "./userDataPath";
@@ -35,7 +35,6 @@ const REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1000;
 // The deadline covers the body: the trimmed document for @wfcd/items 1.1276.6 is 4.9 MB.
 const FETCH_TIMEOUT_MS = 60_000;
 
-type WfcdRelicReward = NonNullable<WfcdItem["rewards"]>[number];
 type RewardItem = NonNullable<WfcdRelicReward["item"]>;
 
 interface RelicDataRow {

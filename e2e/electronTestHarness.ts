@@ -58,7 +58,9 @@ export async function launchElectronTestHarness(
     JSON.stringify(options.inventory ?? { Suits: [] }),
   );
   for (const [name, contents] of Object.entries(options.userDataFiles ?? {})) {
-    fs.writeFileSync(path.join(userData, name), JSON.stringify(contents));
+    const file = path.join(userData, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(contents));
   }
 
   return startHarness(sandboxDir, options, true);

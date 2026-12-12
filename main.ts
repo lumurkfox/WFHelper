@@ -615,7 +615,7 @@ const gameDataRebuild = createCoalescedTask(
 );
 
 function onWfcdFeedChanged(): void {
-  gameDataRebuild.request("WFCD feed");
+  gameDataRebuild.request("WFCD update");
 }
 
 function onWfcdFeedLiveChanged(live: boolean): void {
@@ -857,7 +857,7 @@ void app.whenReady().then(async () => {
     void rewardOcrOnnx.warmupRewardStripOnnx();
   }, 6000).unref();
 
-  // Keep feed parsing and the database rebuild off first paint.
+  // Keep WFCD parsing and the database rebuild off first paint.
   setTimeout(() => {
     if (isQuitting()) return;
     void wfcdFeedUpdate.startWfcdFeedUpdates(onWfcdFeedChanged, undefined, onWfcdFeedLiveChanged);

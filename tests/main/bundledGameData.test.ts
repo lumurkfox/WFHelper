@@ -182,6 +182,12 @@ describe("WFCD category overrides", () => {
     ["too short", JSON.stringify(Array(min - 1).fill(relic))],
     ["too long", JSON.stringify(Array(max + 1).fill(relic))],
     ["invalid uniqueName", JSON.stringify([...Array(min).fill(relic), { name: "Bad" }])],
+    ["empty uniqueName", JSON.stringify([...Array(min).fill(relic), { ...relic, uniqueName: "" }])],
+    [
+      "overlong uniqueName",
+      JSON.stringify([...Array(min).fill(relic), { ...relic, uniqueName: "a".repeat(257) }]),
+    ],
+    ["missing name", JSON.stringify([...Array(min).fill(relic), { uniqueName: relic.uniqueName }])],
     ["invalid name", JSON.stringify([...Array(min).fill(relic), { ...relic, name: 1 }])],
   ] as const)("warns once, clears and falls back for a %s override", (_, contents) => {
     const bundled = readWfcdItems(["Relics"]).map((row) => row.uniqueName);

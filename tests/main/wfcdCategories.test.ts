@@ -3,8 +3,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   WFCD_FEED_CATEGORIES,
-  WFCD_FEED_CATEGORY_MAX_BYTES,
-  WFCD_FEED_MAJOR,
   WFCD_FEED_MAX_STRING,
   WFCD_FEED_ROW_LIMITS,
   WFCD_ITEM_CATEGORIES,
@@ -12,8 +10,6 @@ import {
   isWfcdFeedCategory,
   trimWfcdCategory,
   trimWfcdRow,
-  type WfcdFeedCategoryEntry,
-  type WfcdFeedManifest,
 } from "../../config/shared/wfcdCategories";
 
 const DATA_DIR = path.join(process.cwd(), "node_modules", "@wfcd", "items", "data", "json");
@@ -34,19 +30,8 @@ describe("categories", () => {
     expect(isWfcdFeedCategory(7)).toBe(false);
   });
 
-  it("pins the shared constants and wire types", () => {
-    expect(WFCD_FEED_MAJOR).toBe(1);
+  it("pins the string length limit", () => {
     expect(WFCD_FEED_MAX_STRING).toBe(8192);
-    expect(WFCD_FEED_CATEGORY_MAX_BYTES).toBe(16 * 1024 * 1024);
-    const entry = { hash: "a".repeat(64), count: 1, bytes: 2, version: "1.0.0" };
-    const manifest = {
-      version: "1.0.0",
-      publishedAt: "2026-01-01T00:00:00Z",
-      generatedAt: "2026-01-02T00:00:00Z",
-      categories: { Mods: entry },
-    };
-    expect(entry satisfies WfcdFeedCategoryEntry).toBeTruthy();
-    expect(manifest satisfies WfcdFeedManifest).toBeTruthy();
   });
 });
 
@@ -82,6 +67,7 @@ describe("trimWfcdRow", () => {
   it("projects nested drops, components and rewards", () => {
     const out = trimWfcdRow({
       uniqueName: "/Lotus/Frame",
+      name: "Frame",
       drops: [
         { rarity: "Rare", chance: 0.1, location: "Here", type: "Blueprint", extra: 1 },
         "junk",
@@ -113,6 +99,7 @@ describe("trimWfcdRow", () => {
     });
     expect(out).toEqual({
       uniqueName: "/Lotus/Frame",
+      name: "Frame",
       drops: [{ location: "Here", type: "Blueprint", chance: 0.1, rarity: "Rare" }],
       components: [{ uniqueName: "/c", name: "Chassis", itemCount: 1, drops: [{ location: "L" }] }],
       rewards: [
@@ -134,38 +121,45 @@ describe("trimWfcdRow", () => {
   it("omits nested keys with the wrong shape", () => {
     const out = trimWfcdRow({
       uniqueName: "/x",
+      name: "x",
       drops: { location: "L" },
       components: "no",
       rewards: [{ item: [1], chance: 1 }],
     });
-    expect(out).toEqual({ uniqueName: "/x", rewards: [{ chance: 1 }] });
+    expect(out).toEqual({ uniqueName: "/x", name: "x", rewards: [{ chance: 1 }] });
   });
 
   it("returns null without a usable uniqueName", () => {
     expect(trimWfcdRow({ name: "x" })).toBeNull();
     expect(trimWfcdRow({ uniqueName: "", name: "x" })).toBeNull();
-    expect(trimWfcdRow({ uniqueName: 4 })).toBeNull();
-    expect(trimWfcdRow({ uniqueName: "a".repeat(257) })).toBeNull();
-    expect(trimWfcdRow({ uniqueName: "a".repeat(256) })).not.toBeNull();
+    expect(trimWfcdRow({ uniqueName: 4, name: "x" })).toBeNull();
+    expect(trimWfcdRow({ uniqueName: "a".repeat(257), name: "x" })).toBeNull();
+    expect(trimWfcdRow({ uniqueName: "a".repeat(256), name: "x" })).not.toBeNull();
     expect(trimWfcdRow(null)).toBeNull();
     expect(trimWfcdRow([])).toBeNull();
     expect(trimWfcdRow("x")).toBeNull();
   });
 
+  it("returns null without a string name", () => {
+    expect(trimWfcdRow({ uniqueName: "/x" })).toBeNull();
+    expect(trimWfcdRow({ uniqueName: "/x", name: 1 })).toBeNull();
+  });
+
   it("returns null when any kept string is too long", () => {
+    const row = { uniqueName: "/x", name: "x" };
     const long = "a".repeat(WFCD_FEED_MAX_STRING + 1);
-    expect(trimWfcdRow({ uniqueName: "/x", description: long })).toBeNull();
-    expect(trimWfcdRow({ uniqueName: "/x", tags: ["ok", long] })).toBeNull();
-    expect(trimWfcdRow({ uniqueName: "/x", drops: [{ location: long }] })).toBeNull();
-    expect(trimWfcdRow({ uniqueName: "/x", ignored: long })).not.toBeNull();
+    expect(trimWfcdRow({ ...row, description: long })).toBeNull();
+    expect(trimWfcdRow({ ...row, tags: ["ok", long] })).toBeNull();
+    expect(trimWfcdRow({ ...row, drops: [{ location: long }] })).toBeNull();
+    expect(trimWfcdRow({ ...row, ignored: long })).not.toBeNull();
     const edge = "a".repeat(WFCD_FEED_MAX_STRING);
-    expect(trimWfcdRow({ uniqueName: "/x", description: edge })).not.toBeNull();
+    expect(trimWfcdRow({ ...row, description: edge })).not.toBeNull();
   });
 
   it("omits non-primitive values under a plain key", () => {
     const out = trimWfcdRow({
       uniqueName: "/x",
-      name: { a: 1 },
+      name: "x",
       type: [[1]],
       description: [{ a: 1 }],
       tags: ["a", 1, null, false],
@@ -174,6 +168,7 @@ describe("trimWfcdRow", () => {
     });
     expect(out).toEqual({
       uniqueName: "/x",
+      name: "x",
       tags: ["a", 1, null, false],
       ducats: 10,
       masterable: false,
@@ -183,14 +178,18 @@ describe("trimWfcdRow", () => {
 
 describe("trimWfcdCategory", () => {
   const rows = (count: number) =>
-    Array.from({ length: count }, (_, index) => ({ uniqueName: `/Lotus/${index}`, extra: 1 }));
+    Array.from({ length: count }, (_, index) => ({
+      uniqueName: `/Lotus/${index}`,
+      name: "Odonata",
+      extra: 1,
+    }));
 
   it("trims rows and counts the dropped ones", () => {
     const { min } = WFCD_FEED_ROW_LIMITS.Archwing;
     const result = trimWfcdCategory("Archwing", [...rows(min), { name: "no id" }]);
     expect(result?.rows).toHaveLength(min);
     expect(result?.dropped).toBe(1);
-    expect(result?.rows[0]).toEqual({ uniqueName: "/Lotus/0" });
+    expect(result?.rows[0]).toEqual({ uniqueName: "/Lotus/0", name: "Odonata" });
   });
 
   it("enforces the per-category limits", () => {

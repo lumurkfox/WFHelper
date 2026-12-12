@@ -1,10 +1,9 @@
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { trimWfcdCategory } from "../../config/shared/wfcdCategories";
+import { wfcdRelicRelease } from "../fixtures/wfcdRelicRelease";
 import { readWfcdItems } from "../../services/bundledGameData";
 import { isNewerVersion, validateRelicDataDoc } from "../../services/relicDataUpdate";
 import { verifyAndStoreWfcdCategory } from "../../services/wfcdFeedVerify";
@@ -456,8 +455,8 @@ describe("relic data updates", () => {
   );
 });
 
-it("switches from the legacy route to feed relics and back when the manifest returns 404", async () => {
-  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+it("retires legacy relics and keeps the jsDelivr release after a 404", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   vi.stubEnv("VITE_WFM_BACKEND_URL", "https://feed.test");
   const { update, relics } = await freshModules();
   const feed = await import("../../services/wfcdFeedUpdate");
@@ -470,25 +469,17 @@ it("switches from the legacy route to feed relics and back when the manifest ret
     name: "Axi Z98 Intact",
     uniqueName: INVENTED_RELIC.uniqueName.replace("Z99", "Z98"),
   };
-  const { rows } = trimWfcdCategory("Relics", [...readWfcdItems(["Relics"]), feedOnly])!;
-  const hash = createHash("sha256").update(JSON.stringify(rows)).digest("hex");
-  const entry = { hash, count: rows.length, version: "1.1278.0" };
-  let manifestStatus = 404;
+  const version = "1.1278.0";
+  const routes = wfcdRelicRelease(version, feedOnly, state.bundledVersion!);
+  let status = 200;
   const request = vi.fn(async (url: string, init?: FetchInit) => {
-    switch (new URL(url).pathname) {
-      case "/v1/wfcd/manifest":
-        return manifestStatus === 200
-          ? Response.json({ ok: true, version: entry.version, categories: { Relics: entry } })
-          : new Response(null, { status: manifestStatus });
-      case "/v1/wfcd/Relics":
-        return Response.json({ ok: true, category: "Relics", rows, ...entry });
-      case "/v1/wfcd-relics":
-        return new Headers(init?.headers).has("If-None-Match")
-          ? new Response(null, { status: 304 })
-          : Response.json(legacy, { headers: { etag: '"legacy"' } });
-      default:
-        throw new Error(`Unexpected request: ${url}`);
+    if (url === "https://feed.test/v1/wfcd-relics") {
+      return new Headers(init?.headers).has("If-None-Match")
+        ? new Response(null, { status: 304 })
+        : Response.json(legacy, { headers: { etag: '"legacy"' } });
     }
+    if (!routes.has(url)) throw new Error("Unexpected request: " + url);
+    return status === 200 ? Response.json(routes.get(url)) : new Response(null, { status });
   });
   vi.stubGlobal("fetch", request);
   const legacyPolls = () =>
@@ -508,16 +499,16 @@ it("switches from the legacy route to feed relics and back when the manifest ret
         relics.invalidateRelicDatabase();
         onRelicDataUpdated();
       },
-      async (text, job) => verifyAndStoreWfcdCategory(text, job),
+      async (bytes, job) => verifyAndStoreWfcdCategory(bytes, job),
       onLive,
     );
-  const poll = async (status: number) => {
-    manifestStatus = status;
+  const poll = async () => {
     vi.advanceTimersByTime(interval);
     await startFeed();
   };
 
   try {
+    const firstSeen = new Date().toISOString();
     feed.applyCachedWfcdCategories();
     await startFeed();
     await legacyRun;
@@ -526,22 +517,27 @@ it("switches from the legacy route to feed relics and back when the manifest ret
     expect(relics.getRelicDataInfo().version).toBe(legacy.version);
     expect(relics.getRelicDatabase().groups["Axi Z99"]).toBeDefined();
 
-    await poll(200);
+    vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000);
+    await poll();
     expect(fs.existsSync(cacheFile())).toBe(false);
-    expect(relics.getRelicDataInfo().version).toBe(entry.version);
+    expect(relics.getRelicDataInfo()).toEqual({
+      version,
+      source: "downloaded",
+      publishedAt: firstSeen,
+    });
     expect(relics.getRelicDatabase().groups["Axi Z98"]).toBeDefined();
     expect(relics.getRelicDatabase().groups["Axi Z99"]).toBeUndefined();
     const before = legacyPolls();
-    await poll(200);
+    await poll();
     expect(legacyPolls()).toBe(before);
 
-    await poll(404);
-    await legacyRun;
-    expect(legacyPolls()).toBe(before + 1);
-    expect(fs.existsSync(cacheFile())).toBe(true);
-    expect(relics.getRelicDataInfo().version).toBe(legacy.version);
-    expect(relics.getRelicDatabase().groups["Axi Z99"]).toBeDefined();
-    expect(relics.getRelicDatabase().groups["Axi Z98"]).toBeUndefined();
+    status = 404;
+    await poll();
+    expect(legacyPolls()).toBe(before);
+    expect(fs.existsSync(cacheFile())).toBe(false);
+    expect(relics.getRelicDataInfo().version).toBe(version);
+    expect(relics.getRelicDatabase().groups["Axi Z98"]).toBeDefined();
+    expect(relics.getRelicDatabase().groups["Axi Z99"]).toBeUndefined();
   } finally {
     feed.stopWfcdFeedUpdates();
     update.stopRelicDataUpdates();

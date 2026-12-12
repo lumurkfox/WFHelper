@@ -1,10 +1,6 @@
-import { createHash } from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
-
 import { expect, test } from "@playwright/test";
 
-import { trimWfcdCategory } from "../config/shared/wfcdCategories";
+import { wfcdRelicRelease } from "../tests/fixtures/wfcdRelicRelease";
 import {
   closeElectronTestHarness,
   launchElectronTestHarness,
@@ -17,13 +13,9 @@ import { createOfflineScenario } from "./offlineScenario";
 const INVENTED_RELIC = "/Lotus/Types/Game/Projections/T4VoidProjectionZetaPrimeZ99Bronze";
 const DOWNLOADED_VERSION = "1.1299.0";
 
-function relicFeed() {
-  const dataDir = path.join(process.cwd(), "node_modules", "@wfcd", "items", "data", "json");
-  const bundled: unknown = JSON.parse(fs.readFileSync(path.join(dataDir, "Relics.json"), "utf8"));
-  const trimmed = trimWfcdCategory("Relics", bundled);
-  if (!trimmed) throw new Error("Invalid bundled Relics fixture");
-  const { rows } = trimmed;
-  rows.push({
+test("newer downloaded relic data shows a relic the bundle lacks", async () => {
+  test.setTimeout(180_000);
+  const routes = wfcdRelicRelease(DOWNLOADED_VERSION, {
     uniqueName: INVENTED_RELIC,
     name: "Axi Z99 Intact",
     vaulted: false,
@@ -39,36 +31,12 @@ function relicFeed() {
       },
     ],
   });
-  const data = JSON.stringify(rows);
-  const hash = createHash("sha256").update(data).digest("hex");
-  const count = rows.length;
-  const entry = { hash, count, bytes: Buffer.byteLength(data), version: DOWNLOADED_VERSION };
-  return {
-    manifest: {
-      ok: true,
-      version: DOWNLOADED_VERSION,
-      publishedAt: "2026-09-20T08:00:00.000Z",
-      generatedAt: "2026-09-20T08:05:00.000Z",
-      categories: { Relics: entry },
-    },
-    category: { ok: true, category: "Relics", hash, count, rows },
-  };
-}
-
-test("newer downloaded relic data shows a relic the bundle lacks", async () => {
-  test.setTimeout(180_000);
-  const { manifest, category } = relicFeed();
   const scenario = createOfflineScenario("world-darvo", [
-    {
-      pattern: "^https://api\\.wfhelper\\.com/v1/wfcd/manifest$",
+    ...Array.from(routes, ([url, body]) => ({
+      pattern: "^" + url.replace(/[.?]/g, "\\$&") + "$",
       status: 200,
-      body: manifest,
-    },
-    {
-      pattern: `^https://api\\.wfhelper\\.com/v1/wfcd/Relics\\?h=${category.hash}$`,
-      status: 200,
-      body: category,
-    },
+      body,
+    })),
     // Settings > About asks for its supporters panel.
     {
       pattern: "^https://api\\.wfhelper\\.com/v1/supporters(?:\\?|$)",
@@ -80,6 +48,13 @@ test("newer downloaded relic data shows a relic the bundle lacks", async () => {
   try {
     harness = await launchElectronTestHarness("wfh-relic-data-", {
       ...scenario,
+      userDataFiles: {
+        "wfcd-feed/index.json": {
+          version: null,
+          categories: {},
+          pending: { version: DOWNLOADED_VERSION, seenAt: scenario.now - 25 * 60 * 60 * 1000 },
+        },
+      },
       inventory: { Suits: [], LevelKeys: [{ ItemType: INVENTED_RELIC, ItemCount: 2 }] },
     });
     const { page } = harness;
