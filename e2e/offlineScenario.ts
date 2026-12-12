@@ -136,7 +136,7 @@ export function createOfflineScenario(
       { pattern: "^https://browse\\.wf/arbys\\.txt$", status: 503, body: {} },
       {
         pattern:
-          "^https://api\\.wfhelper\\.com/v1/(?:snapshot|baro-history|bootstrap|wfm-items|adversary-vendors|nightwave-offerings|wfcd-relics)(?:\\?|$)",
+          "^https://api\\.wfhelper\\.com/v1/(?:snapshot|baro-history|bootstrap|wfm-items|adversary-vendors|nightwave-offerings|wfcd/manifest)(?:\\?|$)",
         status: 503,
         body: { error: "fixture_unavailable" },
       },

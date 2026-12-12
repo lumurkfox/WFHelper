@@ -1,5 +1,10 @@
 import { withScope } from "./logger";
-import { readWfcdItems, readWfcdVersion, type WfcdItem } from "./bundledGameData";
+import {
+  getWfcdCategoryOverride,
+  readWfcdItems,
+  readWfcdVersion,
+  type WfcdItem,
+} from "./bundledGameData";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { normalizeDucats } from "../config/shared/numeric";
 import { normalizeWfmSlug } from "../config/shared/wfm";
@@ -67,26 +72,7 @@ interface RelicRewardItem {
   vaulted: boolean;
 }
 
-/** A relic as @wfcd/items ships it, or as the backend's trimmed copy of it carries it. */
-type RelicSourceRow = Pick<
-  WfcdItem,
-  "uniqueName" | "name" | "vaulted" | "imageName" | "drops" | "rewards"
-> & { dropCount?: number };
-
-interface DownloadedRelics {
-  version: string;
-  publishedAt: string | null;
-  relics: readonly RelicSourceRow[];
-}
-
 let _db: RelicDatabase | null = null;
-let _downloaded: DownloadedRelics | null = null;
-
-/** Rebuilds from these rows on the next read instead of the bundled package; null goes back to it. */
-export function setDownloadedRelics(data: DownloadedRelics | null): void {
-  _downloaded = data;
-  invalidateRelicDatabase();
-}
 
 /** Drops the cached database so the next read rebuilds it, e.g. after the DE overlay changes. */
 export function invalidateRelicDatabase(): void {
@@ -94,11 +80,12 @@ export function invalidateRelicDatabase(): void {
 }
 
 export function getRelicDataInfo(): RelicDataInfo {
-  if (_downloaded) {
+  const override = getWfcdCategoryOverride("Relics");
+  if (override) {
     return {
-      version: _downloaded.version,
+      version: override.version,
       source: "downloaded",
-      publishedAt: _downloaded.publishedAt,
+      publishedAt: override.publishedAt,
     };
   }
   return { version: readWfcdVersion(), source: "bundled", publishedAt: null };
@@ -155,8 +142,7 @@ function rewardItemUniqueName(
   return lookupItemByNameOrSlug(name, rawSlug)?.uniqueName ?? null;
 }
 
-function readRelicRows(): readonly RelicSourceRow[] | null {
-  if (_downloaded) return _downloaded.relics;
+function readRelicRows(): readonly WfcdItem[] | null {
   try {
     const relics = readWfcdItems(["Relics"]);
     if (relics.length === 0) throw new Error("Relics.json is missing or empty");

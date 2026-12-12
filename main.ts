@@ -81,7 +81,7 @@ import * as wfmCatalog from "./services/wfmCatalog";
 import * as wfmSession from "./services/wfmSession";
 import * as wfmPresence from "./services/wfmPresence";
 import * as relicService from "./services/relicService";
-import * as relicDataUpdate from "./services/relicDataUpdate";
+import * as wfcdFeedUpdate from "./services/wfcdFeedUpdate";
 import * as eeLogMonitor from "./services/eeLogMonitor";
 import * as rewardScanner from "./services/rewardScanner";
 import * as rewardOcrOnnx from "./services/rewardOcrOnnx";
@@ -575,8 +575,26 @@ function registerIpcHandlers(profileStage: ProfileStage): void {
   profileStage("ipc:register", ipcRegisterStart);
 }
 
+function rebuildGameData(source: string): void {
+  itemDb.buildDatabase();
+  popoutIpc.broadcastToRenderers(ITEM_DB_UPDATED);
+  log.info(`[ItemDB] Rebuilt with refreshed ${source}`);
+  // Relics and their reward names depend on both sources.
+  relicService.invalidateRelicDatabase();
+  onRelicDataUpdated();
+}
+
+function onWfcdFeedChanged(): void {
+  rebuildGameData("WFCD feed");
+}
+
 function initDataSources(profileStage: ProfileStage): void {
   const itemDbStart = Date.now();
+  try {
+    wfcdFeedUpdate.applyCachedWfcdCategories();
+  } catch (err) {
+    log.error("[ItemDB] Failed to apply cached WFCD categories:", err);
+  }
   publicExportSource.loadOverlayFromDisk();
   setLiveNodeNames(publicExportSource.getLiveRegions());
   itemDb.buildDatabase();
@@ -588,14 +606,7 @@ function initDataSources(profileStage: ProfileStage): void {
     .then(({ changed }) => {
       const named = setLiveNodeNames(publicExportSource.getLiveRegions());
       if (named) log.info(`[Regions] ${named} node(s) named from DE's live export`);
-      if (changed) {
-        itemDb.buildDatabase();
-        popoutIpc.broadcastToRenderers(ITEM_DB_UPDATED);
-        log.info("[ItemDB] Rebuilt with refreshed DE public export");
-        // DE-only relics and reward names come from the same overlay and item DB.
-        relicService.invalidateRelicDatabase();
-        onRelicDataUpdated();
-      }
+      if (changed) rebuildGameData("DE public export");
     })
     .catch((err: Error) => log.error("[ItemDB] DE public export refresh failed:", err));
 
@@ -807,10 +818,10 @@ void app.whenReady().then(async () => {
     void rewardOcrOnnx.warmupRewardStripOnnx();
   }, 6000).unref();
 
-  // Newer relic data replaces the bundled relics; the 4.9 MB parse stays off first paint.
+  // Keep feed parsing and the database rebuild off first paint.
   setTimeout(() => {
     if (isQuitting()) return;
-    void relicDataUpdate.startRelicDataUpdates(onRelicDataUpdated);
+    void wfcdFeedUpdate.startWfcdFeedUpdates(onWfcdFeedChanged);
   }, 5000).unref();
 
   initGameMonitoring(profileStage);
@@ -898,7 +909,7 @@ app.on("before-quit", (event) => {
   eeLogMonitor.stopWatching();
   missionRewardsIpc.stop();
   marketAlerts.stopMarketAlerts();
-  relicDataUpdate.stopRelicDataUpdates();
+  wfcdFeedUpdate.stopWfcdFeedUpdates();
   stopOverlayHotkeyGate();
   stopWarframeLifecycle();
   overlayIpc.unregisterOverlayHotkey();

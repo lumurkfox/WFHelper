@@ -18,7 +18,7 @@ const PEP_EXPORT_NAME = /^Export[A-Za-z]+$/;
 const PEP_LOCALE = /^[a-z]{2}$/;
 const WFCD_CATEGORY = /^[A-Za-z-]+$/;
 
-export interface WfcdRelicReward {
+interface WfcdRelicReward {
   chance?: number;
   rarity?: string;
   item?: {
