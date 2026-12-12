@@ -79,7 +79,10 @@ function watcherTaskName(): string {
 }
 
 /** conhost --headless allocates no console; powershell.exe alone paints one until
- *  -WindowStyle Hidden applies, and Windows Terminal ignores that switch entirely. */
+ *  -WindowStyle Hidden applies, and Windows Terminal ignores that switch entirely.
+ *  Instances run in parallel because the app also runs this task to start the watcher:
+ *  a watcher retiring after an update would otherwise swallow that run, and the
+ *  script's own mutex already keeps a single watcher active. */
 function watcherTaskXml(powershell: string, watcherArgs: string[]): string {
   const user = escapeXml(taskUserId());
   const command = escapeXml(conhostPath());
@@ -102,7 +105,7 @@ function watcherTaskXml(powershell: string, watcherArgs: string[]): string {
     </Principal>
   </Principals>
   <Settings>
-    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <AllowHardTerminate>true</AllowHardTerminate>
@@ -206,6 +209,35 @@ async function apply(nextEnabled: boolean): Promise<void> {
       throw new Error(`Windows refused the sign-in task: ${created.output || "unknown error"}`);
     }
   };
+  const startWatcher = async (): Promise<void> => {
+    if (!process.env.WFHELPER_USER_DATA) {
+      // The app's own child cannot host the watcher: conhost --headless exits at once
+      // when its standard handles are null, as they are for a detached child, and an
+      // attached powershell.exe dies with the app (Node's kill-on-close job). Task
+      // Scheduler runs the sign-in task's command outside the app, as at sign-in.
+      const started = await runSchtasks(["/Run", "/TN", watcherTaskName()]);
+      // The task is registered, so a refused run is not a failed enable: keep it for sign-in.
+      if (!started.ok) {
+        log.warn(
+          `Could not start the watcher now; it will start at the next Windows sign-in: ${started.output || "unknown error"}`,
+        );
+      }
+      return;
+    }
+    // A sandbox registers no task, so its launch is only observed, never hosted.
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(conhostPath(), ["--headless", powershell, ...args], {
+        windowsHide: true,
+        detached: true,
+        stdio: "ignore",
+      });
+      child.once("error", reject);
+      child.once("spawn", () => {
+        child.unref();
+        resolve();
+      });
+    });
+  };
   const previous = fs.existsSync(configFile) ? fs.readFileSync(configFile, "utf8") : null;
   const previousScript = fs.existsSync(scriptFile) ? fs.readFileSync(scriptFile, "utf8") : null;
   try {
@@ -234,22 +266,8 @@ async function apply(nextEnabled: boolean): Promise<void> {
       writeFileAtomicSync(configFile, JSON.stringify({ enabled: false }));
     }
     await register(nextEnabled);
-    if (nextEnabled) {
-      await new Promise<void>((resolve, reject) => {
-        // A detached powershell.exe exits in about 100 ms without running, and an attached
-        // one dies with the app (Node's kill-on-close job); conhost survives and hosts it.
-        const child = spawn(conhostPath(), ["--headless", powershell, ...args], {
-          windowsHide: true,
-          detached: true,
-          stdio: "ignore",
-        });
-        child.once("error", reject);
-        child.once("spawn", () => {
-          child.unref();
-          resolve();
-        });
-      });
-    } else {
+    if (nextEnabled) await startWatcher();
+    else {
       fs.rmSync(scriptFile, { force: true });
       fs.rmSync(configFile, { force: true });
     }

@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   spawn: vi.fn(),
   execFile: vi.fn(),
   schtasksFails: false,
+  runFails: false,
   deleteFails: false,
   taskMissing: false,
   warn: vi.fn(),
@@ -112,6 +113,7 @@ beforeEach(async () => {
   h.spawnError = false;
   h.failWrite = false;
   h.schtasksFails = false;
+  h.runFails = false;
   h.deleteFails = false;
   h.taskMissing = false;
   h.execFile.mockImplementation(
@@ -123,6 +125,7 @@ beforeEach(async () => {
     ) => {
       let stderr = "";
       if (h.schtasksFails && args.includes("/Create")) stderr = "ERROR: Access is denied.";
+      else if (h.runFails && args.includes("/Run")) stderr = "ERROR: Access is denied.";
       else if (h.taskMissing && args.includes("/Query")) {
         stderr = "FEHLER: Das System kann die Datei nicht finden.";
       } else if (h.deleteFails && args.includes("/Delete")) stderr = "ERROR: Access is denied.";
@@ -197,7 +200,7 @@ describe("Warframe lifecycle", () => {
     );
   });
 
-  it("enables an app-owned hidden watcher and registers sign-in startup", async () => {
+  it("registers sign-in startup and starts the watcher through that task", async () => {
     await lifecycle.configureWarframeLifecycle(true);
     expect(JSON.parse(h.files.get(configPath)!)).toMatchObject({
       enabled: true,
@@ -207,13 +210,6 @@ describe("Warframe lifecycle", () => {
       appPid: process.pid,
       exitGraceMs: 10_000,
     });
-    // A detached powershell.exe exits at once without running the watcher.
-    expect(h.spawn).toHaveBeenCalledWith(
-      expect.stringContaining("conhost.exe"),
-      expect.arrayContaining(["--headless", "-WindowStyle", "Hidden", "-ConfigPath", configPath]),
-      { windowsHide: true, detached: true, stdio: "ignore" },
-    );
-    expect(h.spawn.mock.calls[0]?.[1]?.[1]).toContain("powershell.exe");
     expect(h.login).toHaveBeenCalledWith({
       name: LEGACY_TASK,
       openAtLogin: false,
@@ -224,16 +220,36 @@ describe("Warframe lifecycle", () => {
       { windowsHide: true, encoding: "utf8" },
       expect.any(Function),
     );
+    // conhost --headless exits at once as the app's detached child, so Task Scheduler
+    // starts the watcher, after the task carries this run's arguments.
+    expect(h.spawn).not.toHaveBeenCalled();
+    const calls = schtasksCalls();
+    const created = calls.findIndex((args) => args.startsWith(`/Create /TN ${USER_TASK} `));
+    expect(calls.indexOf(`/Run /TN ${USER_TASK}`)).toBeGreaterThan(created);
     const xml = Buffer.from(h.files.get(taskPath)! as unknown as Uint8Array).toString("utf16le");
     expect(xml).toContain('encoding="UTF-16"');
     expect(xml).toContain("<UserId>");
     expect(xml).toContain("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>");
+    expect(xml).toContain("<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>");
     expect(xml).toMatch(/<Command>[^<]*conhost\.exe<\/Command>/);
     expect(xml).toContain("--headless");
+    expect(xml).toContain("-WindowStyle Hidden");
     expect(xml).toContain(escapeForXml(configPath));
-    expect(h.unref).toHaveBeenCalledOnce();
     await lifecycle.configureWarframeLifecycle(true);
-    expect(h.spawn).toHaveBeenCalledOnce();
+    expect(schtasksCalls().filter((args) => args === `/Run /TN ${USER_TASK}`)).toHaveLength(1);
+  });
+
+  it("starts a sandbox watcher as a hidden child, never through a task", async () => {
+    vi.stubEnv("WFHELPER_USER_DATA", "C:\\sandbox");
+    await lifecycle.configureWarframeLifecycle(true);
+    expect(h.spawn).toHaveBeenCalledWith(
+      expect.stringContaining("conhost.exe"),
+      expect.arrayContaining(["--headless", "-WindowStyle", "Hidden", "-ConfigPath", configPath]),
+      { windowsHide: true, detached: true, stdio: "ignore" },
+    );
+    expect(h.spawn.mock.calls[0]?.[1]?.[1]).toContain("powershell.exe");
+    expect(h.unref).toHaveBeenCalledOnce();
+    expect(h.execFile).not.toHaveBeenCalled();
   });
 
   it("never registers a sandbox launch at Windows sign-in", async () => {
@@ -453,7 +469,7 @@ describe("Warframe lifecycle", () => {
     expect(h.files.has(taskPath)).toBe(false);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(quit).not.toHaveBeenCalled();
-    expect(h.spawn).toHaveBeenCalledOnce();
+    expect(schtasksCalls().filter((args) => args === `/Run /TN ${USER_TASK}`)).toHaveLength(1);
   });
 
   it("can disable after its configuration file was removed", async () => {
@@ -529,9 +545,10 @@ describe("Warframe lifecycle", () => {
       executable: process.execPath,
       appPid: process.pid,
     });
-    expect(h.spawn.mock.calls[0][1]).toEqual(
-      expect.arrayContaining(["-ExpectedExecutable", process.execPath]),
-    );
+    const xml = Buffer.from(h.files.get(taskPath)! as unknown as Uint8Array).toString("utf16le");
+    const expected = process.execPath.includes(" ") ? `"${process.execPath}"` : process.execPath;
+    expect(xml).toContain(`-ExpectedExecutable ${escapeForXml(expected)}`);
+    expect(schtasksCalls()).toContain(`/Run /TN ${USER_TASK}`);
   });
 
   it("removes an orphaned watcher script while disabled", async () => {
@@ -550,15 +567,32 @@ describe("Warframe lifecycle", () => {
   ])("rolls back a %s failure and permits retry", async (failure, message) => {
     h.files.set(configPath, '{"enabled":false,"revision":"old"}');
     if (failure === "write") h.failWrite = true;
-    else if (failure === "spawn") h.spawnError = true;
-    else h.schtasksFails = true;
+    else if (failure === "spawn") {
+      vi.stubEnv("WFHELPER_USER_DATA", "C:\\sandbox");
+      h.spawnError = true;
+    } else h.schtasksFails = true;
     await expect(lifecycle.configureWarframeLifecycle(true)).rejects.toThrow(message);
     expect(h.files.get(configPath)).toBe('{"enabled":false,"revision":"old"}');
-    expect(h.login).toHaveBeenLastCalledWith(expect.objectContaining({ openAtLogin: false }));
+    if (failure !== "spawn") {
+      expect(h.login).toHaveBeenLastCalledWith(expect.objectContaining({ openAtLogin: false }));
+    }
     h.spawnError = false;
     h.schtasksFails = false;
+    h.runFails = false;
     await lifecycle.configureWarframeLifecycle(true);
     expect(JSON.parse(h.files.get(configPath)!)).toMatchObject({ enabled: true });
+  });
+
+  it("keeps the sign-in task when Windows refuses to run it on a cold start", async () => {
+    h.files.set(configPath, JSON.stringify({ enabled: true, revision: "old" }));
+    h.runFails = true;
+
+    await expect(lifecycle.configureWarframeLifecycle(true)).resolves.toBeUndefined();
+
+    expect(schtasksCalls()).not.toContain(`/Delete /TN ${USER_TASK} /F`);
+    expect(JSON.parse(h.files.get(configPath)!)).toMatchObject({ enabled: true });
+    expect(h.files.has(taskPath)).toBe(true);
+    expect(h.warn).toHaveBeenCalledWith(expect.stringContaining("Access is denied"));
   });
 
   it("reports the original failure when re-registering the task also fails", async () => {
