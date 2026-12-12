@@ -615,7 +615,7 @@ function onWfcdFeedLiveChanged(live: boolean): void {
   if (!live) {
     void relicDataUpdate.startRelicDataUpdates(onRelicDataUpdated);
   } else if (relicDataUpdate.retireRelicDataUpdates()) {
-    onRelicDataUpdated();
+    gameDataRebuild.request("relic fallback retired");
   }
 }
 
