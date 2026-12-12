@@ -27,7 +27,7 @@ import {
 } from './wfcdRelics';
 
 // The invocation shares one 1000 ms CPU budget across every cron stage, so a tick does one of:
-// record a build, build categories up to this much raw JSON, or nothing.
+// record a build, build categories up to this much raw JSON, check the release and publish, or nothing.
 const TICK_RAW_BUDGET_BYTES = 6 * 1024 * 1024;
 const RETIRE_AFTER_MS = 48 * 60 * 60 * 1000;
 const PURGES_PER_TICK = 20;
@@ -183,27 +183,58 @@ async function guardCrash(env: Env, build: Build): Promise<'single' | 'gave_up' 
 	return single ? 'single' : 'normal';
 }
 
+/** The entries a publish would serve: this build's categories, else the manifest's last good ones. */
+function composeEntries(build: Build, manifest: WfcdFeedManifest | null): Entries {
+	const entries: Entries = {};
+	for (const category of WFCD_FEED_CATEGORIES) {
+		const entry = build.done[category] ?? manifest?.categories[category];
+		if (entry) entries[category] = entry;
+	}
+	return entries;
+}
+
+// Run before the manifest is replaced, and saved with the state of an earlier tick, so a failed later
+// write cannot lose the hashes to delete. Purging skips any doc the manifest still names.
+function retireSuperseded(state: State, entries: Entries, manifest: WfcdFeedManifest | null, now: number): void {
+	const live = new Set(WFCD_FEED_CATEGORIES.flatMap((category) => (entries[category] ? [docKey(category, entries[category].hash)] : [])));
+	for (const category of WFCD_FEED_CATEGORIES) {
+		const old = manifest?.categories[category];
+		const key = old && docKey(category, old.hash);
+		if (!key || live.has(key)) continue;
+		const known = state.retired.find((item) => item.key === key);
+		if (known) known.at = now;
+		else state.retired.push({ key, at: now });
+	}
+	state.retired = state.retired.filter((item) => !live.has(item.key));
+}
+
 async function runBuild(env: Env, state: State, build: Build, manifest: WfcdFeedManifest | null, now: number): Promise<Result> {
 	const guard = await guardCrash(env, build);
 	const meter = { raw: 0 };
-	let threw = false;
-	while (guard !== 'gave_up' && !threw && build.pending.length && meter.raw < TICK_RAW_BUDGET_BYTES) {
+	let ended = guard === 'gave_up';
+	while (!ended && build.pending.length && meter.raw < TICK_RAW_BUDGET_BYTES) {
 		const category = build.pending.shift() as Category;
 		try {
 			const built = await buildCategory(env, category, build.version, meter, manifest?.categories[category]);
 			if (built.entry) {
 				build.done[category] = built.entry;
 				build.dropped += built.dropped ?? 0;
-			} else fail(build, category, built.error ?? 'wfcd_invalid', `jsdelivr:${category}`);
+			} else {
+				fail(build, category, built.error ?? 'wfcd_invalid', `jsdelivr:${category}`);
+				// A body that failed to read may have cost a lot of CPU before it failed, and the meter cannot see it.
+				if (built.error === 'wfcd_unavailable') ended = true;
+			}
 		} catch (err) {
 			// A rejected write usually means KV is refusing writes, so the rest waits for another tick.
-			threw = true;
+			ended = true;
 			build.failed.push(category);
 			logEvent({ type: 'error', route: ROUTE, status: 500, error: err instanceof Error ? err.message : 'unknown_error', source: category });
 		}
 		if (guard === 'single') break;
 	}
-	return build.pending.length ? 'building' : publish(env, state, build, manifest, now);
+	// The publish waits for its own tick, which checks the release again; the superseded docs are recorded now.
+	if (!build.pending.length && Object.keys(build.done).length) retireSuperseded(state, composeEntries(build, manifest), manifest, now);
+	return 'building';
 }
 
 // Docs are stored before the manifest names them. A failed category keeps its last good entry, and
@@ -212,11 +243,7 @@ async function publish(env: Env, state: State, build: Build, manifest: WfcdFeedM
 	delete state.build;
 	const doneCount = Object.keys(build.done).length;
 	if (!doneCount) return 'failed';
-	const categories: Entries = {};
-	for (const category of WFCD_FEED_CATEGORIES) {
-		const entry = build.done[category] ?? manifest?.categories[category];
-		if (entry) categories[category] = entry;
-	}
+	const categories = composeEntries(build, manifest);
 	const value = JSON.stringify({
 		version: build.version,
 		publishedAt: build.publishedAt,
@@ -224,20 +251,25 @@ async function publish(env: Env, state: State, build: Build, manifest: WfcdFeedM
 		categories,
 	});
 	const etag = `"m-${await sha256Hex(value)}"`;
+	retireSuperseded(state, categories, manifest, now);
 	await env.ITEM_META.put(WFCD_FEED_MANIFEST_KEY, value, { metadata: { etag } });
-
-	const live = new Set(
-		WFCD_FEED_CATEGORIES.flatMap((category) => (categories[category] ? [docKey(category, categories[category].hash)] : [])),
-	);
-	const known = new Set(state.retired.map((item) => item.key));
-	for (const category of WFCD_FEED_CATEGORIES) {
-		const old = manifest?.categories[category];
-		const key = old && docKey(category, old.hash);
-		if (key && !live.has(key) && !known.has(key)) state.retired.push({ key, at: now });
-	}
-	state.retired = state.retired.filter((item) => !live.has(item.key));
 	logEvent({ type: 'cron', route: ROUTE, status: 200, count: doneCount, dropped: build.dropped, failed: build.failed.length });
 	return 'built';
+}
+
+function startBuild(
+	state: State,
+	release: { version: string; publishedAt: string },
+	manifest: WfcdFeedManifest | null,
+	now: number,
+): Result {
+	// Same release: only categories an earlier build missed or failed. Another release: all of them.
+	const pending = WFCD_FEED_CATEGORIES.filter(
+		(category) => !manifest || release.version !== manifest.version || manifest.categories[category]?.version !== manifest.version,
+	);
+	if (!pending.length) return 'unchanged';
+	state.build = { ...release, startedAt: now, pending, done: {}, failed: [], dropped: 0 };
+	return 'building';
 }
 
 async function checkRelease(env: Env, state: State, manifest: WfcdFeedManifest | null, now: number): Promise<Result> {
@@ -248,15 +280,39 @@ async function checkRelease(env: Env, state: State, manifest: WfcdFeedManifest |
 		logEvent({ type: 'cron', route: ROUTE, status: 204, error: 'wfcd_unavailable', source: 'registry' });
 		return 'failed';
 	}
-	const { release } = newest;
-	if (!release) return 'unchanged';
-	// Same release: only categories an earlier build missed or failed. Another release: all of them.
-	const pending = WFCD_FEED_CATEGORIES.filter(
-		(category) => !manifest || release.version !== manifest.version || manifest.categories[category]?.version !== manifest.version,
+	return newest.release ? startBuild(state, newest.release, manifest, now) : 'unchanged';
+}
+
+// A build spans several ticks, so npm may have withdrawn its release since it started. The registry is
+// checked again on a tick of its own before anything is published. The finished build is published only
+// when its release is still the one npm offers: a withdrawn release is dropped, and so is a build that
+// a newer release has overtaken, because the packument cannot say which of those two it is without
+// reading more of it. Either way the manifest stays and the build restarts from the offered release.
+async function finishBuild(env: Env, state: State, build: Build, manifest: WfcdFeedManifest | null, now: number): Promise<Result> {
+	if (!Object.keys(build.done).length) return publish(env, state, build, manifest, now);
+	const minAgeMs = getWorkerConfig(env).wfcdReleaseAgeHours * 60 * 60 * 1000;
+	const newest = await fetchNewestRelease(now, minAgeMs, WFCD_FEED_MAJOR);
+	if (!newest) {
+		logEvent({ type: 'cron', route: ROUTE, status: 204, error: 'wfcd_unavailable', source: 'registry' });
+		return 'failed';
+	}
+	if (newest.release?.version === build.version) return publish(env, state, build, manifest, now);
+
+	logEvent({ type: 'cron', route: ROUTE, status: 204, error: 'wfcd_release_changed', source: build.version });
+	delete state.build;
+	// The manifest stays, so its docs are not superseded after all; the abandoned build's other docs are.
+	const held = new Set(
+		WFCD_FEED_CATEGORIES.flatMap((category) =>
+			manifest?.categories[category] ? [docKey(category, manifest.categories[category].hash)] : [],
+		),
 	);
-	if (!pending.length) return 'unchanged';
-	state.build = { ...release, startedAt: now, pending, done: {}, failed: [], dropped: 0 };
-	return 'building';
+	state.retired = state.retired.filter((item) => !held.has(item.key));
+	for (const category of WFCD_FEED_CATEGORIES) {
+		const entry = build.done[category];
+		const key = entry && docKey(category, entry.hash);
+		if (key && !held.has(key) && !state.retired.some((item) => item.key === key)) state.retired.push({ key, at: now });
+	}
+	return newest.release ? startBuild(state, newest.release, manifest, now) : 'unchanged';
 }
 
 /**
@@ -284,7 +340,9 @@ export async function refreshWfcdFeed(env: Env, options: { now?: number; force?:
 	let result: Result = 'skipped';
 	let dirty = expired.length > 0;
 	if (state.build) {
-		result = await runBuild(env, state, state.build, manifest, now);
+		result = state.build.pending.length
+			? await runBuild(env, state, state.build, manifest, now)
+			: await finishBuild(env, state, state.build, manifest, now);
 		dirty = true;
 	} else if (options.force || state.checkedAt > now || now - state.checkedAt >= CHECK_INTERVAL_MS) {
 		result = await checkRelease(env, state, manifest, now);

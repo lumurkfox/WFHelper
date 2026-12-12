@@ -114,9 +114,14 @@ function requestedCategories(): string[] {
 
 const tick = (at: number) => refreshWfcdFeed(kvEnv, { now: at });
 
-/** The hourly check records the build; the next tick builds it. */
+/** Ticks every quarter hour until the build publishes: the hourly check records it, build ticks follow, and the last tick publishes. */
 async function buildRelease(at: number): Promise<string[]> {
-	return [await tick(at), await tick(at + 15 * MIN)];
+	const results: string[] = [];
+	for (let step = 0; step < 10; step += 1) {
+		results.push(await tick(at + step * 15 * MIN));
+		if (results[step] === 'built') return results;
+	}
+	throw new Error(`build did not publish: ${results.join(',')}`);
 }
 
 interface StoredJson {
@@ -170,14 +175,18 @@ describe('refreshWfcdFeed', () => {
 		expect(await env.ITEM_META.get('wfcd-feed:manifest:v1')).toBeNull();
 		expect((await readJson(STATE_KEY))?.build?.pending).toHaveLength(WFCD_FEED_CATEGORIES.length);
 
-		expect(await tick(NOW + 15 * MIN)).toBe('built');
+		expect(await tick(NOW + 15 * MIN)).toBe('building');
+		expect((await readJson(STATE_KEY))?.build?.pending).toEqual([]);
+		expect(await env.ITEM_META.get('wfcd-feed:manifest:v1')).toBeNull();
+
+		expect(await tick(NOW + 30 * MIN)).toBe('built');
 		const manifest = await readJson('wfcd-feed:manifest:v1');
 		expect(manifest).toMatchObject({ version: '1.0.1', publishedAt: hoursAgo(30) });
 		expect(Object.keys(manifest?.categories ?? {})).toEqual([...WFCD_FEED_CATEGORIES]);
 		expect((await readJson(STATE_KEY))?.build).toBeUndefined();
 
 		const calls = fetchMock.mock.calls.length;
-		expect(await tick(NOW + 30 * MIN)).toBe('skipped');
+		expect(await tick(NOW + 45 * MIN)).toBe('skipped');
 		expect(fetchMock.mock.calls.length).toBe(calls);
 	});
 
@@ -189,7 +198,8 @@ describe('refreshWfcdFeed', () => {
 		expect(pending[0]).toBe('Resources');
 		expect(requestedCategories()).not.toContain('Resources');
 
-		expect(await tick(NOW + 30 * MIN)).toBe('built');
+		expect(await tick(NOW + 30 * MIN)).toBe('building');
+		expect(await tick(NOW + 45 * MIN)).toBe('built');
 		expect(Object.keys(await manifestCategories())).toHaveLength(WFCD_FEED_CATEGORIES.length);
 	});
 
@@ -200,8 +210,8 @@ describe('refreshWfcdFeed', () => {
 		registry = REGISTRY_1_0_2;
 		variants.Mods = 'b';
 		puts = [];
-		const publishedAt = NOW + HOUR + 15 * MIN;
-		expect(await buildRelease(NOW + HOUR)).toEqual(['building', 'built']);
+		const publishedAt = NOW + HOUR + 30 * MIN;
+		expect(await buildRelease(NOW + HOUR)).toEqual(['building', 'building', 'built']);
 
 		const after = await manifestCategories();
 		expect(after.Warframes).toEqual({ ...before.Warframes, version: '1.0.2' });
@@ -254,29 +264,34 @@ describe('refreshWfcdFeed', () => {
 		// Mods is built again before the deadline and the rest of the build lands after it.
 		expect(await tick(checkAt + 15 * MIN)).toBe('building');
 		expect((await readJson(STATE_KEY))?.build?.done.Mods).toMatchObject({ hash: first });
-		expect(await tick(checkAt + 2 * HOUR)).toBe('built');
+		expect(await tick(checkAt + 2 * HOUR)).toBe('building');
+		expect(await tick(checkAt + 2 * HOUR + 15 * MIN)).toBe('built');
 
 		const published = (await manifestCategories()).Mods;
 		expect(published.hash).toBe(first);
 		const doc = await readWfcdFeedDoc(kvEnv, 'Mods', published.hash);
 		expect(doc?.startsWith(`{"ok":true,"category":"Mods","hash":"${first}"`)).toBe(true);
 		// The release in between is the one retired now.
-		expect((await readJson(STATE_KEY))?.retired).toEqual([{ key: expect.not.stringContaining(first), at: checkAt + 2 * HOUR }]);
+		expect((await readJson(STATE_KEY))?.retired).toEqual([{ key: expect.not.stringContaining(first), at: checkAt + 2 * HOUR + 15 * MIN }]);
 	});
 
-	const failures: Array<[string, () => Response]> = [
-		['a jsDelivr 500', () => new Response('down', { status: 500 })],
-		['invalid JSON', () => new Response('{not json')],
-		['rows below the floor', () => new Response(JSON.stringify((JSON.parse(rowsText('Mods', 'b')) as unknown[]).slice(0, 5)))],
+	const failures: Array<[string, () => Response, string[]]> = [
+		['a jsDelivr 500', () => new Response('down', { status: 500 }), ['building', 'building', 'building', 'built']],
+		['invalid JSON', () => new Response('{not json'), ['building', 'building', 'built']],
+		[
+			'rows below the floor',
+			() => new Response(JSON.stringify((JSON.parse(rowsText('Mods', 'b')) as unknown[]).slice(0, 5))),
+			['building', 'building', 'built'],
+		],
 	];
-	it.each(failures)('keeps the last good category on %s and retries it at the next hourly check', async (_name, failing) => {
+	it.each(failures)('keeps the last good category on %s and retries it at the next hourly check', async (_name, failing, expected) => {
 		await buildRelease(NOW);
 		const before = await manifestCategories();
 
 		registry = REGISTRY_1_0_2;
 		variants.Mods = 'b';
 		overrides.Mods = failing;
-		expect(await buildRelease(NOW + HOUR)).toEqual(['building', 'built']);
+		expect(await buildRelease(NOW + HOUR)).toEqual(expected);
 		const partial = await manifestCategories();
 		expect((await readJson('wfcd-feed:manifest:v1'))?.version).toBe('1.0.2');
 		expect(partial.Mods).toEqual(before.Mods);
@@ -285,7 +300,7 @@ describe('refreshWfcdFeed', () => {
 
 		delete overrides.Mods;
 		fetchMock.mockClear();
-		expect(await buildRelease(NOW + 2 * HOUR)).toEqual(['building', 'built']);
+		expect(await buildRelease(NOW + 2 * HOUR)).toEqual(['building', 'building', 'built']);
 		expect(requestedCategories()).toEqual(['Mods']);
 		const healed = await manifestCategories();
 		expect(healed.Mods).toMatchObject({ version: '1.0.2' });
@@ -295,7 +310,7 @@ describe('refreshWfcdFeed', () => {
 	it('advertises only categories whose docs are stored', async () => {
 		overrides.Relics = () => new Response('down', { status: 500 });
 		const logs = spyLogs();
-		expect(await buildRelease(NOW)).toEqual(['building', 'built']);
+		expect(await buildRelease(NOW)).toEqual(['building', 'building', 'building', 'built']);
 		expect(logs()).toContainEqual(
 			expect.objectContaining({ route: 'wfcd-feed:refresh', error: 'wfcd_unavailable', source: 'jsdelivr:Relics' }),
 		);
@@ -329,6 +344,7 @@ describe('refreshWfcdFeed', () => {
 		expect(await tick(NOW)).toBe('building');
 		expect((await readJson(STATE_KEY))?.build?.version).toBe('1.0.1');
 		await tick(NOW + 15 * MIN);
+		await tick(NOW + 30 * MIN);
 		expect((await readJson('wfcd-feed:manifest:v1'))?.version).toBe('1.0.1');
 	});
 
@@ -351,7 +367,8 @@ describe('refreshWfcdFeed', () => {
 		await env.ITEM_META.put(INFLIGHT_KEY, JSON.stringify({ ...marker, category: next, single: true }));
 		fetchMock.mockClear();
 		expect(await tick(NOW + 30 * MIN)).toBe('building');
-		expect(await tick(NOW + 45 * MIN)).toBe('built');
+		expect(await tick(NOW + 45 * MIN)).toBe('building');
+		expect(await tick(NOW + 60 * MIN)).toBe('built');
 		expect(requestedCategories()).not.toContain(next);
 		expect(Object.keys(await manifestCategories())).not.toContain(next);
 		expect(logs()).toContainEqual(expect.objectContaining({ type: 'error', error: 'wfcd_crashed', source: next }));
@@ -372,7 +389,8 @@ describe('refreshWfcdFeed', () => {
 		// The marker still names the category given up on, so the next tick cannot mistake it for a crash of the next one.
 		expect((await readJson(INFLIGHT_KEY))?.category).toBe(crashed);
 
-		expect(await tick(NOW + 30 * MIN)).toBe('built');
+		expect(await tick(NOW + 30 * MIN)).toBe('building');
+		expect(await tick(NOW + 45 * MIN)).toBe('built');
 		expect(requestedCategories()).not.toContain(crashed);
 		expect(Object.keys(await manifestCategories())).toEqual(WFCD_FEED_CATEGORIES.filter((category) => category !== crashed));
 	});
@@ -391,7 +409,8 @@ describe('refreshWfcdFeed', () => {
 		expect(build?.pending).toHaveLength(WFCD_FEED_CATEGORIES.length - 1);
 		expect(logs()).toContainEqual(expect.objectContaining({ type: 'error', error: 'kv_put_failed', source: first }));
 
-		expect(await tick(NOW + 30 * MIN)).toBe('built');
+		expect(await tick(NOW + 30 * MIN)).toBe('building');
+		expect(await tick(NOW + 45 * MIN)).toBe('built');
 		expect(Object.keys(await manifestCategories())).toEqual(WFCD_FEED_CATEGORIES.filter((category) => category !== first));
 	});
 
@@ -406,7 +425,9 @@ describe('refreshWfcdFeed', () => {
 		// Mods spends the tick's raw budget, so the publish happens on a later tick.
 		expect(await tick(NOW + 15 * MIN)).toBe('building');
 		expect((await readJson(STATE_KEY))?.build?.dropped).toBe(invalidRows.length);
-		expect(await tick(NOW + 30 * MIN)).toBe('built');
+		expect(await tick(NOW + 30 * MIN)).toBe('building');
+		expect(await tick(NOW + 45 * MIN)).toBe('building');
+		expect(await tick(NOW + 60 * MIN)).toBe('built');
 		expect(logs()).toContainEqual(
 			expect.objectContaining({
 				route: 'wfcd-feed:refresh',
@@ -416,6 +437,171 @@ describe('refreshWfcdFeed', () => {
 				failed: 1,
 			}),
 		);
+	});
+	describe('a release change and failed writes around publication', () => {
+		const MANIFEST_KEY = 'wfcd-feed:manifest:v1';
+		const REGISTRY_1_0_2_DEPRECATED = {
+			...REGISTRY_1_0_2,
+			versions: {
+				'1.0.1': { name: '@wfcd/items', version: '1.0.1' },
+				'1.0.2': { name: '@wfcd/items', version: '1.0.2', deprecated: 'broken data' },
+			},
+		};
+
+		/** Publishes 1.0.1, then builds every category of 1.0.2 (Mods changed) and stops before the publishing tick. */
+		async function buildUntilPublishTick(): Promise<{ oldModsKey: string; publishTickAt: number }> {
+			await buildRelease(NOW);
+			const oldModsKey = `${DOC_PREFIX}Mods:${(await manifestCategories()).Mods.hash}`;
+			registry = REGISTRY_1_0_2;
+			variants.Mods = 'b';
+			expect(await tick(NOW + HOUR)).toBe('building');
+			expect(await tick(NOW + HOUR + 15 * MIN)).toBe('building');
+			expect((await readJson(STATE_KEY))?.build).toMatchObject({ version: '1.0.2', pending: [] });
+			return { oldModsKey, publishTickAt: NOW + HOUR + 30 * MIN };
+		}
+
+		it('deletes a superseded doc after the state write failed following the manifest write', async () => {
+			const { oldModsKey, publishTickAt } = await buildUntilPublishTick();
+			// The hashes to retire are already saved before the manifest is replaced.
+			expect((await readJson(STATE_KEY))?.retired).toEqual([{ key: oldModsKey, at: NOW + HOUR + 15 * MIN }]);
+
+			let manifestWritten = false;
+			const failing = rejectingPuts(kvEnv, (key) => {
+				if (key === MANIFEST_KEY) manifestWritten = true;
+				return manifestWritten && key === STATE_KEY;
+			});
+			await expect(refreshWfcdFeed(failing, { now: publishTickAt })).rejects.toThrow('kv_put_failed');
+			expect((await readJson(MANIFEST_KEY))?.version).toBe('1.0.2');
+			expect((await readJson(STATE_KEY))?.retired).toEqual([{ key: oldModsKey, at: NOW + HOUR + 15 * MIN }]);
+
+			const recoveredAt = publishTickAt + 15 * MIN;
+			expect(await tick(recoveredAt)).toBe('built');
+			expect(await env.ITEM_META.get(oldModsKey)).not.toBeNull();
+			await tick(recoveredAt + 47 * HOUR);
+			expect(await env.ITEM_META.get(oldModsKey)).not.toBeNull();
+			await tick(recoveredAt + 49 * HOUR);
+			expect(await env.ITEM_META.get(oldModsKey)).toBeNull();
+			expect((await readJson(STATE_KEY))?.retired).toEqual([]);
+		});
+
+		it('keeps a doc the manifest still names when its retirement is due and the manifest write failed', async () => {
+			const { oldModsKey, publishTickAt } = await buildUntilPublishTick();
+
+			const failing = rejectingPuts(kvEnv, (key) => key === MANIFEST_KEY);
+			await expect(refreshWfcdFeed(failing, { now: publishTickAt })).rejects.toThrow('kv_put_failed');
+			expect((await readJson(MANIFEST_KEY))?.version).toBe('1.0.1');
+
+			// Past the 48 hour mark of the saved retirement, the old manifest still serves the doc.
+			const laterAt = publishTickAt + 49 * HOUR;
+			expect(await tick(laterAt)).toBe('built');
+			expect((await readJson(MANIFEST_KEY))?.version).toBe('1.0.2');
+			expect(await env.ITEM_META.get(oldModsKey)).not.toBeNull();
+			expect((await readJson(STATE_KEY))?.retired).toEqual([{ key: oldModsKey, at: laterAt }]);
+
+			await tick(laterAt + 49 * HOUR);
+			expect(await env.ITEM_META.get(oldModsKey)).toBeNull();
+		});
+
+		it('ends the tick after a category body is cut off and carries on with the next category on the next tick', async () => {
+			const logs = spyLogs();
+			const cut = WFCD_FEED_CATEGORIES[3];
+			const after = WFCD_FEED_CATEGORIES[4];
+			overrides[cut] = () =>
+				new Response(
+					new ReadableStream({
+						start(controller) {
+							controller.enqueue(new TextEncoder().encode('[{"uniqueName":'));
+							controller.error(new Error('connection reset'));
+						},
+					}),
+				);
+			await tick(NOW);
+
+			fetchMock.mockClear();
+			expect(await tick(NOW + 15 * MIN)).toBe('building');
+			expect(requestedCategories()).toEqual(WFCD_FEED_CATEGORIES.slice(0, 4));
+			const build = (await readJson(STATE_KEY))?.build;
+			expect(build?.failed).toEqual([cut]);
+			expect(build?.pending[0]).toBe(after);
+			expect(logs()).toContainEqual(expect.objectContaining({ error: 'wfcd_unavailable', source: `jsdelivr:${cut}` }));
+
+			fetchMock.mockClear();
+			expect(await tick(NOW + 30 * MIN)).toBe('building');
+			expect(requestedCategories()).toEqual(WFCD_FEED_CATEGORIES.slice(4));
+			expect(await tick(NOW + 45 * MIN)).toBe('built');
+			expect(Object.keys(await manifestCategories())).toEqual(WFCD_FEED_CATEGORIES.filter((category) => category !== cut));
+		});
+
+		it('checks the release on its own tick before publishing and does nothing when the tick yields', async () => {
+			await buildUntilPublishTick();
+			fetchMock.mockClear();
+			expect(await refreshWfcdFeed(kvEnv, { now: NOW + HOUR + 30 * MIN, yieldTick: true })).toBe('skipped');
+			expect(fetchMock).not.toHaveBeenCalled();
+			expect((await readJson(MANIFEST_KEY))?.version).toBe('1.0.1');
+
+			expect(await tick(NOW + HOUR + 30 * MIN)).toBe('built');
+			expect(requestedUrls()).toEqual([REGISTRY_URL]);
+			expect((await readJson(MANIFEST_KEY))?.version).toBe('1.0.2');
+		});
+
+		it('keeps the finished build and the current manifest while the registry cannot be read', async () => {
+			await buildUntilPublishTick();
+			globalThis.fetch = vi.fn(async () => new Response('down', { status: 503 })) as unknown as typeof fetch;
+			expect(await tick(NOW + HOUR + 30 * MIN)).toBe('failed');
+			expect((await readJson(MANIFEST_KEY))?.version).toBe('1.0.1');
+			expect((await readJson(STATE_KEY))?.build).toMatchObject({ version: '1.0.2', pending: [] });
+		});
+
+		it('does not publish a release npm deprecated mid-build and builds the release it now offers', async () => {
+			const { oldModsKey, publishTickAt } = await buildUntilPublishTick();
+			const abandonedKey = `${DOC_PREFIX}Mods:${((await readJson(STATE_KEY))?.build?.done.Mods as { hash: string }).hash}`;
+			const before = await readJson(MANIFEST_KEY);
+
+			registry = {
+				...REGISTRY_1_0_2_DEPRECATED,
+				versions: { ...REGISTRY_1_0_2_DEPRECATED.versions, '1.0.3': { name: '@wfcd/items', version: '1.0.3' } },
+				'dist-tags': { latest: '1.0.3' },
+				time: { ...(REGISTRY_1_0_2.time as Record<string, string>), '1.0.3': hoursAgo(25) },
+			};
+			variants.Mods = 'c';
+			expect(await tick(publishTickAt)).toBe('building');
+			expect(await readJson(MANIFEST_KEY)).toEqual(before);
+			expect((await readJson(STATE_KEY))?.build).toMatchObject({ version: '1.0.3', startedAt: publishTickAt });
+			expect((await readJson(STATE_KEY))?.build?.pending).toHaveLength(WFCD_FEED_CATEGORIES.length);
+			// The abandoned build's own doc is queued for deletion; the doc the manifest names is not.
+			expect((await readJson(STATE_KEY))?.retired).toEqual([{ key: abandonedKey, at: publishTickAt }]);
+			expect((await readJson(STATE_KEY))?.retired.map((item) => item.key)).not.toContain(oldModsKey);
+
+			expect((await buildRelease(publishTickAt + 15 * MIN)).at(-1)).toBe('built');
+			expect((await readJson(MANIFEST_KEY))?.version).toBe('1.0.3');
+		});
+
+		it('returns to the current manifest when the offered release is the one already published', async () => {
+			const { oldModsKey, publishTickAt } = await buildUntilPublishTick();
+			const before = await readJson(MANIFEST_KEY);
+
+			registry = REGISTRY_1_0_2_DEPRECATED;
+			expect(await tick(publishTickAt)).toBe('unchanged');
+			expect(await readJson(MANIFEST_KEY)).toEqual(before);
+			expect((await readJson(STATE_KEY))?.build).toBeUndefined();
+			expect(await env.ITEM_META.get(oldModsKey)).not.toBeNull();
+			expect((await readJson(STATE_KEY))?.retired.map((item) => item.key)).not.toContain(oldModsKey);
+		});
+
+		it('starts over from a newer release that appeared mid-build instead of publishing the older one', async () => {
+			const { publishTickAt } = await buildUntilPublishTick();
+			registry = packument(
+				[
+					{ version: '1.0.1', hours: 30 },
+					{ version: '1.0.2', hours: 26 },
+					{ version: '1.0.3', hours: 25 },
+				],
+				'1.0.3',
+			);
+			expect(await tick(publishTickAt)).toBe('building');
+			expect((await readJson(MANIFEST_KEY))?.version).toBe('1.0.1');
+			expect((await readJson(STATE_KEY))?.build?.version).toBe('1.0.3');
+		});
 	});
 });
 

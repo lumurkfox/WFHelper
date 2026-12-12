@@ -625,8 +625,11 @@ steps because `limits.cpu_ms` is 1000 for the whole invocation. A tick does one 
 npm check (which only records a build in state), build work, or nothing, and it yields entirely
 when the relic refresh did npm or jsDelivr work. Build work takes categories in order, each in its
 own function scope so the raw text is garbage before the next, and starts no new category once
-6 MiB of raw JSON has been processed in the tick (always at least one). Docs are stored before the
-manifest names them; the manifest is written once, when every pending category is done.
+6 MiB of raw JSON has been processed in the tick (always at least one) or after a category's body
+failed to read. Docs are stored before the manifest names them. The manifest is written once, on a
+tick of its own after every pending category is done: it checks npm again, publishes only if the
+build's release is still the one npm offers (else the manifest stays and a build of the offered
+release starts), and the docs it supersedes are saved for retirement on the tick before.
 
 Before each build step a marker is written to `wfcd-feed:inflight:v1`. A category that kills the
 invocation leaves no state, so the next tick retries it alone and a second crash marks it failed
