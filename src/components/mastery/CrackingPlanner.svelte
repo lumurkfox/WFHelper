@@ -1,13 +1,21 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { componentUniqueNameAliases } from "../../../config/shared/componentNames.js";
+  import { resolveDrops } from "../../lib/resolveDrops.js";
   import { parseIsoDate, timeToStrict } from "../../lib/format.js";
-  import { tr, type MessageKey } from "../../lib/i18n.js";
+  import { tr, type MessageKey, type Translator } from "../../lib/i18n.js";
   import { invoke } from "../../lib/ipc.js";
   import { itemLabel } from "../../lib/itemLabel.js";
+  import type { DropInfo } from "../../types/inventory.js";
   import type { PlannedItem } from "../../lib/masteryPlanner.js";
   import { crackingFissuresForEra } from "../../lib/relic/crackingFissures.js";
   import { buildCrackingPlan } from "../../lib/relic/crackingPlan.js";
   import { fissureTierClass } from "../../lib/relic/relicConstants.js";
+  import {
+    relicFarmLine,
+    relicFarmSummary,
+    relicFarmTooltip,
+  } from "../../lib/relic/relicDropLocations.js";
   import { formatNeedChance, varziaRelicKeysFromWorldState } from "../../lib/relic/relicNeed.js";
   import {
     buildRewardGameRefsBySlug,
@@ -16,7 +24,7 @@
   import { clockStore } from "../../lib/timers.js";
   import { mountWorldPolling } from "../../lib/world/useWorldView.js";
   import { worldLabel } from "../../lib/world/worldLabels.js";
-  import { foundryData, inventoryData, parsedItems, wfmItems } from "../../stores/data.js";
+  import { foundryData, inventoryData, itemDb, parsedItems, wfmItems } from "../../stores/data.js";
   import { inventorySafetyContext } from "../../stores/inventorySafety.js";
   import { masteryData } from "../../stores/mastery.js";
   import { openRelicDetailed } from "../../stores/modals.js";
@@ -26,6 +34,15 @@
   let { items }: { items: PlannedItem[] } = $props();
   type Plan = ReturnType<typeof buildCrackingPlan>;
   type Era = Plan["owned"][number] | Plan["notOwned"][number];
+
+  function sourceLine(drop: DropInfo, translate: Translator) {
+    const fields = [drop.location];
+    if (typeof drop.rotation === "string" && drop.rotation) {
+      fields.push(translate("relics.farm.rotation", { rotation: drop.rotation }));
+    }
+    if (drop.chance) fields.push(`${drop.chance.toFixed(1)}%`);
+    return fields.join(translate("relics.farm.separator"));
+  }
 
   let expanded = $state(false);
   let loadFailed = $state(false);
@@ -61,13 +78,21 @@
   );
   const squadSize = $derived($relicViewState.squadSize);
   const varziaKeys = $derived($relicDb && varziaRelicKeysFromWorldState($relicDb, $worldData));
+  const emptyRelicDb = $derived($relicDb !== null && Object.keys($relicDb.groups).length === 0);
   const plan = $derived(
-    $relicDb && items.length && $inventoryData
+    $relicDb && !emptyRelicDb && items.length && $inventoryData
       ? buildCrackingPlan(
           items,
           $relicDb,
           $relicOwnedCounts,
           context,
+          (part, item) => {
+            const aliases = componentUniqueNameAliases(part.uniqueName);
+            const component = $itemDb[item.uniqueName]?.components?.find(
+              (entry) => entry.uniqueName && aliases.includes(entry.uniqueName),
+            );
+            return resolveDrops(component?.drops?.length ? component : part, $itemDb, null);
+          },
           varziaKeys ?? undefined,
           squadSize,
         )
@@ -123,6 +148,7 @@
       {/each}
     </div>
     {#each group.rows as row (row.group.key)}
+      {@const farm = relicFarmSummary(row.group, varziaKeys?.has(row.group.key), 3)}
       <button
         type="button"
         data-testid="cracking-relic"
@@ -161,6 +187,13 @@
             {$tr(`relics.need.${row.needLevel}`)} · {formatNeedChance(row.needChance)}
           </span>
         {/if}
+        <span
+          class="basis-full text-xs text-text-muted"
+          data-testid="cracking-relic-farm"
+          title={relicFarmTooltip(farm, $tr)}
+        >
+          {relicFarmLine(farm, $tr)}
+        </span>
       </button>
     {/each}
   </div>
@@ -177,13 +210,13 @@
     <p data-testid="cracking-no-pins">{$tr("mastery.planner.cracking.noPins")}</p>
   {:else if !$inventoryData}
     <p data-testid="cracking-no-inventory">{$tr("mastery.planner.cracking.noInventory")}</p>
-  {:else if !plan && loadFailed}
+  {:else if !plan && (loadFailed || emptyRelicDb)}
     <p data-testid="cracking-load-error">{$tr("relics.loadFailed")}</p>
   {:else if !plan}
     <p data-testid="cracking-loading">{$tr("common.loading")}</p>
-  {:else if !plan.hasMissingRelicParts}
+  {:else if !plan.hasMissingRelicParts && !plan.nonRelicParts.length}
     <p data-testid="cracking-no-parts">{$tr("mastery.planner.cracking.noParts")}</p>
-  {:else}
+  {:else if plan.hasMissingRelicParts}
     {#each plan.owned as group (group.era)}
       {@render eraGroup(group, false)}
     {:else}
@@ -206,6 +239,31 @@
         {/each}
       {/if}
     {/if}
+  {/if}
+  {#if plan?.nonRelicParts.length}
+    <section class="grid min-w-0 gap-1.5" data-testid="cracking-nonrelic">
+      <h4 class="font-display font-semibold text-text-secondary">
+        {$tr("mastery.planner.cracking.nonRelic")}
+      </h4>
+      {#each plan.nonRelicParts as { part, item, sources, more }}
+        <div
+          class="grid gap-0.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 py-1.5 text-xs text-text-muted"
+          data-testid="cracking-nonrelic-part"
+        >
+          <span class="text-text-secondary">
+            {itemLabel(part)} <span class="text-text-muted">→ {itemLabel(item)}</span>
+          </span>
+          {#each sources as drop}
+            <span>{sourceLine(drop, $tr)}</span>
+          {:else}
+            <span>{$tr("relics.farm.unknown")}</span>
+          {/each}
+          {#if more}
+            <span>{$tr("common.moreCount", { count: more })}</span>
+          {/if}
+        </div>
+      {/each}
+    </section>
   {/if}
 </section>
 

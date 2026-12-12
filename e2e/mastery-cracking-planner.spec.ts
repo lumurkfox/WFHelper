@@ -24,7 +24,8 @@ const barrel = {
   name: "Braton Prime Barrel",
 };
 const stock = { uniqueName: "/Lotus/Types/Recipes/BratonPrimeStock", name: "Braton Prime Stock" };
-const parts = [barrel, stock];
+const receiver = { uniqueName: "/Lotus/Types/Recipes/RifleReceiver", name: "Rifle Receiver" };
+const parts = [barrel, stock, receiver];
 const weapon = {
   name: "Braton Prime",
   category: "Primary",
@@ -46,6 +47,10 @@ const itemDb: Record<string, ItemDbEntry> = {
   },
   [barrel.uniqueName]: { name: barrel.name },
   [stock.uniqueName]: { name: stock.name },
+  [receiver.uniqueName]: {
+    name: receiver.name,
+    drops: [{ location: "Gabii (Ceres)", rotation: "A", chance: 7.5 }],
+  },
 };
 
 const totals = { total: 1, mastered: 0, inProgress: 0, missing: 1 };
@@ -76,10 +81,48 @@ const mastery = {
 };
 
 const axi = "/Lotus/Types/Game/Projections/AxiA1_intact";
+const neoIntact = "/Lotus/Types/Game/Projections/NeoB2_intact";
+const axiLocations = [
+  {
+    location: "Eris/Phalan (Interception), Rotation B",
+    type: "Axi A21 Relic",
+    chance: 14.29,
+    rarity: "Uncommon",
+  },
+  {
+    location: "Eris/Sporid (Interception), Rotation C",
+    type: "Axi A21 Relic",
+    chance: 14.29,
+    rarity: "Uncommon",
+  },
+  {
+    location: "Lua/Apollo (Disruption), Rotation B",
+    type: "Axi A21 Relic",
+    chance: 14.29,
+    rarity: "Uncommon",
+  },
+  {
+    location: "Eris/Zabala (Survival), Rotation C",
+    type: "Axi A21 Relic",
+    chance: 12.5,
+    rarity: "Uncommon",
+  },
+].map((drop) => {
+  const [location, rotation] = drop.location.split(", Rotation ");
+  return { location, rotation, chance: drop.chance };
+});
+const rotationHint = "Rotation is the reward tier for a stage of an endless mission (A, B, C).";
 const relics: RelicDatabase = { groups: {}, byUniqueName: {} };
-for (const { tier, code, intact, part } of [
-  { tier: "Axi", code: "A1", intact: axi, part: barrel },
-  { tier: "Neo", code: "B2", intact: "/Lotus/Types/Game/Projections/NeoB2_intact", part: stock },
+for (const { tier, code, intact, part, vaulted, dropLocations } of [
+  {
+    tier: "Axi",
+    code: "A1",
+    intact: axi,
+    part: barrel,
+    vaulted: false,
+    dropLocations: axiLocations,
+  },
+  { tier: "Neo", code: "B2", intact: neoIntact, part: stock, vaulted: true, dropLocations: [] },
 ]) {
   const key = `${tier} ${code}`;
   const rewards = [{ ...part, rarity: "common", chance: 25.33, urlName: null, ducats: 15 }];
@@ -89,7 +132,11 @@ for (const { tier, code, intact, part } of [
     tier,
     code,
     imageUrl: null,
-    vaulted: false,
+    vaulted,
+    dropLocations,
+    ...(dropLocations.length
+      ? { dropLocationTotal: dropLocations.length, dropLocationsOutdated: true }
+      : {}),
     qualities: { intact: { uniqueName: intact, rewards } },
   };
   relics.byUniqueName[intact] = { groupKey: key, quality: "intact" };
@@ -102,6 +149,7 @@ function fissureWorld(): WorldState {
     return { id, tier, missionType, node: id, expiry, isHard, expired: false, isStorm: false };
   }
   return {
+    vaultTrader: { inventory: [{ uniqueName: neoIntact }] },
     fissures: [
       fissure("Axi", "Survival"),
       fissure("Axi", "Capture", true),
@@ -148,7 +196,7 @@ async function withPlannedCracking(
   }
 }
 
-test("Planned groups relics for missing Prime parts by ownership and ranks open fissures", async () => {
+test("Planned groups relics by ownership, ranks fissures and shows relic and part sources", async () => {
   test.setTimeout(180_000);
   await withPlannedCracking(relics, async (page) => {
     const planner = page.getByTestId("cracking-planner");
@@ -160,6 +208,12 @@ test("Planned groups relics for missing Prime parts by ownership and ranks open 
     await expect(row).toBeVisible();
     await expect(row).toHaveAttribute("data-relic-key", "Axi A1");
     await expect(row).toContainText(barrel.name);
+    const farm = row.getByTestId("cracking-relic-farm");
+    await expect(farm).toHaveText("Phalan (Eris) · Rot B · 14.29% +3 more · older data");
+    await expect(farm).toHaveAttribute(
+      "title",
+      `Where to farm\nPhalan (Eris) · Rot B · 14.29%\nSporid (Eris) · Rot C · 14.29%\nApollo (Lua) · Rot B · 14.29%\n+1 more\nFrom older game data, may have changed\n${rotationHint}`,
+    );
 
     const fissures = owned.getByTestId("cracking-fissure");
     await expect(fissures).toHaveCount(3);
@@ -177,19 +231,46 @@ test("Planned groups relics for missing Prime parts by ownership and ranks open 
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(neoRow).toBeVisible();
     await expect(neoRow).toContainText(stock.name);
+    await expect(neoRow.getByTestId("cracking-relic-farm")).toHaveText(
+      "Not farmable now · Varzia sells it this week",
+    );
     const neo = planner.locator('[data-testid="cracking-era"][data-era="Neo"][data-owned="false"]');
     await expect(neo.getByTestId("cracking-fissure")).toHaveAttribute("data-fissure-tier", "omnia");
 
+    const nonRelic = planner.getByTestId("cracking-nonrelic");
+    await expect(nonRelic).toBeVisible();
+    const entry = nonRelic.getByTestId("cracking-nonrelic-part");
+    await expect(entry).toContainText("Rifle Receiver → Braton Prime");
+    await expect(entry).toContainText("Gabii (Ceres) · Rot A · 7.5%");
+
     await row.click();
     await expect(page.locator("[data-relic-detail]")).toBeVisible({ timeout: 30_000 });
+    const locations = page.getByTestId("relic-drop-locations");
+    await expect(locations).toBeVisible();
+    const sources = locations.getByTestId("relic-drop-location");
+    await expect(sources).toHaveCount(axiLocations.length);
+    await expect(sources).toContainText([
+      "Phalan (Eris) · Rot B · 14.29%",
+      "Sporid (Eris) · Rot C · 14.29%",
+      "Apollo (Lua) · Rot B · 14.29%",
+      "Zabala (Eris) · Rot C · 12.5%",
+    ]);
+    await expect(locations.getByText("From older game data, may have changed")).toBeVisible();
+    await expect(locations.getByText(rotationHint)).toBeVisible();
   });
 });
 
-test("Planned shows a load error when the relic database is unavailable", async () => {
-  test.setTimeout(180_000);
-  await withPlannedCracking(null, async (page) => {
-    const planner = page.getByTestId("cracking-planner");
-    await expect(planner.getByTestId("cracking-load-error")).toBeVisible({ timeout: 30_000 });
-    await expect(planner.getByTestId("cracking-loading")).toBeHidden();
+for (const { state, database } of [
+  { state: "unavailable", database: null },
+  { state: "empty", database: { groups: {}, byUniqueName: {} } },
+]) {
+  test(`Planned shows a load error when the relic database is ${state}`, async () => {
+    test.setTimeout(180_000);
+    await withPlannedCracking(database, async (page) => {
+      const planner = page.getByTestId("cracking-planner");
+      await expect(planner.getByTestId("cracking-load-error")).toBeVisible({ timeout: 30_000 });
+      await expect(planner.getByTestId("cracking-loading")).toBeHidden();
+      await expect(planner.getByTestId("cracking-nonrelic")).toBeHidden();
+    });
   });
-});
+}
