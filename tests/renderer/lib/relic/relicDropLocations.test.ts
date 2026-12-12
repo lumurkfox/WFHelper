@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { tr } from "../../../../src/lib/i18n.js";
 import {
   formatRelicDropLocation,
+  relicFarmLine,
   relicFarmSummary,
   relicFarmTooltip,
 } from "../../../../src/lib/relic/relicDropLocations.js";
@@ -45,17 +46,28 @@ describe("relicFarmSummary", () => {
   it.each([false, undefined, true])("hides stale vaulted drops with stock %s", (stock) => {
     const summary = relicFarmSummary({ vaulted: true, dropLocations }, stock, 3);
     expect(summary).toEqual({ kind: "vaulted", varzia: stock === true });
-    expect(relicFarmTooltip(summary, t)).toBe(
-      "Where to farm\nNot farmable now" + (stock ? " · Varzia sells it this week" : ""),
-    );
+    const status = "Not farmable now" + (stock ? " · Varzia sells it this week" : "");
+    expect(relicFarmLine(summary, t)).toBe(status);
+    expect(relicFarmTooltip(summary, t)).toBe("Where to farm\n" + status);
   });
 
   it("handles missing and empty locations", () => {
     for (const group of [{}, { dropLocations: [] }]) {
-      const summary = relicFarmSummary(group, undefined);
+      const summary = relicFarmSummary(group, undefined, 3);
+      expect(relicFarmLine(summary, t)).toBe("No drop location known");
       expect(summary).toEqual({ kind: "unknown" });
       expect(relicFarmTooltip(summary, t)).toBe("Where to farm\nNo drop location known");
     }
+  });
+
+  it.each([
+    [1, ""],
+    [2, " +1 more"],
+    [3, " +2 more"],
+    [5, " +4 more"],
+  ] as const)("counts all sources after the best of %i inline", (size, suffix) => {
+    const summary = relicFarmSummary({ dropLocations: dropLocations.slice(0, size) }, false, 3);
+    expect(relicFarmLine(summary, t)).toBe("Apollo (Lua) · Rot C · 14.3%" + suffix);
   });
 
   it("lists the top three and counts the remaining sources", () => {

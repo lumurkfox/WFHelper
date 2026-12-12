@@ -8,6 +8,11 @@
   import { crackingFissuresForEra } from "../../lib/relic/crackingFissures.js";
   import { buildCrackingPlan } from "../../lib/relic/crackingPlan.js";
   import { fissureTierClass } from "../../lib/relic/relicConstants.js";
+  import {
+    relicFarmLine,
+    relicFarmSummary,
+    relicFarmTooltip,
+  } from "../../lib/relic/relicDropLocations.js";
   import { formatNeedChance, varziaRelicKeysFromWorldState } from "../../lib/relic/relicNeed.js";
   import {
     buildRewardGameRefsBySlug,
@@ -123,6 +128,7 @@
       {/each}
     </div>
     {#each group.rows as row (row.group.key)}
+      {@const farm = relicFarmSummary(row.group, varziaKeys?.has(row.group.key), 3)}
       <button
         type="button"
         data-testid="cracking-relic"
@@ -161,6 +167,13 @@
             {$tr(`relics.need.${row.needLevel}`)} · {formatNeedChance(row.needChance)}
           </span>
         {/if}
+        <span
+          class="basis-full text-xs text-text-muted"
+          data-testid="cracking-relic-farm"
+          title={relicFarmTooltip(farm, $tr)}
+        >
+          {relicFarmLine(farm, $tr)}
+        </span>
       </button>
     {/each}
   </div>
@@ -170,7 +183,10 @@
   class="mt-3 grid gap-3 rounded-[var(--radius-lg)] border border-[var(--ui-panel-border)] bg-[var(--ui-panel-bg)] p-3 text-xs text-text-muted"
   data-testid="cracking-planner"
 >
-  <h3 class="font-display text-sm font-semibold text-text-secondary">
+  <h3
+    class="font-display text-sm font-semibold text-text-secondary"
+    title={$tr("relics.farm.rotationHint")}
+  >
     {$tr("mastery.planner.cracking.title")}
   </h3>
   {#if !items.length}

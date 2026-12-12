@@ -47,6 +47,14 @@ export function relicFarmStatus(
   return summary.varzia ? status + tr("relics.farm.separator") + tr("relics.farm.varzia") : status;
 }
 
+export function relicFarmLine(summary: FarmSummary, tr: Translator): string {
+  if (summary.kind !== "locations") return relicFarmStatus(summary, tr);
+
+  const best = formatRelicDropLocation(summary.shown[0], tr).label;
+  const count = summary.shown.length - 1 + summary.more;
+  return count ? best + " " + tr("common.moreCount", { count }) : best;
+}
+
 export function relicFarmTooltip(summary: FarmSummary, tr: Translator): string {
   const lines = [tr("relics.farm.where")];
   if (summary.kind === "locations") {
