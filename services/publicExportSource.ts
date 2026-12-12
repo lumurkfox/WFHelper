@@ -2,7 +2,7 @@
 
 import { withAbortTimeout } from "../config/shared/fetchWithTimeout";
 import { titleCase } from "../config/shared/textNormalize";
-import { readPepExport } from "./bundledGameData";
+import { readPepExport, readWfcdItems } from "./bundledGameData";
 import { createJsonCache } from "./jsonCache";
 import { withScope } from "./logger";
 
@@ -121,6 +121,22 @@ const KEPT_FIELDS = [
   "ingredients",
 ] as const;
 
+/** One relic drop, trimmed from DE's row (tier is never read). */
+export interface DeRelicReward {
+  rewardName: string;
+  rarity: string;
+  /** Bonus count ("2X Forma Blueprint"); only kept when above 1. */
+  itemCount?: number;
+}
+
+/**
+ * Version of the relic data a cache holds. A cache without the current value re-fetches
+ * DE's relic manifest even when its hash is unchanged, so relics skipped or trimmed by
+ * an older build (no itemCount, bundled relics WFCD lacks) are rebuilt. Bump it whenever
+ * the trimmed relic shape or which relics are kept changes.
+ */
+const RELIC_DATA_VERSION = 2;
+
 /** A node the bundled region table lacks, named from DE's live export. */
 export interface LiveRegion {
   name: string;
@@ -138,6 +154,7 @@ interface CachePayload {
   updatedAt: string;
   index: Record<string, string>;
   exports: Partial<Record<OverlayKey, KeyedExport>>;
+  relicDataVersion?: number;
   imagesIndex?: string;
   images?: Record<string, string>;
   regionsIndex?: string;
@@ -161,6 +178,8 @@ const cache = createJsonCache<CachePayload>("public-export-cache.json", (raw) =>
     updatedAt: parsed.updatedAt,
     index,
     exports: parsed.exports,
+    relicDataVersion:
+      typeof parsed.relicDataVersion === "number" ? parsed.relicDataVersion : undefined,
     imagesIndex: typeof parsed.imagesIndex === "string" ? parsed.imagesIndex : undefined,
     images: parsed.images && typeof parsed.images === "object" ? parsed.images : undefined,
     regionsIndex: typeof parsed.regionsIndex === "string" ? parsed.regionsIndex : undefined,
@@ -248,13 +267,52 @@ function bundledExports(): Partial<Record<OverlayKey, Record<string, unknown>>> 
   return tables;
 }
 
-function trimEntry(item: DeItem): DeItem {
+/** The bundled export lists some relics with only a reward-manifest reference, so
+ *  one the WFCD list lacks still needs DE's inline rewards. Null when the list is unreadable. */
+function wfcdRelicNames(): Set<string> | null {
+  try {
+    const relics = readWfcdItems(["Relics"]);
+    return relics.length > 0 ? new Set(relics.map((relic) => relic.uniqueName)) : null;
+  } catch (err) {
+    log.warn("bundled WFCD relics unreadable, trusting the bundled relic export", err);
+    return null;
+  }
+}
+
+/**
+ * DE's drop list, or an empty list when any row is malformed: a partial list would
+ * publish a distribution that is missing drops, so such a relic carries no rewards.
+ * A missing itemCount means one; anything else must be a positive whole number.
+ */
+function trimRelicRewards(value: unknown): DeRelicReward[] {
+  if (!Array.isArray(value)) return [];
+  const rewards: DeRelicReward[] = [];
+  for (const row of value as Record<string, unknown>[]) {
+    if (typeof row?.rewardName !== "string" || !row.rewardName) return [];
+    if (typeof row.rarity !== "string" || !row.rarity) return [];
+    const count = row.itemCount ?? 1;
+    if (typeof count !== "number" || !Number.isInteger(count) || count < 1) return [];
+    const reward: DeRelicReward = { rewardName: row.rewardName, rarity: row.rarity };
+    if (count > 1) reward.itemCount = count;
+    rewards.push(reward);
+  }
+  return rewards;
+}
+
+function trimEntry(item: DeItem, key: OverlayKey): DeItem {
   const source = item as Record<string, unknown>;
   const kept: Record<string, unknown> = {};
   for (const field of KEPT_FIELDS) {
     if (source[field] !== undefined) kept[field] = source[field];
   }
+  if (key === "ExportRelics") kept.relicRewards = trimRelicRewards(item.relicRewards);
   return kept as DeItem;
+}
+
+/** A cache written before the current relic data version holds relics DE's manifest may
+ *  now cover differently, whatever its ExportRelics map looks like (even empty or missing). */
+function staleRelicData(previous: CachePayload, keys: OverlayKey[]): boolean {
+  return keys.includes("ExportRelics") && previous.relicDataVersion !== RELIC_DATA_VERSION;
 }
 
 /** DE's item exports carry no icon field - fill it from the image manifest. */
@@ -363,6 +421,7 @@ export async function refreshOverlayFromDE(): Promise<{ changed: boolean }> {
       // Never rejects, so it runs beside the item manifests without holding them up.
       regionsPending = refreshRegions(index, previous);
       const bundled = bundledExports();
+      let wfcdRelics: Set<string> | null | undefined;
       const nextIndex: Record<string, string> = {};
       const nextExports: Partial<Record<OverlayKey, KeyedExport>> = {};
       let changed = false;
@@ -377,8 +436,9 @@ export async function refreshOverlayFromDE(): Promise<{ changed: boolean }> {
         nextIndex[file] = hashedName;
         const specs = MANIFESTS.filter((spec) => spec.file === file);
 
-        if (previous?.index?.[file] === hashedName) {
-          for (const key of specs.flatMap((spec) => spec.keys)) {
+        const fileKeys = specs.flatMap((spec) => spec.keys);
+        if (previous?.index?.[file] === hashedName && !staleRelicData(previous, fileKeys)) {
+          for (const key of fileKeys) {
             const kept = previous.exports?.[key];
             if (kept) nextExports[key] = kept;
           }
@@ -392,8 +452,13 @@ export async function refreshOverlayFromDE(): Promise<{ changed: boolean }> {
           for (const raw of arr as DeItem[]) {
             if (!raw?.uniqueName) continue;
             const key = spec.target(raw);
-            if (bundled[key]?.[raw.uniqueName]) continue;
-            (nextExports[key] ??= {})[raw.uniqueName] = trimEntry(raw);
+            if (bundled[key]?.[raw.uniqueName]) {
+              if (key !== "ExportRelics") continue;
+              // undefined = not read yet, null = the read failed (not retried this refresh).
+              if (wfcdRelics === undefined) wfcdRelics = wfcdRelicNames();
+              if (!wfcdRelics || wfcdRelics.has(raw.uniqueName)) continue;
+            }
+            (nextExports[key] ??= {})[raw.uniqueName] = trimEntry(raw, key);
           }
         }
         changed = true;
@@ -428,6 +493,7 @@ export async function refreshOverlayFromDE(): Promise<{ changed: boolean }> {
           updatedAt: new Date().toISOString(),
           index: nextIndex,
           exports: nextExports,
+          relicDataVersion: RELIC_DATA_VERSION,
           imagesIndex: nextImagesIndex,
           images: nextImages,
           regionsIndex: regionRefresh.regionsIndex,
