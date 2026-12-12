@@ -240,8 +240,9 @@ export default {
 			await runCronStage('cron:adversary-vendors', () => refreshAdversaryVendors(env));
 			await runCronStage('cron:nightwave-offerings', () => refreshNightwaveOfferings(env));
 			const relics = await runCronStage('cron:wfcd-relics', () => refreshWfcdRelics(env));
-			// The tick's CPU budget is shared, so the feed waits a tick after the relic refresh did npm or jsDelivr work.
-			const yieldTick = relics === 'built' || relics === 'unchanged' || relics === 'failed';
+			// The tick's CPU budget is shared, so the feed waits a tick unless the relic refresh did nothing,
+			// which a stage that threw after its upstream work did not.
+			const yieldTick = relics !== 'skipped';
 			await runCronStage('cron:wfcd-feed', () => refreshWfcdFeed(env, { yieldTick }));
 			logEvent({
 				type: 'cron',

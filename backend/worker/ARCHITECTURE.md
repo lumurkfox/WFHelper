@@ -630,10 +630,13 @@ manifest names them; the manifest is written once, when every pending category i
 
 Before each build step a marker is written to `wfcd-feed:inflight:v1`. A category that kills the
 invocation leaves no state, so the next tick retries it alone and a second crash marks it failed
-(`wfcd_crashed`). A failed fetch or validation logs status 204 (`wfcd_unavailable` or
+(`wfcd_crashed`) and ends that tick before another category starts. A rejected KV write also ends
+the tick. A failed fetch or validation logs status 204 (`wfcd_unavailable` or
 `wfcd_invalid`, with the category) on route `wfcd-feed:refresh`; the category keeps its last good
 manifest entry and the hourly check retries it. Superseded docs are retired and deleted 48 hours
-later, so clients holding the previous manifest can still fetch them. `WFCD_FEED_ENABLED=0` turns
+later, so clients holding the previous manifest can still fetch them; a doc that the manifest or
+the build in progress names again is never purged. The publish log reports `dropped` (upstream rows
+refused by the trim) and `failed` (categories that kept their last entry). `WFCD_FEED_ENABLED=0` turns
 the routes into their 404 and leaves the refresh running.
 
 ## Daily budget

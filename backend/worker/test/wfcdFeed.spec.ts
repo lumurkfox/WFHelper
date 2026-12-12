@@ -35,6 +35,23 @@ const kvEnv: Env = {
 	}),
 };
 
+/** The same KV with every write to a matching key rejected, as a quota or rate-limit error would. */
+function rejectingPuts(base: Env, rejects: (key: string) => boolean): Env {
+	return {
+		...base,
+		ITEM_META: new Proxy(base.ITEM_META, {
+			get(target, prop) {
+				const value = Reflect.get(target, prop) as unknown;
+				if (prop === 'put') {
+					return (key: string, ...rest: unknown[]) =>
+						rejects(key) ? Promise.reject(new Error('kv_put_failed')) : (target.put as (...args: unknown[]) => Promise<void>)(key, ...rest);
+				}
+				return typeof value === 'function' ? value.bind(target) : value;
+			},
+		}),
+	};
+}
+
 function hoursAgo(hours: number): string {
 	return new Date(NOW - hours * HOUR).toISOString();
 }
@@ -106,7 +123,7 @@ interface StoredJson {
 	version?: string;
 	publishedAt?: string;
 	categories?: Record<string, { hash: string; count: number; bytes: number; version: string }>;
-	build?: { version: string; startedAt: number; pending: string[]; done: Record<string, unknown> };
+	build?: { version: string; startedAt: number; pending: string[]; done: Record<string, unknown>; failed: string[]; dropped: number };
 	retired?: Array<{ key: string; at: number }>;
 	single?: boolean;
 }
@@ -203,6 +220,50 @@ describe('refreshWfcdFeed', () => {
 		expect(await env.ITEM_META.get(`${DOC_PREFIX}Mods:${after.Mods.hash}`)).not.toBeNull();
 	});
 
+	it('keeps a doc that comes back in a later release when its retirement deadline passes mid-build', async () => {
+		/** Ticks every quarter hour until the build publishes; returns the time of the publishing tick. */
+		const publishFrom = async (from: number): Promise<number> => {
+			for (let step = 0; step < 8; step += 1) {
+				const at = from + step * 15 * MIN;
+				if ((await tick(at)) === 'built') return at;
+			}
+			throw new Error('build did not publish');
+		};
+
+		// The big variant spends the raw budget on Mods, so each build spans two or more ticks.
+		variants.Mods = 'big';
+		await publishFrom(NOW);
+		const first = (await manifestCategories()).Mods.hash;
+
+		registry = REGISTRY_1_0_2;
+		variants.Mods = 'b';
+		const retiredAt = await publishFrom(NOW + HOUR);
+		expect((await readJson(STATE_KEY))?.retired).toEqual([{ key: `${DOC_PREFIX}Mods:${first}`, at: retiredAt }]);
+
+		registry = packument(
+			[
+				{ version: '1.0.1', hours: 30 },
+				{ version: '1.0.2', hours: 26 },
+				{ version: '1.0.3', hours: -20 },
+			],
+			'1.0.3',
+		);
+		variants.Mods = 'big';
+		const checkAt = retiredAt + 47 * HOUR;
+		expect(await tick(checkAt)).toBe('building');
+		// Mods is built again before the deadline and the rest of the build lands after it.
+		expect(await tick(checkAt + 15 * MIN)).toBe('building');
+		expect((await readJson(STATE_KEY))?.build?.done.Mods).toMatchObject({ hash: first });
+		expect(await tick(checkAt + 2 * HOUR)).toBe('built');
+
+		const published = (await manifestCategories()).Mods;
+		expect(published.hash).toBe(first);
+		const doc = await readWfcdFeedDoc(kvEnv, 'Mods', published.hash);
+		expect(doc?.startsWith(`{"ok":true,"category":"Mods","hash":"${first}"`)).toBe(true);
+		// The release in between is the one retired now.
+		expect((await readJson(STATE_KEY))?.retired).toEqual([{ key: expect.not.stringContaining(first), at: checkAt + 2 * HOUR }]);
+	});
+
 	const failures: Array<[string, () => Response]> = [
 		['a jsDelivr 500', () => new Response('down', { status: 500 })],
 		['invalid JSON', () => new Response('{not json')],
@@ -289,15 +350,78 @@ describe('refreshWfcdFeed', () => {
 		const next = build?.pending[0];
 		await env.ITEM_META.put(INFLIGHT_KEY, JSON.stringify({ ...marker, category: next, single: true }));
 		fetchMock.mockClear();
-		expect(await tick(NOW + 30 * MIN)).toBe('built');
+		expect(await tick(NOW + 30 * MIN)).toBe('building');
+		expect(await tick(NOW + 45 * MIN)).toBe('built');
 		expect(requestedCategories()).not.toContain(next);
 		expect(Object.keys(await manifestCategories())).not.toContain(next);
 		expect(logs()).toContainEqual(expect.objectContaining({ type: 'error', error: 'wfcd_crashed', source: next }));
 	});
+
+	it('saves the shortened list and starts nothing else on the tick that gives up on a category', async () => {
+		await tick(NOW);
+		const { startedAt, pending } = (await readJson(STATE_KEY))?.build as { startedAt: number; pending: string[] };
+		const [crashed, ...rest] = pending;
+		await env.ITEM_META.put(INFLIGHT_KEY, JSON.stringify({ version: '1.0.1', since: startedAt, category: crashed, single: true }));
+
+		fetchMock.mockClear();
+		expect(await tick(NOW + 15 * MIN)).toBe('building');
+		expect(requestedCategories()).toEqual([]);
+		const saved = (await readJson(STATE_KEY))?.build;
+		expect(saved?.failed).toEqual([crashed]);
+		expect(saved?.pending).toEqual(rest);
+		// The marker still names the category given up on, so the next tick cannot mistake it for a crash of the next one.
+		expect((await readJson(INFLIGHT_KEY))?.category).toBe(crashed);
+
+		expect(await tick(NOW + 30 * MIN)).toBe('built');
+		expect(requestedCategories()).not.toContain(crashed);
+		expect(Object.keys(await manifestCategories())).toEqual(WFCD_FEED_CATEGORIES.filter((category) => category !== crashed));
+	});
+
+	it('ends the tick when a category write is rejected and leaves the rest for the next tick', async () => {
+		const logs = spyLogs();
+		const first = WFCD_FEED_CATEGORIES[0];
+		await tick(NOW);
+
+		const failing = rejectingPuts(kvEnv, (key) => key.startsWith(`${DOC_PREFIX}${first}:`));
+		fetchMock.mockClear();
+		expect(await refreshWfcdFeed(failing, { now: NOW + 15 * MIN })).toBe('building');
+		expect(requestedCategories()).toEqual([first]);
+		const build = (await readJson(STATE_KEY))?.build;
+		expect(build?.failed).toEqual([first]);
+		expect(build?.pending).toHaveLength(WFCD_FEED_CATEGORIES.length - 1);
+		expect(logs()).toContainEqual(expect.objectContaining({ type: 'error', error: 'kv_put_failed', source: first }));
+
+		expect(await tick(NOW + 30 * MIN)).toBe('built');
+		expect(Object.keys(await manifestCategories())).toEqual(WFCD_FEED_CATEGORIES.filter((category) => category !== first));
+	});
+
+	it('logs the rejected upstream rows as dropped and the failed categories separately', async () => {
+		const logs = spyLogs();
+		const invalidRows = [{ name: 'no unique name' }, { uniqueName: '' }, 7];
+		variants.Mods = 'big';
+		overrides.Mods = () => new Response(JSON.stringify([...(JSON.parse(rowsText('Mods', 'big')) as unknown[]), ...invalidRows]));
+		overrides.Relics = () => new Response('down', { status: 500 });
+
+		await tick(NOW);
+		// Mods spends the tick's raw budget, so the publish happens on a later tick.
+		expect(await tick(NOW + 15 * MIN)).toBe('building');
+		expect((await readJson(STATE_KEY))?.build?.dropped).toBe(invalidRows.length);
+		expect(await tick(NOW + 30 * MIN)).toBe('built');
+		expect(logs()).toContainEqual(
+			expect.objectContaining({
+				route: 'wfcd-feed:refresh',
+				status: 200,
+				count: WFCD_FEED_CATEGORIES.length - 1,
+				dropped: invalidRows.length,
+				failed: 1,
+			}),
+		);
+	});
 });
 
 describe('scheduled', () => {
-	it('runs the feed stage after the relic stage, which yields its tick', async () => {
+	/** Serves the registry with a release old enough to adopt and 404s every other upstream; returns the requested urls. */
+	function mockRegistryOnly(): string[] {
 		const published = packument([{ version: '1.0.1', hours: 30 }], '1.0.1');
 		const calls: string[] = [];
 		globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
@@ -308,14 +432,30 @@ describe('scheduled', () => {
 			if (url === REGISTRY_URL) return new Response(JSON.stringify(published));
 			return new Response('{}', { status: 404 });
 		}) as unknown as typeof fetch;
+		return calls;
+	}
+
+	async function runScheduled(scheduledEnv: Env = testEnv): Promise<void> {
+		const ctx = createExecutionContext();
+		const tickInfo = { cron: '*/15 * * * *', scheduledTime: Date.parse('2026-09-26T12:15:00.000Z'), noRetry: () => undefined };
+		await worker.scheduled(tickInfo as ScheduledController, scheduledEnv, ctx);
+		await waitOnExecutionContext(ctx);
+	}
+
+	it('leaves the tick to the relic stage when it threw after its upstream work', async () => {
+		const calls = mockRegistryOnly();
 		spyLogs();
 
-		const run = async () => {
-			const ctx = createExecutionContext();
-			const tickInfo = { cron: '*/15 * * * *', scheduledTime: Date.parse('2026-09-26T12:15:00.000Z'), noRetry: () => undefined };
-			await worker.scheduled(tickInfo as ScheduledController, testEnv, ctx);
-			await waitOnExecutionContext(ctx);
-		};
+		// The relic refresh reaches npm and jsDelivr, then its state write is rejected.
+		await runScheduled(rejectingPuts(testEnv, (key) => key === 'wfcd-relics:state:v1'));
+		expect(calls.filter((url) => url === REGISTRY_URL)).toHaveLength(1);
+		expect(await env.ITEM_META.get(STATE_KEY)).toBeNull();
+	});
+
+	it('runs the feed stage after the relic stage, which yields its tick', async () => {
+		const calls = mockRegistryOnly();
+		spyLogs();
+		const run = () => runScheduled();
 
 		// The relic refresh checks npm first and fails on its table, so the feed leaves the tick alone.
 		await run();

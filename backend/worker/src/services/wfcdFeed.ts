@@ -46,6 +46,8 @@ interface Build {
 	pending: Category[];
 	done: Entries;
 	failed: Category[];
+	/** Upstream rows refused while trimming the categories in `done`. */
+	dropped: number;
 }
 
 interface State {
@@ -86,6 +88,7 @@ function parseState(raw: Record<string, unknown> | null): State {
 			pending: categories(build.pending),
 			done: parseEntries(build.done),
 			failed: categories(build.failed),
+			dropped: toFiniteNumber(build.dropped) ?? 0,
 		};
 	}
 	return state;
@@ -108,7 +111,10 @@ export function readWfcdFeedDoc(env: Env, category: Category, hash: string): Pro
 }
 
 // Own scope per category: the raw text and parsed table are garbage once the rows are stringified.
-async function fetchRows(category: Category, version: string): Promise<{ raw: number; json?: string; count?: number; error?: Failure }> {
+async function fetchRows(
+	category: Category,
+	version: string,
+): Promise<{ raw: number; json?: string; count?: number; dropped?: number; error?: Failure }> {
 	const text = await fetchText(
 		`https://cdn.jsdelivr.net/npm/@wfcd/items@${version}/data/json/${category}.json`,
 		DATA_TIMEOUT_MS,
@@ -117,25 +123,31 @@ async function fetchRows(category: Category, version: string): Promise<{ raw: nu
 	if (text == null) return { raw: 0, error: 'wfcd_unavailable' };
 	const trimmed = trimWfcdCategory(category, parseJson(text));
 	return trimmed
-		? { raw: text.length, json: JSON.stringify(trimmed.rows), count: trimmed.rows.length }
+		? { raw: text.length, json: JSON.stringify(trimmed.rows), count: trimmed.rows.length, dropped: trimmed.dropped }
 		: { raw: text.length, error: 'wfcd_invalid' };
 }
 
-/** Stores the category doc unless the current manifest already has its hash; only the small entry escapes. */
+/**
+ * Stores the category doc unless the current manifest already has its hash; only the small entry
+ * escapes. The raw bytes read are added to `meter.raw` as soon as they are known, so work that
+ * fails later still counts against the tick.
+ */
 async function buildCategory(
 	env: Env,
 	category: Category,
 	version: string,
+	meter: { raw: number },
 	current?: Entry,
-): Promise<{ raw: number; entry?: Entry; error?: Failure }> {
-	const { raw, json, count, error } = await fetchRows(category, version);
-	if (json === undefined || count === undefined) return { raw, error };
+): Promise<{ entry?: Entry; dropped?: number; error?: Failure }> {
+	const { raw, json, count, dropped, error } = await fetchRows(category, version);
+	meter.raw += raw;
+	if (json === undefined || count === undefined) return { error };
 	const hash = await sha256Hex(json);
 	const body = `{"ok":true,"category":${JSON.stringify(category)},"hash":"${hash}","count":${count},"rows":${json}}`;
 	const bytes = byteLength(body);
-	if (bytes > WFCD_FEED_CATEGORY_MAX_BYTES) return { raw, error: 'wfcd_invalid' };
+	if (bytes > WFCD_FEED_CATEGORY_MAX_BYTES) return { error: 'wfcd_invalid' };
 	if (current?.hash !== hash) await env.ITEM_META.put(docKey(category, hash), body);
-	return { raw, entry: { hash, count, bytes, version } };
+	return { entry: { hash, count, bytes, version }, dropped };
 }
 
 function fail(build: Build, category: Category, error: string, source: string): void {
@@ -150,8 +162,9 @@ function fail(build: Build, category: Category, error: string, source: string): 
 }
 
 // A category that kills the invocation leaves no state behind, so the marker written before the
-// work tells the next tick: first retry that category alone, then give up on it.
-async function guardCrash(env: Env, build: Build): Promise<boolean> {
+// work tells the next tick: first retry that category alone, then give up on it. Giving up ends the
+// tick without starting another category, so the shortened list is saved before a new marker exists.
+async function guardCrash(env: Env, build: Build): Promise<'single' | 'gave_up' | 'normal'> {
 	const marker = await getJsonFromKv(env.ITEM_META, WFCD_FEED_INFLIGHT_KEY);
 	const first = build.pending[0];
 	let single = false;
@@ -159,31 +172,36 @@ async function guardCrash(env: Env, build: Build): Promise<boolean> {
 		if (marker.single === true) {
 			build.pending.shift();
 			fail(build, first, 'wfcd_crashed', first);
-		} else single = true;
+			return 'gave_up';
+		}
+		single = true;
 	}
-	const next = build.pending[0];
-	if (next) {
-		const inflight = { version: build.version, since: build.startedAt, category: next, single };
+	if (first) {
+		const inflight = { version: build.version, since: build.startedAt, category: first, single };
 		await env.ITEM_META.put(WFCD_FEED_INFLIGHT_KEY, JSON.stringify(inflight), { expirationTtl: STATE_TTL_SEC });
 	}
-	return single;
+	return single ? 'single' : 'normal';
 }
 
 async function runBuild(env: Env, state: State, build: Build, manifest: WfcdFeedManifest | null, now: number): Promise<Result> {
-	const single = await guardCrash(env, build);
-	let raw = 0;
-	while (build.pending.length && raw < TICK_RAW_BUDGET_BYTES) {
+	const guard = await guardCrash(env, build);
+	const meter = { raw: 0 };
+	let threw = false;
+	while (guard !== 'gave_up' && !threw && build.pending.length && meter.raw < TICK_RAW_BUDGET_BYTES) {
 		const category = build.pending.shift() as Category;
 		try {
-			const built = await buildCategory(env, category, build.version, manifest?.categories[category]);
-			raw += built.raw;
-			if (built.entry) build.done[category] = built.entry;
-			else fail(build, category, built.error ?? 'wfcd_invalid', `jsdelivr:${category}`);
+			const built = await buildCategory(env, category, build.version, meter, manifest?.categories[category]);
+			if (built.entry) {
+				build.done[category] = built.entry;
+				build.dropped += built.dropped ?? 0;
+			} else fail(build, category, built.error ?? 'wfcd_invalid', `jsdelivr:${category}`);
 		} catch (err) {
+			// A rejected write usually means KV is refusing writes, so the rest waits for another tick.
+			threw = true;
 			build.failed.push(category);
 			logEvent({ type: 'error', route: ROUTE, status: 500, error: err instanceof Error ? err.message : 'unknown_error', source: category });
 		}
-		if (single) break;
+		if (guard === 'single') break;
 	}
 	return build.pending.length ? 'building' : publish(env, state, build, manifest, now);
 }
@@ -218,7 +236,7 @@ async function publish(env: Env, state: State, build: Build, manifest: WfcdFeedM
 		if (key && !live.has(key) && !known.has(key)) state.retired.push({ key, at: now });
 	}
 	state.retired = state.retired.filter((item) => !live.has(item.key));
-	logEvent({ type: 'cron', route: ROUTE, status: 200, count: doneCount, dropped: build.failed.length });
+	logEvent({ type: 'cron', route: ROUTE, status: 200, count: doneCount, dropped: build.dropped, failed: build.failed.length });
 	return 'built';
 }
 
@@ -237,7 +255,7 @@ async function checkRelease(env: Env, state: State, manifest: WfcdFeedManifest |
 		(category) => !manifest || release.version !== manifest.version || manifest.categories[category]?.version !== manifest.version,
 	);
 	if (!pending.length) return 'unchanged';
-	state.build = { ...release, startedAt: now, pending, done: {}, failed: [] };
+	state.build = { ...release, startedAt: now, pending, done: {}, failed: [], dropped: 0 };
 	return 'building';
 }
 
@@ -251,7 +269,15 @@ export async function refreshWfcdFeed(env: Env, options: { now?: number; force?:
 	const state = parseState(await getJsonFromKv(env.ITEM_META, WFCD_FEED_STATE_KEY));
 	const manifest = (await readWfcdFeedManifest(env))?.manifest ?? null;
 
-	const expired = state.retired.filter((item) => item.at < now - RETIRE_AFTER_MS).slice(0, PURGES_PER_TICK);
+	// A doc the manifest or the build in progress names can come back after being retired, so it is never purged.
+	const referenced = new Set<string>();
+	for (const entries of [manifest?.categories, state.build?.done]) {
+		for (const category of WFCD_FEED_CATEGORIES) {
+			const entry = entries?.[category];
+			if (entry) referenced.add(docKey(category, entry.hash));
+		}
+	}
+	const expired = state.retired.filter((item) => item.at < now - RETIRE_AFTER_MS && !referenced.has(item.key)).slice(0, PURGES_PER_TICK);
 	await Promise.all(expired.map((item) => env.ITEM_META.delete(item.key)));
 	state.retired = state.retired.filter((item) => !expired.includes(item));
 
