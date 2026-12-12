@@ -1414,6 +1414,7 @@
   "mastery.planner.cracking.noPins": "Hefte Gegenstände in der Sammlung an, um passende Relikte zu sehen.",
   "mastery.planner.cracking.noInventory": "Lade dein Inventar, um passende Relikte zu sehen.",
   "mastery.planner.cracking.noParts": "Für angeheftete Gegenstände fehlen keine Teile aus Relikten.",
+  "mastery.planner.cracking.nonRelic": "Teile außerhalb von Relikten",
   "mastery.planner.cracking.noOwned": "Keines deiner Relikte enthält diese Teile.",
   "mastery.planner.cracking.notOwned": "Relikte, die du nicht besitzt ({count})",
   "mastery.planner.cracking.parts": "{count} Teile",

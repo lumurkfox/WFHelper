@@ -1109,6 +1109,7 @@
   "mastery.planner.cracking.noPins": "在收藏中固定物品，查看要开启的遗物。",
   "mastery.planner.cracking.noInventory": "加载库存后即可查看要开启的遗物。",
   "mastery.planner.cracking.noParts": "固定物品缺少的部件均无法从遗物中获得。",
+  "mastery.planner.cracking.nonRelic": "无法从遗物获得的部件",
   "mastery.planner.cracking.noOwned": "你持有的遗物都不会掉落这些部件。",
   "mastery.planner.cracking.notOwned": "未持有的遗物（{count}）",
   "mastery.planner.cracking.parts": "{count} 个部件",

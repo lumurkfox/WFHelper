@@ -1,10 +1,10 @@
-﻿import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { buildSafetyContext } from "../../../../src/lib/inventory/safetyRules.js";
 import { buildMasteryPlan } from "../../../../src/lib/masteryPlanner.js";
 import { buildCrackingPlan } from "../../../../src/lib/relic/crackingPlan.js";
 import type { RewardNeedContext } from "../../../../src/lib/relic/rewardNeed.js";
-import type { ItemDbEntry } from "../../../../src/types/inventory.js";
+import type { DropInfo, ItemDbEntry } from "../../../../src/types/inventory.js";
 import type { OwnedCounts, RelicGroup, RelicReward } from "../../../../src/types/relics.js";
 
 const barrel = "/Lotus/Types/Recipes/Weapons/PrimeLexBarrel";
@@ -71,11 +71,13 @@ function plan(
     mastered = new Set<string>(),
     varzia = new Set<string>(),
     held = false,
+    dropsFor = () => [],
   }: {
     owned?: Map<string, number>;
     mastered?: Set<string>;
     varzia?: Set<string>;
     held?: boolean;
+    dropsFor?: (part: { uniqueName: string }, item: { uniqueName: string }) => DropInfo[];
   } = {},
 ) {
   const ctx: RewardNeedContext = {
@@ -90,12 +92,58 @@ function plan(
     { groups: Object.fromEntries(groups.map((g) => [g.key, g])), byUniqueName: {} },
     counts,
     ctx,
+    dropsFor,
     varzia,
   );
 }
 
 describe("buildCrackingPlan", () => {
   const lith = relic("Lith L1", false, reward(barrel));
+
+  it("ranks only non-relic sources for missing parts and counts the rest", () => {
+    const drops = [
+      { location: "Earth", chance: 0.5 },
+      { location: "Lith L1", chance: 90 },
+      { location: "Axi Z9 Relic (Radiant)", chance: 80 },
+      { location: "Other", type: "Relic", chance: 70 },
+      { location: "Mars", rotation: "C", chance: 5 },
+      { location: "Venus", chance: 0.1 },
+      { location: "Lua", chance: 10 },
+    ];
+    const result = plan([lith], {}, [lex, akbronco], {
+      dropsFor: (part, item) => {
+        expect(part.uniqueName).toBe(link);
+        expect(item.uniqueName).toBe(akbronco.uniqueName);
+        return drops;
+      },
+    });
+    expect(result.nonRelicParts).toMatchObject([
+      {
+        part: { uniqueName: link },
+        item: { uniqueName: akbronco.uniqueName },
+        sources: [drops[6], drops[4], drops[0]],
+        more: 1,
+      },
+    ]);
+  });
+
+  it("keeps unknown locations even when no relic parts are missing", () => {
+    expect(plan([], {}, [akbronco])).toMatchObject({
+      hasMissingRelicParts: false,
+      nonRelicParts: [{ part: { uniqueName: link }, sources: [], more: 0 }],
+    });
+  });
+
+  it("omits owned parts, consumables and rewards of unowned relics", () => {
+    const forma = "/Lotus/Types/Recipes/Components/FormaBlueprint";
+    db[forma] = { name: "Forma Blueprint" };
+    const pinned = pin("Requires Forma", forma);
+    expect(
+      plan([lith], {}, [lex, akbronco, pinned], {
+        owned: new Map([[link, 1]]),
+      }).nonRelicParts,
+    ).toEqual([]);
+  });
 
   it("separates owned and unowned eras in game order, omitting empty refinements", () => {
     const eras = ["Lith", "Meso", "Neo", "Axi", "Requiem"];
@@ -186,6 +234,7 @@ describe("buildCrackingPlan", () => {
     expect(plan([relic("Axi A1", false, reward(link))], {}, [akbronco])).toMatchObject({
       hasPins: true,
       hasMissingRelicParts: false,
+      nonRelicParts: [],
       owned: [],
       notOwned: [],
     });

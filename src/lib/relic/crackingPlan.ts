@@ -1,4 +1,4 @@
-﻿import { componentUniqueNameAliases } from "../../../config/shared/componentNames.js";
+import { componentUniqueNameAliases } from "../../../config/shared/componentNames.js";
 import { relicRewardNeedKey } from "../../../config/shared/relicNeed.js";
 import {
   DEFAULT_RELIC_PLANNER_FILTERS,
@@ -6,11 +6,12 @@ import {
   selectRelicPlannerRows,
 } from "../../../config/shared/relicPlannerView.js";
 import { isConsumableRelicReward } from "../../../config/shared/relicRewardKinds.js";
+import type { DropInfo } from "../../types/inventory.js";
 import type { OwnedCounts, RelicDatabase, RelicGroup, RelicQuality } from "../../types/relics.js";
 import { missingOnly, type PlannedItem } from "../masteryPlanner.js";
 import { QUALITY_MODES } from "./relicConstants.js";
 import { withRelicDbSources } from "./relicDropSources.js";
-import { ownedRelicQualities } from "./relicInventory.js";
+import { ownedRelicQualities, relicGroupForDisplayName } from "./relicInventory.js";
 import { buildRelicNeeds, relicNeedMetrics } from "./relicNeed.js";
 import type { RewardNeedContext } from "./rewardNeed.js";
 
@@ -57,15 +58,39 @@ function groupByEra<T extends Row>(rows: T[]) {
   return Array.from(eras, ([era, rows]) => ({ era, rows }));
 }
 
-function targetsByReward(items: readonly PlannedItem[], db: RelicDatabase, ctx: RewardNeedContext) {
+type DropLookup = (part: Target["part"], item: PlannedItem) => readonly DropInfo[];
+
+function targetsByReward(
+  items: readonly PlannedItem[],
+  db: RelicDatabase,
+  ctx: RewardNeedContext,
+  dropsFor: DropLookup,
+) {
+  const nonRelicParts: (Target & { sources: DropInfo[]; more: number })[] = [];
   const targets = new Map<string, Set<Target>>();
   for (const item of items) {
     if (ctx.mastery.get(item.uniqueName) === "mastered") continue;
     for (const part of missingOnly(item.components)) {
+      if (isConsumableRelicReward(part)) continue;
       // Supply only the English name so bundled drop lists don't suppress indexed hits.
       const names = { [part.uniqueName]: { name: part.name } };
       const target = { item, part };
-      for (const { type } of withRelicDbSources([], part.uniqueName, names, db)) {
+      const rewards = withRelicDbSources([], part.uniqueName, names, db);
+      if (!rewards.length) {
+        const drops = dropsFor(part, item)
+          .filter(
+            (drop) =>
+              drop.location.trim() &&
+              drop.type !== "Relic" &&
+              drop.type !== "relic" &&
+              !/\bRelic\b/i.test(drop.location) &&
+              !relicGroupForDisplayName(db, drop.location),
+          )
+          .sort((a, b) => (b.chance ?? 0) - (a.chance ?? 0));
+        const sources = drops.slice(0, 3);
+        nonRelicParts.push({ ...target, sources, more: drops.length - sources.length });
+      }
+      for (const { type } of rewards) {
         if (typeof type !== "string" || !/\bprime\b/i.test(type)) continue;
         const matches = targets.get(type) ?? new Set<Target>();
         matches.add(target);
@@ -73,7 +98,7 @@ function targetsByReward(items: readonly PlannedItem[], db: RelicDatabase, ctx: 
       }
     }
   }
-  return targets;
+  return { targets, nonRelicParts };
 }
 
 export function buildCrackingPlan(
@@ -81,12 +106,13 @@ export function buildCrackingPlan(
   db: RelicDatabase,
   counts: OwnedCounts | null,
   ctx: RewardNeedContext,
+  dropsFor: DropLookup,
   varziaKeys: ReadonlySet<string> = new Set(),
   squadSize = 1,
 ) {
   const owned: OwnedRow[] = [];
   const notOwned: Row[] = [];
-  const targets = targetsByReward(items, db, ctx);
+  const { targets, nonRelicParts } = targetsByReward(items, db, ctx, dropsFor);
   const byKey = new Map<string, Set<Target>>();
   const groups = targets.size ? Object.values(db.groups) : [];
   const needs = buildRelicNeeds(
@@ -135,6 +161,7 @@ export function buildCrackingPlan(
   }
 
   return {
+    nonRelicParts,
     hasPins: items.length > 0,
     hasMissingRelicParts: byKey.size > 0,
     inventoryLoaded: counts !== null,
