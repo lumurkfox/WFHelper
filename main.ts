@@ -592,6 +592,9 @@ function initDataSources(profileStage: ProfileStage): void {
         itemDb.buildDatabase();
         popoutIpc.broadcastToRenderers(ITEM_DB_UPDATED);
         log.info("[ItemDB] Rebuilt with refreshed DE public export");
+        // DE-only relics and reward names come from the same overlay and item DB.
+        relicService.invalidateRelicDatabase();
+        onRelicDataUpdated();
       }
     })
     .catch((err: Error) => log.error("[ItemDB] DE public export refresh failed:", err));
