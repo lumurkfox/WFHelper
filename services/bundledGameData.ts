@@ -7,7 +7,11 @@ import path from "node:path";
 
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { asRecord } from "../config/shared/objectValidation";
-import { isWfcdFeedCategory, WFCD_FEED_ROW_LIMITS } from "../config/shared/wfcdCategories";
+import {
+  isUsableWfcdRow,
+  isWfcdFeedCategory,
+  WFCD_FEED_ROW_LIMITS,
+} from "../config/shared/wfcdCategories";
 import { withScope } from "./logger";
 import type { ComponentEntry, DropEntry } from "./types/gameData";
 
@@ -191,8 +195,7 @@ function readWfcdOverride(category: string, file: string): WfcdItem[] {
       throw new Error(`unexpected row count ${rows.length}`);
   }
   for (const row of rows) {
-    const item = asRecord(row);
-    if (typeof item?.uniqueName !== "string" || typeof item.name !== "string") {
+    if (!isUsableWfcdRow(row)) {
       throw new Error("invalid uniqueName or name");
     }
   }

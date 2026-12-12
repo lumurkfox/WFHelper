@@ -15,12 +15,12 @@ interface VerifyJob {
 
 type VerifyResult =
   | { ok: true; count: number; dropped: number }
-  | { ok: false; reason: string; permanent?: true };
+  | { ok: false; reason: string; permanent?: true; mismatch?: true };
 
 export function verifyAndStoreWfcdCategory(bytes: ArrayBuffer, job: VerifyJob): VerifyResult {
-  if (bytes.byteLength !== job.size) return { ok: false, reason: "Size mismatch", permanent: true };
+  if (bytes.byteLength !== job.size) return { ok: false, reason: "Size mismatch", mismatch: true };
   if (createHash("sha256").update(new Uint8Array(bytes)).digest("base64") !== job.hash)
-    return { ok: false, reason: "SHA-256 mismatch", permanent: true };
+    return { ok: false, reason: "SHA-256 mismatch", mismatch: true };
 
   let rows: unknown;
   try {

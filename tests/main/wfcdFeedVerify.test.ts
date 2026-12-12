@@ -4,6 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WFCD_FEED_ROW_LIMITS } from "../../config/shared/wfcdCategories";
+import {
+  getWfcdCategoryOverride,
+  readWfcdItems,
+  setWfcdCategoryOverride,
+} from "../../services/bundledGameData";
 import { verifyAndStoreWfcdCategory } from "../../services/wfcdFeedVerify";
 
 const { min, max } = WFCD_FEED_ROW_LIMITS.Archwing;
@@ -44,9 +49,43 @@ describe("verifyAndStoreWfcdCategory", () => {
     expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual(rows);
   });
 
+  it("drops rows without string names and writes an override the reader loads", () => {
+    const input = download(
+      JSON.stringify([...rows, { uniqueName: "/nameless" }, { uniqueName: "/numeric", name: 1 }]),
+    );
+    expect(verifyAndStoreWfcdCategory(input.bytes, { ...input.expected, file })).toEqual({
+      ok: true,
+      count: min,
+      dropped: 2,
+    });
+    expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual(rows);
+
+    const category = input.expected.category;
+    const source = { file, version: "1.9999.0", publishedAt: null };
+    setWfcdCategoryOverride(category, source);
+    try {
+      expect(readWfcdItems([category])).toEqual(rows);
+      expect(getWfcdCategoryOverride(category)).toEqual(source);
+    } finally {
+      setWfcdCategoryOverride(category, null);
+    }
+  });
+
   it.each([
-    ["wrong hash", { ...good, expected: { ...good.expected, hash: download("[]").expected.hash } }],
-    ["wrong size", { ...good, expected: { ...good.expected, size: good.expected.size + 1 } }],
+    ["SHA-256 mismatch", { ...good.expected, hash: download("[]").expected.hash }],
+    ["Size mismatch", { ...good.expected, size: good.expected.size + 1 }],
+  ] as const)("reports %s as a retryable mismatch and preserves the cache", (reason, expected) => {
+    fs.mkdirSync(path.dirname(file));
+    fs.writeFileSync(file, "previous");
+    expect(verifyAndStoreWfcdCategory(good.bytes, { ...expected, file })).toStrictEqual({
+      ok: false,
+      reason,
+      mismatch: true,
+    });
+    expect(fs.readFileSync(file, "utf8")).toBe("previous");
+  });
+
+  it.each([
     ["invalid UTF-8", download(Uint8Array.of(0xff))],
     ["invalid JSON", download("{")],
     ["non-array rows", download("{}")],
