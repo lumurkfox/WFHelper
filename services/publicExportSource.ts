@@ -122,7 +122,7 @@ const KEPT_FIELDS = [
 ] as const;
 
 /** One relic drop, trimmed from DE's row (tier and itemCount are never read). */
-interface DeRelicReward {
+export interface DeRelicReward {
   rewardName: string;
   rarity: string;
 }

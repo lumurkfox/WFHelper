@@ -5,6 +5,8 @@ import { normalizeDucats } from "../config/shared/numeric";
 import { normalizeWfmSlug } from "../config/shared/wfm";
 import type { RelicDataInfo } from "../config/shared/relicDataInfo";
 import { relicRewardRarity } from "./relicRarity";
+import { sortRelicRewards } from "../config/shared/relicRewardOrder";
+import { getOverlay, type DeRelicReward } from "./publicExportSource";
 import { isRelicVaulted } from "./relicVaulting";
 import {
   localizedNameFields,
@@ -158,6 +160,120 @@ function readRelicRows(): readonly RelicSourceRow[] | null {
   }
 }
 
+const DE_QUALITY_BY_SUFFIX: Record<string, RelicQualityKey> = {
+  Bronze: "intact",
+  Silver: "exceptional",
+  Gold: "flawless",
+  Platinum: "radiant",
+};
+
+type DeRarity = "Common" | "Uncommon" | "Rare";
+
+const DE_RARITY: Record<string, DeRarity> = {
+  COMMON: "Common",
+  UNCOMMON: "Uncommon",
+  RARE: "Rare",
+};
+
+/** Per-reward drop percent by refinement, the table relicRarity matches WFCD chances to. */
+const DE_CHANCE: Record<RelicQualityKey, Record<DeRarity, number>> = {
+  intact: { Common: 25.33, Uncommon: 11, Rare: 2 },
+  exceptional: { Common: 23.33, Uncommon: 13, Rare: 4 },
+  flawless: { Common: 20, Uncommon: 17, Rare: 6 },
+  radiant: { Common: 16.67, Uncommon: 20, Rare: 10 },
+};
+
+const DE_RELIC_NAME = /^(\S+) (.+) Relic$/;
+const DE_QUALITY_SUFFIX = /(Bronze|Silver|Gold|Platinum)$/;
+
+/** Group art follows WFCD: the tier's Intact icon, with Requiem and Vanguard borrowing other art. */
+const TIER_IMAGE: Record<string, string> = {
+  Requiem: "RelicImmortalD.png",
+  Vanguard: "RelicAxiD.png",
+};
+
+interface DeOverlayRelic {
+  uniqueName?: string;
+  name?: string;
+  relicRewards?: unknown;
+}
+
+function deRelicRewards(
+  rewards: readonly DeRelicReward[],
+  quality: RelicQualityKey,
+): RelicReward[] {
+  const out: RelicReward[] = [];
+  for (const row of rewards) {
+    const rarity = DE_RARITY[row.rarity];
+    if (!rarity) continue;
+    // DE lists store paths; the item database keys the same items without "StoreItems".
+    const uniqueName = row.rewardName.replace("/Lotus/StoreItems/", "/Lotus/");
+    const item = lookupItem(uniqueName);
+    // The "Unknown" stand-in the WFCD rows use when an item has no name.
+    const name = item?.name || "Unknown";
+    out.push({
+      name,
+      ...localizedNameFields(uniqueName, name),
+      uniqueName,
+      imageUrl: item?.imageUrl ?? null,
+      rarity,
+      chance: DE_CHANCE[quality][rarity],
+      urlName: null,
+      wfmId: null,
+      ducats: normalizeDucats(item?.ducats),
+    });
+  }
+  return sortRelicRewards(out, "rare-first");
+}
+
+/**
+ * Adds relics only DE's live export lists (the overlay holds nothing the bundled export
+ * has). WFCD wins: a relic is skipped once a WFCD row names its group or uniqueName, so
+ * the DE copy drops out as soon as WFCD ships it.
+ */
+function addDeOnlyRelics(
+  groupsMap: Map<string, RelicGroup>,
+  byUniqueNameMap: Map<string, { groupKey: string; quality: RelicQualityKey }>,
+): void {
+  const overlayRelics = getOverlay()?.exports.ExportRelics;
+  if (!overlayRelics) return;
+
+  const added = new Map<string, RelicGroup>();
+  for (const relic of Object.values(overlayRelics) as DeOverlayRelic[]) {
+    const { uniqueName, name } = relic;
+    if (!uniqueName || !name || !Array.isArray(relic.relicRewards)) continue;
+    if (byUniqueNameMap.has(uniqueName)) continue;
+    const match = DE_RELIC_NAME.exec(name);
+    const suffix = DE_QUALITY_SUFFIX.exec(uniqueName)?.[1];
+    if (!match || !suffix || !TIERS.has(match[1])) continue;
+
+    const [, tier, code] = match;
+    const baseName = `${tier} ${code}`;
+    if (groupsMap.has(baseName)) continue;
+
+    const quality = DE_QUALITY_BY_SUFFIX[suffix];
+    let group = added.get(baseName);
+    if (!group) {
+      group = {
+        key: baseName,
+        name: baseName,
+        tier,
+        code,
+        vaulted: false,
+        imageUrl: buildMirroredWfcdImageUrl(TIER_IMAGE[tier] ?? `Relic${tier}D.png`),
+        qualities: {},
+      };
+      added.set(baseName, group);
+    }
+    group.qualities[quality] = {
+      uniqueName,
+      rewards: deRelicRewards(relic.relicRewards as DeRelicReward[], quality),
+    };
+    byUniqueNameMap.set(uniqueName, { groupKey: baseName, quality });
+  }
+  for (const [key, group] of added) groupsMap.set(key, group);
+}
+
 function buildRelicDatabase(): RelicDatabase {
   const relics = readRelicRows();
   if (!relics) return { groups: {}, byUniqueName: {} };
@@ -225,6 +341,8 @@ function buildRelicDatabase(): RelicDatabase {
       });
     }
   }
+
+  addDeOnlyRelics(groupsMap, byUniqueNameMap);
 
   const groups = Object.fromEntries(groupsMap);
   const byUniqueName = Object.fromEntries(byUniqueNameMap);
