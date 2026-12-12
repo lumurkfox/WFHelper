@@ -5,9 +5,13 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { normalizeErrorMessage } from "../config/shared/errors";
 import { asRecord } from "../config/shared/objectValidation";
+import { isWfcdFeedCategory, WFCD_FEED_ROW_LIMITS } from "../config/shared/wfcdCategories";
+import { withScope } from "./logger";
 import type { ComponentEntry, DropEntry } from "./types/gameData";
 
+const log = withScope("bundledGameData");
 const PEP_PACKAGE = "warframe-public-export-plus";
 const WFCD_PACKAGE = "@wfcd/items";
 const PEP_EXPORT_NAME = /^Export[A-Za-z]+$/;
@@ -63,11 +67,35 @@ const WFCD_UNSHIPPED = new Set([
 const WFCD_COMPONENTS = "Components";
 
 const packageRoots = new Map<string, string>();
-// Parsed once per process, as require() and the @wfcd readJson cache did. WFCD
-// items reach callers as shallow copies like the package makes, so nested arrays
-// such as drops and rewards are still shared: replace them, never mutate them.
+// Parsed once until a category's source changes. WFCD items reach callers as
+// shallow copies like the package makes, so nested arrays such as drops and
+// rewards are still shared: replace them, never mutate them.
 const pepFiles = new Map<string, unknown>();
 const wfcdCategories = new Map<string, WfcdItem[]>();
+const wfcdOverrides = new Map<string, WfcdCategoryOverride>();
+
+export interface WfcdCategoryOverride {
+  readonly file: string;
+  readonly version: string;
+  readonly publishedAt: string | null;
+}
+
+export function setWfcdCategoryOverride(
+  category: string,
+  override: WfcdCategoryOverride | null,
+): void {
+  if (override) wfcdOverrides.set(category, override);
+  else wfcdOverrides.delete(category);
+  wfcdCategories.delete(category);
+}
+
+export function getWfcdCategoryOverride(category: string): WfcdCategoryOverride | null {
+  return wfcdOverrides.get(category) ?? null;
+}
+
+export function preloadWfcdCategory(category: string): void {
+  readWfcdCategory(category);
+}
 
 // Both packages export only ".", so "<pkg>/package.json" does not resolve; the
 // entry file's folder is the package root, inside app.asar as well.
@@ -154,10 +182,38 @@ function wfcdDataDir(): string {
   return path.join(packageRoot(WFCD_PACKAGE), "data", "json");
 }
 
+function readWfcdOverride(category: string, file: string): WfcdItem[] {
+  const rows: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (!Array.isArray(rows)) throw new Error("expected an array");
+  if (isWfcdFeedCategory(category)) {
+    const { min, max } = WFCD_FEED_ROW_LIMITS[category];
+    if (rows.length < min || rows.length > max)
+      throw new Error(`unexpected row count ${rows.length}`);
+  }
+  for (const row of rows) {
+    const item = asRecord(row);
+    if (typeof item?.uniqueName !== "string" || typeof item.name !== "string") {
+      throw new Error("invalid uniqueName or name");
+    }
+  }
+  return rows as WfcdItem[];
+}
+
 function readWfcdCategory(category: string): WfcdItem[] {
   const cached = wfcdCategories.get(category);
   if (cached) return cached;
   if (!WFCD_CATEGORY.test(category)) return [];
+  const override = getWfcdCategoryOverride(category);
+  if (override) {
+    try {
+      const items = readWfcdOverride(category, override.file);
+      wfcdCategories.set(category, items);
+      return items;
+    } catch (err) {
+      setWfcdCategoryOverride(category, null);
+      log.warn(`Using bundled ${category} after override failed:`, normalizeErrorMessage(err));
+    }
+  }
   const file = path.join(wfcdDataDir(), `${category}.json`);
   if (!fs.existsSync(file)) return [];
   const parsed: unknown = JSON.parse(fs.readFileSync(file, "utf8"));

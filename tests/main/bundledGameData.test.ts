@@ -1,6 +1,21 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  trimWfcdCategory,
+  trimWfcdRow,
+  WFCD_FEED_ROW_LIMITS,
+} from "../../config/shared/wfcdCategories";
+
+const warn = vi.hoisted(() => vi.fn());
+vi.mock("../../services/logger", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../services/logger")>();
+  return {
+    ...actual,
+    withScope: (scope: string) => ({ ...actual.withScope(scope), warn }),
+  };
+});
 
 // Pins the loader to the two packages' file layout, so a dependency bump that
 // moves or empties a file the app reads fails here instead of blanking names.
@@ -30,12 +45,15 @@ vi.mock("../../services/bundledGameData", async (importOriginal) => {
 });
 
 import {
+  getWfcdCategoryOverride,
   listPepExports,
+  preloadWfcdCategory,
   readPepDict,
   readPepExport,
   readWfcdItems,
   readWfcdVersion,
   scanPepExport,
+  setWfcdCategoryOverride,
 } from "../../services/bundledGameData";
 import { GAME_LOCALES } from "../../services/gameLocale";
 import * as itemDb from "../../services/itemDatabase";
@@ -96,6 +114,105 @@ describe("bundled relic data", () => {
     expect(groups["Axi C12"]?.qualities.intact?.rewards.length).toBe(6);
     expect(groups["Axi C12"]?.vaulted).toBe(false);
     expect(groups["Lith A13"]?.vaulted).toBe(false);
+  });
+});
+
+describe("WFCD category overrides", () => {
+  let dir: string;
+  const { min, max } = WFCD_FEED_ROW_LIMITS.Relics;
+  const relic = { uniqueName: "/Test/Relic", name: "Test Relic" };
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "wfh-wfcd-"));
+    warn.mockClear();
+  });
+
+  afterEach(() => {
+    for (const category of ["Relics", "Warframes", "Components"]) {
+      setWfcdCategoryOverride(category, null);
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  function override(category: string, contents?: string) {
+    const file = path.join(dir, category + ".json");
+    if (contents !== undefined) fs.writeFileSync(file, contents);
+    const source = { file, version: "1.9999.0", publishedAt: null };
+    setWfcdCategoryOverride(category, source);
+    return source;
+  }
+
+  it("preloads only the override and reads the bundle once after clearing it", () => {
+    const bundled = readWfcdItems(["Relics"]);
+    const rows = Array.from({ length: min }, (_, i) => ({
+      ...relic,
+      uniqueName: relic.uniqueName + String(i).padStart(5, "0"),
+    }));
+    const reads = vi.spyOn(fs, "readFileSync");
+    try {
+      const source = override("Relics", JSON.stringify(rows));
+      expect(getWfcdCategoryOverride("Relics")).toEqual(source);
+      expect(reads).not.toHaveBeenCalled();
+      preloadWfcdCategory("Relics");
+      expect(reads).toHaveBeenCalledWith(source.file, "utf8");
+      expect(readWfcdItems(["Relics"])).toEqual(rows);
+      expect(reads).toHaveBeenCalledTimes(1);
+      setWfcdCategoryOverride("Relics", null);
+      expect(getWfcdCategoryOverride("Relics")).toBeNull();
+      expect(readWfcdItems(["Relics"])).toEqual(bundled);
+      preloadWfcdCategory("Relics");
+      expect(reads).toHaveBeenCalledTimes(2);
+      expect(reads).toHaveBeenLastCalledWith(path.join(WFCD_DATA, "Relics.json"), "utf8");
+    } finally {
+      reads.mockRestore();
+    }
+  });
+
+  it("evicts parsed rows when replacing an override", () => {
+    override("Relics", JSON.stringify(Array(min).fill(relic)));
+    expect(readWfcdItems(["Relics"])[0].name).toBe(relic.name);
+    override("Relics", JSON.stringify(Array(min).fill({ ...relic, name: "Updated" })));
+    expect(readWfcdItems(["Relics"])[0].name).toBe("Updated");
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["invalid JSON", "{"],
+    ["non-array", "{}"],
+    ["too short", JSON.stringify(Array(min - 1).fill(relic))],
+    ["too long", JSON.stringify(Array(max + 1).fill(relic))],
+    ["invalid uniqueName", JSON.stringify([...Array(min).fill(relic), { name: "Bad" }])],
+    ["invalid name", JSON.stringify([...Array(min).fill(relic), { ...relic, name: 1 }])],
+  ] as const)("warns once, clears and falls back for a %s override", (_, contents) => {
+    const bundled = readWfcdItems(["Relics"]).map((row) => row.uniqueName);
+    override("Relics", contents);
+    expect(readWfcdItems(["Relics"]).map((row) => row.uniqueName)).toEqual(bundled);
+    expect(getWfcdCategoryOverride("Relics")).toBeNull();
+    preloadWfcdCategory("Relics");
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves allowlisted relic and warframe fields through trimmed component refs", () => {
+    const categories = ["Relics", "Warframes"];
+    const bundled = readWfcdItems(categories).map(trimWfcdRow);
+    expect(bundled).not.toContain(null);
+    for (const category of ["Relics", "Warframes", "Components"] as const) {
+      const raw = JSON.parse(fs.readFileSync(path.join(WFCD_DATA, category + ".json"), "utf8"));
+      const trimmed = trimWfcdCategory(category, raw);
+      expect(trimmed?.dropped, category).toBe(0);
+      override(category, JSON.stringify(trimmed?.rows));
+    }
+    const reads = vi.spyOn(fs, "readFileSync");
+    try {
+      expect(readWfcdItems(categories).map(trimWfcdRow)).toEqual(bundled);
+      expect(reads).toHaveBeenCalledWith(path.join(dir, "Components.json"), "utf8");
+      expect(reads).not.toHaveBeenCalledWith(path.join(WFCD_DATA, "Components.json"), "utf8");
+    } finally {
+      reads.mockRestore();
+    }
+    for (const category of ["Relics", "Warframes", "Components"]) {
+      expect(getWfcdCategoryOverride(category), category).not.toBeNull();
+    }
   });
 });
 
