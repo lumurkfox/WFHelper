@@ -8,7 +8,7 @@ and admin commands.
 
 - `src/index.ts` handles CORS rejection, route dispatch, 404 responses, request logging, and cron.
 - `src/routes/public.ts` serves the health, bootstrap, snapshot, item-catalog, supporters,
-  top-traded, baro-history, price-history, adversary-vendor, nightwave-offerings, wfcd-relics, price,
+  top-traded, baro-history, price-history, adversary-vendor, nightwave-offerings, wfcd-relics, wfcd-feed, price,
   meta, and order routes.
 - `src/routes/admin.ts` serves the authenticated prewarm, catalog, hotset, and status routes, the
   supporter exclusion and sync routes, and the daily active user count (`stats/active-users`).
@@ -51,7 +51,7 @@ Rate Limiting binding defaults in `wrangler.jsonc` are per IP:
 - health: 5 per minute
 - bootstrap and full orders: 60 per minute
 - prices, meta, order summaries, supporters, top traded, price history, Baro history, adversary
-  vendors, Nightwave offerings, and WFCD relics: 200 per minute
+  vendors, Nightwave offerings, WFCD relics, and the WFCD category feed: 200 per minute
 - snapshot and item catalog: 2 per minute
 - admin: 60 per minute
 
@@ -591,6 +591,50 @@ their bundled relics, even a downgrade from the version in use. They go back to 
 on a 404 or when the served version is not newer than the bundle or has another major version.
 `WFCD_RELICS_ENABLED=0` turns the route into its 404, which revokes a bad doc within one client
 poll (6 hours); the refresh keeps running, so re-enabling serves the release npm offers by then.
+
+## WFCD category feed (npm-sourced)
+
+The feed carries whole `@wfcd/items` categories so the app can refresh item data without a new
+build: the 16 categories the app loads (Warframes, Primary, Secondary, Melee, Sentinels, Pets,
+Archwing, Arch-Gun, Arch-Melee, Mods, Resources, Misc, Relics, Fish, Gear, Arcanes) plus
+Components, because the app resolves a row's `components[]` parts against that table. Only major 1
+is adopted (`WFCD_FEED_MAJOR`). Rows keep only the fields allowlisted in
+`config/shared/wfcdCategories.ts` (`WFCD_ROW_FIELDS`, `trimWfcdRow`), which the app shares.
+
+The routes are public, need no bootstrap token and use the `wfcd-feed` rate-limit route:
+
+- `GET /v1/wfcd/manifest` answers `{"ok":true,"version","publishedAt","generatedAt","categories":
+{"<Category>":{"hash","count","bytes","version"}}}` with ETag `"m-<sha256>"` and
+  `public, max-age=300`. It reads KV each time (about 3 KB) and has no edge cache.
+- `GET /v1/wfcd/<Category>?h=<64 lowercase hex>` answers `{"ok":true,"category","hash","count",
+"rows":[...]}` with ETag `"<hash>"` and `public, max-age=31536000, immutable`. A matching
+  `If-None-Match` gets `304` before any KV or edge-cache read; otherwise the edge copy (key
+  `/v1/wfcd/<Category>?h=<hash>&v=<WFCD_FEED_CACHE_VERSION>`) or the KV doc answers.
+- Without `h` the route reads only the manifest for the hash, answers `304` without a doc read when
+  the ETag matches, and otherwise serves the same doc with `public, max-age=300`.
+
+Errors are never cached: `404 wfcd_not_ready` (no manifest, category absent from it, or
+`WFCD_FEED_ENABLED=0`), `404 wfcd_unknown_category`, `404 wfcd_not_found` (hash not stored) and
+`400 wfcd_bad_hash`. KV (`ITEM_META`) holds `wfcd-feed:manifest:v1` (value without `ok`, ETag in
+metadata), `wfcd-feed:doc:v1:<Category>:<hash>` (the served body; the hash is the SHA-256 of
+`JSON.stringify(rows)`, so a doc is never rewritten), `wfcd-feed:state:v1` and
+`wfcd-feed:inflight:v1`.
+
+`refreshWfcdFeed()` runs as cron stage `cron:wfcd-feed`, right after `cron:wfcd-relics`, in small
+steps because `limits.cpu_ms` is 1000 for the whole invocation. A tick does one thing: the hourly
+npm check (which only records a build in state), build work, or nothing, and it yields entirely
+when the relic refresh did npm or jsDelivr work. Build work takes categories in order, each in its
+own function scope so the raw text is garbage before the next, and starts no new category once
+6 MiB of raw JSON has been processed in the tick (always at least one). Docs are stored before the
+manifest names them; the manifest is written once, when every pending category is done.
+
+Before each build step a marker is written to `wfcd-feed:inflight:v1`. A category that kills the
+invocation leaves no state, so the next tick retries it alone and a second crash marks it failed
+(`wfcd_crashed`). A failed fetch or validation logs status 204 (`wfcd_unavailable` or
+`wfcd_invalid`, with the category) on route `wfcd-feed:refresh`; the category keeps its last good
+manifest entry and the hourly check retries it. Superseded docs are retired and deleted 48 hours
+later, so clients holding the previous manifest can still fetch them. `WFCD_FEED_ENABLED=0` turns
+the routes into their 404 and leaves the refresh running.
 
 ## Daily budget
 

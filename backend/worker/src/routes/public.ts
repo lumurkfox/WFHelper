@@ -14,6 +14,7 @@ import {
 } from '../services/readThrough';
 import { readAdversaryVendorsDoc } from '../services/adversaryVendors';
 import { readNightwaveOfferingsDoc } from '../services/nightwaveOfferings';
+import { readWfcdFeedDoc, readWfcdFeedManifest } from '../services/wfcdFeed';
 import { readWfcdRelicsBody } from '../services/wfcdRelics';
 import { readBaroHistory } from '../services/baroHistory';
 import { isRelicSlug, normalizeOrderSubtype } from '../services/orderSubtype';
@@ -28,6 +29,7 @@ import type { Env } from '../types';
 import { getJsonFromKv, getSlug } from '../utils';
 import { normalizeRankFilter } from '../../../../config/shared/numeric';
 import { isWfmExcludedSlug } from '../../../../config/shared/wfmExclusions';
+import { isWfcdFeedCategory } from '../../../../config/shared/wfcdCategories';
 import { codaBatchAt } from '../../../../config/shared/vendorRotation';
 import { isValidSnapshotBlob, WFM_SNAPSHOT_CLIENT_CACHE_VERSION } from '../../../../config/shared/wfmSnapshotValidation';
 
@@ -50,6 +52,7 @@ const routeStats = {
 	adversaryVendorsRequests: 0,
 	nightwaveOfferingsRequests: 0,
 	wfcdRelicsRequests: 0,
+	wfcdFeedRequests: 0,
 	baroHistoryRequests: 0,
 };
 
@@ -71,6 +74,12 @@ const NIGHTWAVE_OFFERINGS_CACHE_VERSION = 1;
 const WFCD_RELICS_CACHE_CONTROL = 'public, max-age=3600';
 // Bump when the trimmed row shape changes; the ETag otherwise follows the npm version only.
 const WFCD_RELICS_CACHE_VERSION = 1;
+const WFCD_FEED_PREFIX = '/v1/wfcd/';
+// Manifest and hash-less category reads revalidate often; a category doc named by its hash never changes.
+const WFCD_FEED_CACHE_CONTROL = 'public, max-age=300';
+const WFCD_FEED_IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+const WFCD_FEED_CACHE_VERSION = 1;
+const WFCD_FEED_HASH = /^[0-9a-f]{64}$/;
 const RANKED_CATALOG_CACHE_TTL_MS = 5 * 60 * 1000;
 
 let rankedCatalogCache: { expiresAt: number; bySlug: Map<string, number> } | null = null;
@@ -248,6 +257,54 @@ function freshDocResponse(
 		ctx.waitUntil(caches.default.put(cacheKey, new Response(body, { status: 200, headers })));
 	}
 	return annotateResponse(response, { cacheHit: false });
+}
+
+// GET /v1/wfcd/manifest and /v1/wfcd/<Category>[?h=<hash>]. A request with ?h= that matches
+// If-None-Match is answered before any KV or edge-cache read; without ?h= only the manifest is read.
+async function wfcdFeedResponse(req: Request, url: URL, env: Env, ctx?: ExecutionContext): Promise<Response> {
+	const fail = (status: number, error: string) =>
+		annotateResponse(jsonResponse({ ok: false, error }, req, env, status), { cacheHit: false });
+	if (!getWorkerConfig(env).wfcdFeedEnabled) return fail(404, 'wfcd_not_ready');
+
+	const name = url.pathname.slice(WFCD_FEED_PREFIX.length);
+	if (name === 'manifest') {
+		const found = await readWfcdFeedManifest(env);
+		if (!found) return fail(404, 'wfcd_not_ready');
+		if (requestHasMatchingEtag(req, found.etag)) {
+			return annotateResponse(notModifiedResponse(found.etag, WFCD_FEED_CACHE_CONTROL, req, env), { cacheHit: false });
+		}
+		const headers = { 'cache-control': WFCD_FEED_CACHE_CONTROL, etag: found.etag };
+		return annotateResponse(rawJsonResponse(found.body, req, env, 200, headers), { cacheHit: false });
+	}
+
+	let category = '';
+	try {
+		category = decodeURIComponent(name);
+	} catch {
+		// A malformed escape is an unknown category.
+	}
+	if (!isWfcdFeedCategory(category)) return fail(404, 'wfcd_unknown_category');
+	let hash = url.searchParams.get('h');
+	if (hash !== null && !WFCD_FEED_HASH.test(hash)) return fail(400, 'wfcd_bad_hash');
+	let cacheControl = WFCD_FEED_IMMUTABLE_CACHE_CONTROL;
+	if (hash === null) {
+		const entry = (await readWfcdFeedManifest(env))?.manifest.categories[category];
+		if (!entry) return fail(404, 'wfcd_not_ready');
+		hash = entry.hash;
+		cacheControl = WFCD_FEED_CACHE_CONTROL;
+	}
+
+	const etag = `"${hash}"`;
+	if (requestHasMatchingEtag(req, etag)) {
+		return annotateResponse(notModifiedResponse(etag, cacheControl, req, env), { cacheHit: true });
+	}
+	// Content-addressed, so the hash-less and ?h= forms share one edge copy.
+	const cacheKey = new Request(`${url.origin}${WFCD_FEED_PREFIX}${category}?h=${hash}&v=${WFCD_FEED_CACHE_VERSION}`, { method: 'GET' });
+	const cached = await caches.default.match(cacheKey);
+	if (cached) return edgeCachedDocResponse(cached, cacheControl, req, env);
+	const body = await readWfcdFeedDoc(env, category, hash);
+	if (body === null) return fail(404, 'wfcd_not_found');
+	return freshDocResponse(body, etag, cacheControl, cacheKey, req, env, ctx);
 }
 
 export async function handlePublicRoutes(req: Request, url: URL, env: Env, ctx?: ExecutionContext): Promise<Response | null> {
@@ -626,6 +683,14 @@ export async function handlePublicRoutes(req: Request, url: URL, env: Env, ctx?:
 
 		const etag = `"wfcd-${doc.version}-${WFCD_RELICS_CACHE_VERSION}"`;
 		return freshDocResponse(doc.body, etag, WFCD_RELICS_CACHE_CONTROL, cacheKey, req, env, ctx);
+	}
+
+	if (req.method === 'GET' && url.pathname.startsWith(WFCD_FEED_PREFIX)) {
+		const guardResponse = await guardPublicRequest(req, env, 'wfcd-feed');
+		if (guardResponse) return guardResponse;
+
+		routeStats.wfcdFeedRequests += 1;
+		return wfcdFeedResponse(req, url, env, ctx);
 	}
 
 	const priceHistorySlug = getSlug(url.pathname, '/v1/price-history/');

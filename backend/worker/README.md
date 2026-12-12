@@ -21,6 +21,7 @@ Public:
 - `GET /v1/adversary-vendors`, the Coda and Tenet weapon tables from the wiki
 - `GET /v1/nightwave-offerings`, the Nightwave shop offerings from the wiki
 - `GET /v1/wfcd-relics`, relic rewards from the newest `@wfcd/items` release at least a day old
+- `GET /v1/wfcd/manifest` and `GET /v1/wfcd/:category?h=<hash>`, `@wfcd/items` category tables (major 1) addressed by content hash
 - `POST /v1/feedback`, anonymous bug reports and feature requests
 - `GET /v1/orders/:slug`, disabled by default
 

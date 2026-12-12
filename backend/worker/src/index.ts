@@ -63,6 +63,8 @@ function routeMetadata(req: Request): RouteMetadata {
 	if (pathname === '/v1/adversary-vendors') return { type: 'request', route: '/v1/adversary-vendors' };
 	if (pathname === '/v1/nightwave-offerings') return { type: 'request', route: '/v1/nightwave-offerings' };
 	if (pathname === '/v1/wfcd-relics') return { type: 'request', route: '/v1/wfcd-relics' };
+	if (pathname === '/v1/wfcd/manifest') return { type: 'request', route: '/v1/wfcd/manifest' };
+	if (pathname.startsWith('/v1/wfcd/')) return { type: 'request', route: '/v1/wfcd/:category' };
 	if (pathname === '/v1/baro-history') return { type: 'request', route: '/v1/baro-history' };
 
 	const publicSlugRoutes = [
