@@ -10,7 +10,11 @@ vi.mock("../../services/publicExportSource", () => ({
 
 import { setGameLocale } from "../../services/gameLocale";
 import { buildDatabase, getRendererLookup, toIconMirrorUrl } from "../../services/itemDatabase";
-import { borrowedIconUrl, readBoosterIconSources } from "../../services/itemIconFallbacks";
+import {
+  borrowedIconUrl,
+  packIconSource,
+  readBoosterIconSources,
+} from "../../services/itemIconFallbacks";
 import { parseInventory } from "../../src/lib/inventory.js";
 import type {} from "../../src/types/global.js";
 import type { ItemDbEntry } from "../../src/types/inventory.js";
@@ -29,6 +33,26 @@ describe("readBoosterIconSources", () => {
     expect(readBoosterIconSources()[booster]).toBe(
       "https://browse.wf/Lotus/Interface/Icons/StoreIcons/Boosters/AffinityBooster.png",
     );
+  });
+});
+
+describe("packIconSource", () => {
+  it.each([
+    [
+      "/Lotus/Types/StoreItems/Packages/SyndicateArmorPackSM",
+      "/Lotus/Interface/Icons/StoreIcons/MarketBundles/CosmeticBundles/Armour/SyndicateArmourPackSM.png",
+    ],
+    [
+      "/Lotus/Types/BoosterPacks/RandomSyndicateProjectionPack",
+      "/Lotus/Interface/Icons/StoreIcons/Pickups/VoidProjectionRandom.png",
+    ],
+  ])("reads the exported icon for %s without indexing the pack", (uniqueName, iconPath) => {
+    expect(packIconSource(uniqueName)).toBe("https://browse.wf" + iconPath);
+    expect(getRendererLookup()[uniqueName]).toBeUndefined();
+  });
+
+  it("returns null for an unknown item", () => {
+    expect(packIconSource("unknown")).toBeNull();
   });
 });
 

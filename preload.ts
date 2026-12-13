@@ -25,6 +25,7 @@ import {
   SPAWN_NODES_GET,
   DB_GET_WFM_ITEMS,
   DB_GET_SYNDICATE_NAMES,
+  DB_GET_SYNDICATE_WIKI,
   DB_GET_RIVEN_STAT_NAMES,
   DB_GET_RIVEN_WEAPON_LABELS,
   DB_GET_MASTERY,
@@ -221,6 +222,7 @@ try {
     getRelicDataInfo: inv<"getRelicDataInfo">(DB_GET_RELIC_DATA_INFO),
     getWfmItems: inv<"getWfmItems">(DB_GET_WFM_ITEMS),
     getSyndicateNames: inv<"getSyndicateNames">(DB_GET_SYNDICATE_NAMES),
+    getSyndicateWiki: inv<"getSyndicateWiki">(DB_GET_SYNDICATE_WIKI),
     getRivenStatNames: inv<"getRivenStatNames">(DB_GET_RIVEN_STAT_NAMES),
     getRivenWeaponLabels: inv<"getRivenWeaponLabels">(DB_GET_RIVEN_WEAPON_LABELS),
 

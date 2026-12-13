@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DB_GET_CODEX_SCANS,
+  DB_GET_SYNDICATE_WIKI,
   LINUX_CAPTURE_SETUP,
   PERSONAL_PROFILE_GET,
   PROFILE_ACCOUNT_CHANGED,
@@ -105,6 +106,14 @@ beforeEach(() => {
     status: "ready",
     nextRefreshAt: 0,
   });
+});
+
+it("registers the syndicate wiki for the main renderer", async () => {
+  const { register } = await import("../../ipc/systemIpc");
+  register();
+  expect(DB_GET_SYNDICATE_WIKI).toBe("get-syndicate-wiki");
+  expect(mocks.guards.get(DB_GET_SYNDICATE_WIKI)).toBe(mocks.mainRendererGuard);
+  expect(mocks.handlers.get(DB_GET_SYNDICATE_WIKI)).toBeTypeOf("function");
 });
 
 describe("personal saved loadout inventory isolation", () => {

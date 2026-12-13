@@ -209,6 +209,8 @@ interface ItemEntry extends MarketAcquisition {
 }
 
 let itemsByUniqueName: Record<string, ItemEntry> = {};
+let databaseGeneration = 0;
+let hasItemData = false;
 let wfcdItemsByUniqueName: Record<string, ItemEntry> = {};
 // Bundled sentinel weapon -> sentinel, from DE's export.
 let sentinelWeapons = new Map<string, string>();
@@ -926,6 +928,8 @@ export function buildDatabase(): void {
   log.time("[ItemDB] Total build time");
 
   // Reset so a rebuild (e.g. after the DE export refresh) starts clean.
+  databaseGeneration++;
+  hasItemData = false;
   itemsByUniqueName = {};
   nameSlugIndex = null;
   rendererLookup = null;
@@ -948,13 +952,18 @@ export function buildDatabase(): void {
   applyAcquisitionSources();
   addUnlistedItems();
   resolveAllImages();
+  hasItemData = pepCount > 0 || wfcdCount > 0;
 
   log.info(`[ItemDB] Total: ${Object.keys(itemsByUniqueName).length} items`);
   log.timeEnd("[ItemDB] Total build time");
 
-  if (pepCount === 0 && wfcdCount === 0) {
+  if (!hasItemData) {
     log.error("[ItemDB] WARNING: No item data loaded! Run 'npm install' to get packages.");
   }
+}
+
+export function getItemDatabaseGeneration(): number | null {
+  return hasItemData ? databaseGeneration : null;
 }
 
 export function lookupItem(uniqueName: string): ItemEntry | null {

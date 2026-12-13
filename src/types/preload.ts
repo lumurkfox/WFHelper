@@ -50,6 +50,7 @@ export interface PreloadAPI {
   getRelicDataInfo: () => Promise<IpcInvokeMap["getRelicDataInfo"]["return"]>;
   getWfmItems: () => Promise<IpcInvokeMap["getWfmItems"]["return"]>;
   getSyndicateNames: () => Promise<IpcInvokeMap["getSyndicateNames"]["return"]>;
+  getSyndicateWiki: () => Promise<IpcInvokeMap["getSyndicateWiki"]["return"]>;
   getRivenStatNames: () => Promise<IpcInvokeMap["getRivenStatNames"]["return"]>;
   getRivenWeaponLabels: () => Promise<IpcInvokeMap["getRivenWeaponLabels"]["return"]>;
   wfmSignIn: (

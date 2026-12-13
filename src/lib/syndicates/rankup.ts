@@ -101,7 +101,10 @@ function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
-function affiliationOf(inv: RawInventoryData | null, tag: string): Record<string, unknown> | null {
+export function affiliationOf(
+  inv: RawInventoryData | null,
+  tag: string,
+): Record<string, unknown> | null {
   for (const entry of asArray(inv?.Affiliations)) {
     if (!entry || typeof entry !== "object") continue;
     const record = entry as Record<string, unknown>;

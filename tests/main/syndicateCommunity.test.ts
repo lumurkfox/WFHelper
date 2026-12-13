@@ -56,7 +56,7 @@ describe("community syndicates", () => {
       wikiPage: "Cleaving Glaive",
       kind: "openWorld",
       dailyBin: "HIGHMOON",
-      dailyField: "DailyAffiliationHighmoon",
+      dailyField: "DailyAffiliationGlaive",
       costCurrency: "bits",
     });
     expect(meta.titles.map((title) => title.name)).toEqual([

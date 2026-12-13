@@ -115,15 +115,16 @@ const COMMUNITY_SYNDICATES: readonly CommunitySyndicate[] = [
    *  The bundled warframe-public-export-plus does not carry them yet.
    *  As for Fornax, Bits are stored as `credits` and the wiki's per-rank standing
    *  widths stack on the 5,000 Neutral band. The wiki lists costs through rank 5.
-   *  DailyAffiliationHighmoon is unconfirmed, spelled by analogy with
-   *  DailyAffiliationTaufornax. An absent field reads as not reported. */
+   *  We infer DailyAffiliationGlaive from a live inventory because it was the
+   *  only new pool besides DailyAffiliationTaufornax. DE data has yet to
+   *  confirm the mapping. */
   {
     tag: "HighMoonSyndicate",
     name: "Cleaving Glaive",
     wikiPage: "Cleaving Glaive",
     kind: "openWorld",
     dailyBin: "HIGHMOON",
-    dailyField: "DailyAffiliationHighmoon",
+    dailyField: "DailyAffiliationGlaive",
     costCurrency: "bits",
     titles: [
       {

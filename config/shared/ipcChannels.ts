@@ -19,6 +19,7 @@ export const DB_GET_RELIC_DATA_INFO = "get-relic-data-info";
 export const RELIC_DB_UPDATED = "relic-db-updated";
 export const DB_GET_WFM_ITEMS = "get-wfm-items";
 export const DB_GET_SYNDICATE_NAMES = "get-syndicate-names";
+export const DB_GET_SYNDICATE_WIKI = "get-syndicate-wiki";
 export const DB_GET_RIVEN_STAT_NAMES = "get-riven-stat-names";
 export const DB_GET_RIVEN_WEAPON_LABELS = "get-riven-weapon-labels";
 export const DB_GET_MASTERY = "get-mastery-progress";

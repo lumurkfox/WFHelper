@@ -28,17 +28,31 @@ export const UNLISTED_ITEMS = [
   },
 ] as const;
 
-export function readBoosterIconSources(): Record<string, string> {
-  // Read DE's booster export here because the item database does not load it.
-  const boosters = scanPepExport("ExportBoosters");
+function readIconSources(exportName: string): Record<string, string> {
+  const rows = scanPepExport(exportName);
   const sources: Record<string, string> = Object.create(null);
-  for (const [uniqueName, row] of Object.entries(boosters ?? {})) {
+  for (const [uniqueName, row] of Object.entries(rows ?? {})) {
     const icon = asRecord(row)?.icon;
     if (typeof icon === "string" && icon) {
       sources[uniqueName] = "https://browse.wf" + icon;
     }
   }
   return sources;
+}
+
+export function readBoosterIconSources(): Record<string, string> {
+  // Read DE's booster export here because the item database does not load it.
+  return readIconSources("ExportBoosters");
+}
+
+let packIconSources: Record<string, string> | undefined;
+
+export function packIconSource(uniqueName: string): string | null {
+  packIconSources ??= Object.assign(
+    readIconSources("ExportBundles"),
+    readIconSources("ExportBoosterPacks"),
+  );
+  return packIconSources[uniqueName] ?? null;
 }
 
 export function borrowedIconUrl(

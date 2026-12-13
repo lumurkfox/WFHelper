@@ -30,6 +30,50 @@ export const NAV_ICON_URLS = {
   missions: new URL("../../assets/icons/Missions.svg", import.meta.url).href,
 } as const;
 
+// DE ships monochrome glyphs to tint with the wiki payload's colour on backgroundColour.
+export const SYNDICATE_SIGIL_URLS: Readonly<Record<string, string>> = {
+  ArbitersSyndicate: new URL("../../assets/syndicates/ArbitersSyndicate.png", import.meta.url).href,
+  CephalonSudaSyndicate: new URL(
+    "../../assets/syndicates/CephalonSudaSyndicate.png",
+    import.meta.url,
+  ).href,
+  NewLokaSyndicate: new URL("../../assets/syndicates/NewLokaSyndicate.png", import.meta.url).href,
+  RedVeilSyndicate: new URL("../../assets/syndicates/RedVeilSyndicate.png", import.meta.url).href,
+  SteelMeridianSyndicate: new URL(
+    "../../assets/syndicates/SteelMeridianSyndicate.png",
+    import.meta.url,
+  ).href,
+  PerrinSyndicate: new URL("../../assets/syndicates/PerrinSyndicate.png", import.meta.url).href,
+  EntratiLabSyndicate: new URL("../../assets/syndicates/EntratiLabSyndicate.png", import.meta.url)
+    .href,
+  EntratiSyndicate: new URL("../../assets/syndicates/EntratiSyndicate.png", import.meta.url).href,
+  NecraloidSyndicate: new URL("../../assets/syndicates/NecraloidSyndicate.png", import.meta.url)
+    .href,
+  CetusSyndicate: new URL("../../assets/syndicates/CetusSyndicate.png", import.meta.url).href,
+  SolarisSyndicate: new URL("../../assets/syndicates/SolarisSyndicate.png", import.meta.url).href,
+  HexSyndicate: new URL("../../assets/syndicates/HexSyndicate.png", import.meta.url).href,
+  ZarimanSyndicate: new URL("../../assets/syndicates/ZarimanSyndicate.png", import.meta.url).href,
+  QuillsSyndicate: new URL("../../assets/syndicates/QuillsSyndicate.png", import.meta.url).href,
+  VentKidsSyndicate: new URL("../../assets/syndicates/VentKidsSyndicate.png", import.meta.url).href,
+  VoxSyndicate: new URL("../../assets/syndicates/VoxSyndicate.png", import.meta.url).href,
+  ConclaveSyndicate: new URL("../../assets/syndicates/ConclaveSyndicate.png", import.meta.url).href,
+  TauFornaxSyndicate: new URL("../../assets/syndicates/TauFornaxSyndicate.png", import.meta.url)
+    .href,
+  HighMoonSyndicate: new URL("../../assets/syndicates/HighMoonSyndicate.png", import.meta.url).href,
+  LibrarySyndicate: new URL("../../assets/syndicates/LibrarySyndicate.png", import.meta.url).href,
+  KahlSyndicate: new URL("../../assets/syndicates/KahlSyndicate.png", import.meta.url).href,
+  NightcapJournalSyndicate: new URL(
+    "../../assets/syndicates/NightcapJournalSyndicate.png",
+    import.meta.url,
+  ).href,
+};
+
+export function syndicateSigilUrl(tag: string): string | null {
+  return Object.prototype.hasOwnProperty.call(SYNDICATE_SIGIL_URLS, tag)
+    ? SYNDICATE_SIGIL_URLS[tag]
+    : null;
+}
+
 export const POLARITY_ICON_URLS = {
   madurai: new URL("../../assets/polarities/madurai.png", import.meta.url).href,
   naramon: new URL("../../assets/polarities/naramon.png", import.meta.url).href,

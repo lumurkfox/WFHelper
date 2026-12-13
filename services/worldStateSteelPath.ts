@@ -1,4 +1,4 @@
-const STEEL_PATH_EPOCH_MS = new Date("2020-11-16T00:00:00.000Z").getTime();
+export const STEEL_PATH_EPOCH_MS = new Date("2020-11-16T00:00:00.000Z").getTime();
 const STEEL_PATH_EIGHT_WEEKS_S = 4838400; // 8 * 7 * 86400
 const STEEL_PATH_SEVEN_DAYS_S = 604800; // 7 * 86400
 

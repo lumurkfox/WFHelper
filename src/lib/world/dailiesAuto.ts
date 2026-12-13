@@ -1,5 +1,6 @@
 import { toFiniteNumber } from "../../../config/shared/numeric.js";
 import { DAY_MS, nextDailyResetUtc, nextWeeklyResetUtc, WEEK_MS } from "../format.js";
+import { kahlStatus, simarisStatus } from "../syndicates/simaris.js";
 import type { MessageKey } from "../i18n.js";
 import type { RawInventoryData } from "../../types/inventory.js";
 import type { WorldState } from "../../types/world.js";
@@ -46,9 +47,6 @@ function rewardMatches(rewards: unknown, activeId: string | undefined): boolean 
   });
 }
 
-/** Kahl WeeklyMissions count weeks from Monday 2014-02-10 00:00 UTC. */
-const KAHL_EPOCH_MS = Date.UTC(2014, 1, 10);
-
 /** PeriodicMissionCompletions upserts one entry per tag; the stored date is the
  *  period's activation (window-aligned tags) or the completion time, so either
  *  way a date at or past the current period start means "done this period". */
@@ -66,21 +64,6 @@ function periodicMissionsSince(
     if (ms !== null && ms >= periodStartMs) count += 1;
   }
   return count;
-}
-
-/** WeeklyMissions retains older weeks, so WeekCount is what scopes the entry. */
-function kahlDone(inv: RawInventoryData, nowMs: number): boolean {
-  const kahl = asArray(inv.Affiliations).find(
-    (entry) =>
-      !!entry && typeof entry === "object" && (entry as { Tag?: unknown }).Tag === "KahlSyndicate",
-  );
-  if (!kahl) return false;
-  const currentWeek = Math.floor((nowMs - KAHL_EPOCH_MS) / WEEK_MS);
-  return asArray((kahl as { WeeklyMissions?: unknown }).WeeklyMissions).some((mission) => {
-    if (!mission || typeof mission !== "object") return false;
-    const record = mission as { WeekCount?: unknown; CompletedMission?: unknown };
-    return record.WeekCount === currentWeek && record.CompletedMission === true;
-  });
 }
 
 /** Netracell runs this week; the count is stale once its reset date has passed. */
@@ -125,11 +108,9 @@ function remainingPool(
  *  finished yesterday and left unclaimed is indistinguishable from one finished
  *  today. Same call as nightwave. */
 function simarisTask(inv: RawInventoryData): AutoTask | null {
-  const info = inv.LibraryActiveDailyTaskInfo;
-  if (!info || typeof info !== "object") return null;
-  const scans = toFiniteNumber((info as { Scans?: unknown }).Scans);
-  const required = toFiniteNumber((info as { ScansRequired?: unknown }).ScansRequired);
-  if (required === null || required <= 0 || scans === null || scans < 0) return null;
+  const { target } = simarisStatus(inv);
+  if (!target?.accepted || target.scans === null) return null;
+  const { scans, scansRequired: required } = target;
 
   return {
     count: 0,
@@ -239,7 +220,7 @@ export function autoTrackerState(
   const incursions = periodicMissionsSince(inv, "HardDaily", dayStartMs);
   if (incursions > 0) out.spIncursions = { count: Math.min(incursions, 5) };
 
-  if (kahlDone(inv, nowMs)) out.kahl = { count: 1 };
+  if (kahlStatus(inv, nowMs).weeklyDone) out.kahl = { count: 1 };
 
   if (wd) nightwaveTasks(inv, wd, out);
 
