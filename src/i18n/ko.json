@@ -2301,7 +2301,7 @@
   "syndicates.neutralRank": "중립",
   "syndicates.initiationIncluded": "가입 비용 포함",
   "syndicates.bits": "비트",
-  "syndicates.totalsIncludesBits": "포르낙스 비트 포함, 크레딧으로 지불",
+  "syndicates.totalsIncludesBits": "비트 포함, 크레딧으로 지불",
   "syndicates.ownedOfNeeded": "{owned} / {needed}",
   "syndicates.totalsTitle": "아직 필요한 모든 것",
   "syndicates.noGoals": "선택한 목표 랭크가 없습니다.",

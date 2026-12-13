@@ -2342,7 +2342,7 @@
   "syndicates.ownedOfNeeded": "{owned} / {needed}",
   "syndicates.totalsTitle": "仍然需要的一切",
   "syndicates.bits": "位元币",
-  "syndicates.totalsIncludesBits": "包含熔城位元币，从你的现金中支付",
+  "syndicates.totalsIncludesBits": "包含位元币，从你的现金中支付",
   "syndicates.costUnknown": "费用尚未公布",
   "syndicates.totalsMissingCost": "总计未包含费用尚未公布的段位",
   "syndicates.noGoals": "尚未选择目标等级。",

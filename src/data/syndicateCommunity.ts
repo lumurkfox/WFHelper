@@ -12,21 +12,23 @@ function item(itemType: string, count: number, name: string): SyndicateSacrifice
 type CommunitySyndicate = SyndicateMeta & Required<Pick<SyndicateMeta, "costCurrency">>;
 
 const FORNAX = "/Lotus/Types/Gameplay/TauFornax/Resources/";
+const HIGH_MOON = "/Lotus/Types/Gameplay/TauHighMoon/Pickups/";
+const DISTILLED_LASHALI = "/Lotus/Types/Gameplay/TauPerita/Resources/TauPeritaResourceUncommon";
 
-/** Source: https://wiki.warframe.com/w/Fornax_Alliance (revision 2829744, edited
- *  2026-12-11). Item ids are DE's live ExportResources entries for those names.
- *  The game and the wiki both label the credit cost "Bits", and the wiki links
- *  that label to its Credits page; DE's export calls Bits "currency on Fornax".
- *  Ranks 1-4 therefore ship it as `credits`, and `costCurrency` makes the
- *  planner show it the way the game does. Rank 5 carries no cost
- *  and is flagged `costUnknown` until the wiki or DE confirms it (the wiki marks
- *  those figures as placeholders).
- *  The wiki lists standing within each rank ("0 to 44,000"); the inventory
- *  counts it cumulatively, so the thresholds below are those widths stacked on
- *  the 5,000 Neutral band. They land on the same ladder as every open-world
- *  syndicate in DE's export. The daily pool field is spelled as the live
- *  inventory spells it (lower-case f). */
 const COMMUNITY_SYNDICATES: readonly CommunitySyndicate[] = [
+  /** Source: https://wiki.warframe.com/w/Fornax_Alliance (revision 2829744, edited
+   *  2026-12-11). Item ids are DE's live ExportResources entries for those names.
+   *  The game and the wiki both label the credit cost "Bits", and the wiki links
+   *  that label to its Credits page; DE's export calls Bits "currency on Fornax".
+   *  Ranks 1-4 therefore ship it as `credits`, and `costCurrency` makes the
+   *  planner show it the way the game does. Rank 5 carries no cost
+   *  and is flagged `costUnknown` until the wiki or DE confirms it (the wiki marks
+   *  those figures as placeholders).
+   *  The wiki lists standing within each rank ("0 to 44,000"); the inventory
+   *  counts it cumulatively, so the thresholds below are those widths stacked on
+   *  the 5,000 Neutral band. They land on the same ladder as every open-world
+   *  syndicate in DE's export. The daily pool field is spelled as the live
+   *  inventory spells it (lower-case f). */
   {
     tag: "TauFornaxSyndicate",
     name: "Fornax Alliance",
@@ -98,6 +100,104 @@ const COMMUNITY_SYNDICATES: readonly CommunitySyndicate[] = [
         minStanding: 240000,
         maxStanding: 372000,
         costUnknown: true,
+      },
+    ],
+  },
+  /** Source: https://wiki.warframe.com/w/Cleaving_Glaive (revision 2830472,
+   *  edited 2026-12-13, carries an UpdateMe notice). The wiki never names
+   *  HighMoonSyndicate. A player reported this live inventory entry on Discord
+   *  on 2026-12-12: `{ Tag: "HighMoonSyndicate", Standing: 99000, Title: 3 }`.
+   *  We infer it is the Glaive by elimination (Update 45 adds two Tau syndicates
+   *  and Fornax is TauFornaxSyndicate) and because DE's TauHighMoon namespace
+   *  holds the Glaive's syndicate medallions.
+   *  Item ids come from DE's live ExportResources (manifest entry
+   *  ExportResources_en.json!00_caOBK2DVQxDnYmv-fT2d8Q, fetched 2026-12-12).
+   *  The bundled warframe-public-export-plus does not carry them yet.
+   *  As for Fornax, Bits are stored as `credits` and the wiki's per-rank standing
+   *  widths stack on the 5,000 Neutral band. The wiki lists costs through rank 5.
+   *  DailyAffiliationHighmoon is unconfirmed, spelled by analogy with
+   *  DailyAffiliationTaufornax. An absent field reads as not reported. */
+  {
+    tag: "HighMoonSyndicate",
+    name: "Cleaving Glaive",
+    wikiPage: "Cleaving Glaive",
+    kind: "openWorld",
+    dailyBin: "HIGHMOON",
+    dailyField: "DailyAffiliationHighmoon",
+    costCurrency: "bits",
+    titles: [
+      {
+        level: 1,
+        name: "Ancient Foe",
+        minStanding: 5000,
+        maxStanding: 27000,
+        sacrifice: {
+          credits: 10000,
+          items: [
+            item(`${HIGH_MOON}HMSyndicateMedallionA`, 1, "Coleoptera Lashalus"),
+            item(`${HIGH_MOON}HMSyndicateMedallionB`, 1, "Coprophage Feaster"),
+          ],
+        },
+      },
+      {
+        level: 2,
+        name: "Distrusted",
+        minStanding: 27000,
+        maxStanding: 71000,
+        sacrifice: {
+          credits: 25000,
+          items: [
+            item(`${HIGH_MOON}HMSyndicateMedallionC`, 1, "Blattodea Skitter"),
+            item(DISTILLED_LASHALI, 20, "Distilled Lashali"),
+          ],
+        },
+      },
+      {
+        level: 3,
+        name: "Tolerated",
+        minStanding: 71000,
+        maxStanding: 141000,
+        sacrifice: {
+          credits: 50000,
+          items: [
+            item(`${HIGH_MOON}HMSyndicateMedallionB`, 2, "Coprophage Feaster"),
+            item(`${HIGH_MOON}HMSyndicateMedallionC`, 1, "Blattodea Skitter"),
+            item(`${HIGH_MOON}HMSyndicateMedallionD`, 1, "Mantodea Imperatrix"),
+          ],
+        },
+      },
+      {
+        level: 4,
+        name: "Sump-Killer",
+        minStanding: 141000,
+        maxStanding: 240000,
+        sacrifice: {
+          credits: 100000,
+          items: [
+            item(`${HIGH_MOON}HMSyndicateMedallionD`, 2, "Mantodea Imperatrix"),
+            item(`${HIGH_MOON}HMSyndicateMedallionE`, 2, "Apexis Gouger"),
+            item(`${HIGH_MOON}HMSyndicateMedallionF`, 1, "Vespidae Lashalus"),
+            item(DISTILLED_LASHALI, 50, "Distilled Lashali"),
+          ],
+        },
+      },
+      {
+        level: 5,
+        name: "Glaive-Friend",
+        minStanding: 240000,
+        maxStanding: 372000,
+        sacrifice: {
+          credits: 200000,
+          items: [
+            item(`${HIGH_MOON}HMSyndicateMedallionA`, 1, "Coleoptera Lashalus"),
+            item(`${HIGH_MOON}HMSyndicateMedallionB`, 1, "Coprophage Feaster"),
+            item(`${HIGH_MOON}HMSyndicateMedallionC`, 1, "Blattodea Skitter"),
+            item(`${HIGH_MOON}HMSyndicateMedallionD`, 1, "Mantodea Imperatrix"),
+            item(`${HIGH_MOON}HMSyndicateMedallionE`, 1, "Apexis Gouger"),
+            item(`${HIGH_MOON}HMSyndicateMedallionF`, 1, "Vespidae Lashalus"),
+            item(DISTILLED_LASHALI, 75, "Distilled Lashali"),
+          ],
+        },
       },
     ],
   },

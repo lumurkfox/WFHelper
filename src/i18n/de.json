@@ -2341,7 +2341,7 @@
   "syndicates.initiationIncluded": "Enthält die Beitrittskosten",
   "syndicates.ownedOfNeeded": "{owned} von {needed}",
   "syndicates.totalsTitle": "Alles, was noch fehlt",
-  "syndicates.totalsIncludesBits": "Enthält Fornax-Bits, bezahlt mit deinen Credits",
+  "syndicates.totalsIncludesBits": "Enthält Bits, bezahlt mit deinen Credits",
   "syndicates.bits": "Bits",
   "syndicates.costUnknown": "Kosten noch nicht bekannt",
   "syndicates.totalsMissingCost": "Die Summen lassen Ränge aus, deren Kosten noch nicht bekannt sind",

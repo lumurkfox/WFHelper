@@ -2362,7 +2362,7 @@
   "syndicates.ownedOfNeeded": "{owned} of {needed}",
   "syndicates.totalsTitle": "Everything you still need",
   "syndicates.bits": "Bits",
-  "syndicates.totalsIncludesBits": "Includes Fornax Bits, paid from your credits",
+  "syndicates.totalsIncludesBits": "Includes Bits, paid from your credits",
   "syndicates.costUnknown": "Cost not yet known",
   "syndicates.totalsMissingCost": "Totals leave out ranks whose cost is not yet known",
   "syndicates.noGoals": "No target ranks picked yet.",
