@@ -12,21 +12,21 @@ import {
   type ElectronTestHarness,
 } from "./electronTestHarness";
 
-// Akbronco Prime reserves two built Bronco Primes, so three receivers leave one
-// the queue is allowed to offer.
 const RECEIVER = "/Lotus/Types/Recipes/Weapons/WeaponParts/BroncoPrimeReceiver";
 
-function inventory(): unknown {
-  return { Suits: [], MiscItems: [{ ItemType: RECEIVER, ItemCount: 3 }] };
+// Akbronco Prime reserves two receivers via its two built Bronco Primes.
+// Three, six and four copies leave one, four and two safe to list, respectively.
+function inventory(copies: number): unknown {
+  return { Suits: [], MiscItems: [{ ItemType: RECEIVER, ItemCount: copies }] };
 }
 
-async function launchPriceGuards(env: Record<string, string> = {}) {
+async function launchPriceGuards(env: Record<string, string>, copies: number) {
   const pricePath = "/v1/prices/bronco_prime_receiver";
   let price: string;
   return launchElectronTestHarness("wfh-bulk-sell-review-", {
     env,
     entryPoint: path.resolve("e2e/scenarios/bulk-sell-guards.cjs"),
-    inventory: inventory(),
+    inventory: inventory(copies),
     onApp: async (app) => {
       price = await evaluateInMain(
         app,
@@ -91,10 +91,12 @@ async function openPricedQueue(page: Page) {
 
 async function capture(page: Page, state: string) {
   await page.screenshot({
+    animations: "disabled",
     fullPage: true,
     path: test.info().outputPath(`bulk-sell-${state}.png`),
   });
   await page.locator("[data-workbench-footer]").screenshot({
+    animations: "disabled",
     path: test.info().outputPath(`bulk-sell-${state}-footer.png`),
   });
 }
@@ -108,25 +110,25 @@ test.describe("Bulk sell review", () => {
     harness = undefined;
   });
 
-  async function openSignedInQueue(sell: unknown[], workbenchDelayMs = 0) {
+  async function openSignedInQueue(sell: unknown[], { copies = 3, workbenchDelayMs = 0 } = {}) {
     const fixturePath = test.info().outputPath("wfm-orders.json");
     fs.writeFileSync(
       fixturePath,
       JSON.stringify({ sell, buy: [], session: { loggedIn: true }, workbenchDelayMs }),
     );
-    harness = await launchPriceGuards({ WFHELPER_WFM_FIXTURES: fixturePath });
+    harness = await launchPriceGuards({ WFHELPER_WFM_FIXTURES: fixturePath }, copies);
     const { page } = harness;
     const row = await openPricedQueue(page);
     await row.locator("[data-workbench-confirm-sales]").check();
     return { page, row, footer: page.locator("[data-workbench-footer]") };
   }
 
-  test("reviews, goes back, then lists and shows the result", async () => {
-    const order = {
+  function receiverOrder(quantity: number) {
+    return {
       id: "222222222222222222222222",
       orderType: "sell",
       platinum: 59,
-      quantity: 1,
+      quantity,
       visible: true,
       modRank: null,
       itemId: "111111111111111111111111",
@@ -134,7 +136,65 @@ test.describe("Bulk sell review", () => {
       itemUrlName: "bronco_prime_receiver",
       itemThumb: null,
     };
-    const { page, row, footer } = await openSignedInQueue([order], 1500);
+  }
+
+  test("keeps the live quantity on a price update until the seller raises Qty", async () => {
+    const { page, row, footer } = await openSignedInQueue([receiverOrder(2)], { copies: 6 });
+    await setLayoutViewport(page, 1440, 1200);
+    await expect(row.locator("[data-workbench-row-safe]")).toHaveText("6 / 4");
+    const qty = row.locator("[data-workbench-qty]");
+    await expect(qty).toHaveValue("2");
+    const price = row.locator("[data-workbench-price]");
+    await price.fill("61");
+    await price.blur();
+    const status = row.locator("[data-workbench-row-change]");
+    await expect(status).toHaveText("Update 59p → 61p");
+
+    const execute = footer.locator("[data-workbench-execute]");
+    const line = footer.locator("[data-workbench-confirm-line]");
+    await execute.click();
+    await expect(line).toHaveAttribute("data-workbench-confirm-mode", "update");
+    await expect(line.getByRole("cell")).toHaveText(["Bronco Prime Receiver", "2", "59p → 61p"]);
+    await expect(line).not.toContainText("2 →");
+    await capture(page, "update-price-only");
+
+    await footer.locator("[data-workbench-confirm-back]").click();
+    await expect(line).toBeHidden();
+    await qty.fill("3");
+    await qty.blur();
+    await expect(status).toHaveText("Update 59p → 61p · qty 2 → 3");
+    await execute.click();
+    await expect(line).toHaveAttribute("data-workbench-confirm-mode", "update");
+    await expect(line.getByRole("cell")).toHaveText([
+      "Bronco Prime Receiver",
+      "2 → 3",
+      "59p → 61p",
+    ]);
+    await capture(page, "update-qty-raised");
+  });
+
+  test("shows a live quantity above the safe count dropping in both queue and review", async () => {
+    const { page, row, footer } = await openSignedInQueue([receiverOrder(4)], { copies: 4 });
+    await setLayoutViewport(page, 1440, 1200);
+    await expect(row.locator("[data-workbench-row-safe]")).toHaveText("4 / 2");
+    await expect(row.locator("[data-workbench-qty]")).toHaveValue("2");
+    await expect(row.locator("[data-workbench-row-change]")).toHaveText("Update qty 4 → 2");
+    await row.screenshot({
+      animations: "disabled",
+      path: test.info().outputPath("bulk-sell-update-qty-lowered-row.png"),
+    });
+
+    await footer.locator("[data-workbench-execute]").click();
+    const line = footer.locator("[data-workbench-confirm-line]");
+    await expect(line).toHaveAttribute("data-workbench-confirm-mode", "update");
+    await expect(line.getByRole("cell")).toHaveText(["Bronco Prime Receiver", "4 → 2", "59p"]);
+    await capture(page, "update-qty-lowered");
+  });
+
+  test("reviews, goes back, then lists and shows the result", async () => {
+    const { page, row, footer } = await openSignedInQueue([receiverOrder(1)], {
+      workbenchDelayMs: 1500,
+    });
     await setLayoutViewport(page, 1440, 1350);
     const price = row.locator("[data-workbench-price]");
     await price.fill("61");

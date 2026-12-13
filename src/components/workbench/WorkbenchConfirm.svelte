@@ -53,7 +53,7 @@
               {line.quantity}
             </td>
             <td class="px-3 py-1 text-right whitespace-nowrap tabular-nums">
-              {#if line.previousPlatinum != null}
+              {#if line.previousPlatinum != null && line.previousPlatinum !== line.platinum}
                 <span class="text-text-muted">{line.previousPlatinum}p →</span>
               {/if}
               {line.platinum}p

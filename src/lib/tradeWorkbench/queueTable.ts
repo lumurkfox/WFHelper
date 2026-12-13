@@ -162,10 +162,12 @@ export function queueRowStatusText(status: QueueRowStatus, t: Translator): strin
   if (status.kind === "unchanged") return t("workbench.row.listedUnchanged");
   if (status.kind === "new") return t("workbench.status.new", { price: status.price });
   if (status.kind === "update") {
-    const label =
-      status.from === status.to
-        ? t("workbench.row.listed", { price: status.from })
-        : t("workbench.status.update", { from: status.from, to: status.to });
+    if (status.from === status.to) {
+      return status.quantity
+        ? t("workbench.status.updateQuantity", status.quantity)
+        : t("workbench.row.listed", { price: status.from });
+    }
+    const label = t("workbench.status.update", { from: status.from, to: status.to });
     return status.quantity
       ? `${label} · ${t("workbench.row.listedQuantityChange", status.quantity)}`
       : label;

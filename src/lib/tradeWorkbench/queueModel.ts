@@ -87,6 +87,7 @@ export interface WorkbenchQueueRow {
   subtype: string | null;
   verdict: SafetyVerdict;
   quantity: number;
+  quantityEdited: boolean;
   overrideAcknowledged: boolean;
   overrideAcknowledgedAt: number | null;
   selected: boolean;
@@ -198,6 +199,16 @@ export function relicSubtypeFor(item: ParsedItem, resolve?: RelicQualityResolver
   return match ? match[1].toLowerCase() : relicQualityForItem(item);
 }
 
+function defaultRowQuantity(
+  verdict: SafetyVerdict,
+  existingOrder: WorkbenchQueueRow["existingOrder"],
+): number {
+  return Math.max(
+    0,
+    Math.min(verdict.total, verdict.safe, existingOrder?.quantity ?? verdict.safe),
+  );
+}
+
 export function buildQueueRows(
   items: readonly ParsedItem[],
   context: SafetyContext,
@@ -219,7 +230,8 @@ export function buildQueueRows(
       rank: rowRank(item),
       subtype: relicSubtypeFor(item, relicQuality),
       verdict,
-      quantity: verdict.safe,
+      quantity: defaultRowQuantity(verdict, null),
+      quantityEdited: false,
       overrideAcknowledged: false,
       overrideAcknowledgedAt: null,
       selected: false,
@@ -273,9 +285,10 @@ function queueRowIdentity(row: WorkbenchQueueRow): string {
 
 /** The safety verdict is always the fresh one. */
 function carryQueueRow(prior: WorkbenchQueueRow, fresh: WorkbenchQueueRow): WorkbenchQueueRow {
-  const merged = setRowQuantity(
+  const merged = applyRowQuantity(
     {
       ...fresh,
+      quantityEdited: prior.quantityEdited,
       selected: prior.selected,
       market: prior.market,
       sellBook: prior.sellBook,
@@ -289,7 +302,7 @@ function carryQueueRow(prior: WorkbenchQueueRow, fresh: WorkbenchQueueRow): Work
       overrideAcknowledged: false,
       overrideAcknowledgedAt: null,
     },
-    prior.quantity,
+    prior.quantityEdited ? prior.quantity : fresh.quantity,
   );
   // An acknowledgement survives only an identical verdict and amount: anything
   // the safety engine re-evaluated has to be consented to again.
@@ -360,11 +373,23 @@ function existingOrderOf(
   };
 }
 
+function attachExistingOrder(
+  row: WorkbenchQueueRow,
+  myOrders: readonly WfmOrder[],
+): WorkbenchQueueRow {
+  const existingOrder = existingOrderOf(row, myOrders);
+  return {
+    ...row,
+    existingOrder,
+    quantity: row.quantityEdited ? row.quantity : defaultRowQuantity(row.verdict, existingOrder),
+  };
+}
+
 export function attachExistingOrders(
   rows: readonly WorkbenchQueueRow[],
   myOrders: readonly WfmOrder[],
 ): WorkbenchQueueRow[] {
-  return rows.map((row) => ({ ...row, existingOrder: existingOrderOf(row, myOrders) }));
+  return rows.map((row) => attachExistingOrder(row, myOrders));
 }
 
 export function attachMarketData(
@@ -386,7 +411,7 @@ export function attachMarketData(
       spread: lowestSell != null && highestBuy != null ? lowestSell - highestBuy : null,
     };
   }
-  return { ...row, sellBook, market, existingOrder: existingOrderOf(row, myOrders) };
+  return { ...attachExistingOrder(row, myOrders), sellBook, market };
 }
 
 export function rowsNeedingMarketData(rows: readonly WorkbenchQueueRow[]): WorkbenchQueueRow[] {
@@ -547,9 +572,13 @@ export function setRowManualPrice(row: WorkbenchQueueRow, price: number | null):
   return effectivePrice(next) === effectivePrice(row) ? next : clearSalesFloorAcknowledgement(next);
 }
 
+export function setRowQuantity(row: WorkbenchQueueRow, quantity: number): WorkbenchQueueRow {
+  return applyRowQuantity({ ...row, quantityEdited: true }, quantity);
+}
+
 /** Crossing the safe count clears any previous acknowledgement, so protection has
  *  to be re-confirmed for the new amount. */
-export function setRowQuantity(row: WorkbenchQueueRow, quantity: number): WorkbenchQueueRow {
+function applyRowQuantity(row: WorkbenchQueueRow, quantity: number): WorkbenchQueueRow {
   const next = Math.max(0, Math.min(row.verdict.total, Math.floor(quantity)));
   const keepAck = row.overrideAcknowledged && next <= row.quantity;
   return {
@@ -566,10 +595,13 @@ export function reverifyRows(
 ): WorkbenchQueueRow[] {
   return rows.map((row) => {
     const verdict = safeToList(row.item, context);
+    if (!row.quantityEdited) {
+      return applyRowQuantity({ ...row, verdict }, defaultRowQuantity(verdict, row.existingOrder));
+    }
     // Only tighter protection should trim a deliberate quantity override.
     const quantity =
       verdict.safe < row.verdict.safe ? Math.min(row.quantity, verdict.safe) : row.quantity;
-    return setRowQuantity({ ...row, verdict }, quantity);
+    return applyRowQuantity({ ...row, verdict }, quantity);
   });
 }
 

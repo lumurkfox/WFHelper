@@ -11,6 +11,7 @@ import {
   partsConsumedBy,
   type PartRow,
 } from "./partConsumers.js";
+import type { MessageKey } from "../../i18n/en.js";
 import type { InventoryGroup, ItemDbEntry } from "../../types/inventory.js";
 
 /** Every rule states a floor of copies that must stay in the account and the
@@ -38,7 +39,7 @@ type SafetyReasonKey =
   | "inventory.safety.reason.unmasteredRecipe"
   | "inventory.safety.reason.setKeep";
 
-export const SAFETY_REASON_KEYS: readonly SafetyReasonKey[] = [
+const SAFETY_REASON_KEYS = [
   "inventory.safety.reason.locked",
   "inventory.safety.reason.builtEquipment",
   "inventory.safety.reason.untradable",
@@ -48,7 +49,21 @@ export const SAFETY_REASON_KEYS: readonly SafetyReasonKey[] = [
   "inventory.safety.reason.pinnedGoal",
   "inventory.safety.reason.unmasteredRecipe",
   "inventory.safety.reason.setKeep",
-];
+] as const satisfies readonly SafetyReasonKey[];
+
+const legendByReason = {
+  "inventory.safety.reason.locked": "workbench.safety.legendReason.locked",
+  "inventory.safety.reason.builtEquipment": "workbench.safety.legendReason.builtEquipment",
+  "inventory.safety.reason.untradable": "workbench.safety.legendReason.untradable",
+  "inventory.safety.reason.equipped": "workbench.safety.legendReason.equipped",
+  "inventory.safety.reason.lastCopy": "workbench.safety.legendReason.lastCopy",
+  "inventory.safety.reason.spareOne": "workbench.safety.legendReason.spare",
+  "inventory.safety.reason.pinnedGoal": "workbench.safety.legendReason.pinnedGoal",
+  "inventory.safety.reason.unmasteredRecipe": "workbench.safety.legendReason.unmasteredRecipe",
+  "inventory.safety.reason.setKeep": "workbench.safety.legendReason.setKeep",
+} as const satisfies Record<(typeof SAFETY_REASON_KEYS)[number], MessageKey>;
+
+export const SAFETY_LEGEND_KEYS = SAFETY_REASON_KEYS.map((key) => legendByReason[key]);
 
 export const SAFETY_RULE_LABEL_KEYS = {
   lock: "inventory.safety.reason.locked",

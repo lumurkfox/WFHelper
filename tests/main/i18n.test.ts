@@ -48,6 +48,11 @@ const ALLOWED_TWINS = new Set([
   "equipment.category.appearance",
   "equipment.category.misc",
   "mastery.category.railjack",
+  "workbench.safety.legendReason.builtEquipment",
+  "workbench.safety.legendReason.equipped",
+  "workbench.safety.legendReason.lastCopy",
+  "workbench.safety.legendReason.locked",
+  "workbench.safety.legendReason.untradable",
 ]);
 
 function sourceFiles(dir: string, out: string[] = []): string[] {

@@ -180,9 +180,15 @@ test.describe("Bulk sell table", () => {
     const reset = drawer.locator("[data-workbench-safety-reset]");
     await expect(defaults).toBeVisible();
     await expect(defaults).toHaveAccessibleName("Default spares");
-    await expect(
-      drawer.locator("[data-workbench-legend]").getByText("Protection reasons"),
-    ).toBeVisible();
+    const legend = drawer.locator("[data-workbench-legend]");
+    await expect(legend.getByText("Protection reasons")).toBeVisible();
+    await expect(legend.getByRole("listitem")).toHaveCount(9);
+    await expect(legend.getByText("Keeping spares")).toBeVisible();
+    await expect(legend).not.toContainText(/\p{Nd}|\{count\}/u);
+    await legend.screenshot({
+      animations: "disabled",
+      path: test.info().outputPath("bulk-sell-protection-legend.png"),
+    });
     await expect(reset).toBeVisible();
     await capture(page, "drawer", "protection");
 

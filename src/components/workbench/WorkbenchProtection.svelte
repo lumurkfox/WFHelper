@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Translator } from "../../lib/i18n.js";
-  import { SAFETY_REASON_KEYS } from "../../lib/inventory/safetyRules.js";
+  import { SAFETY_LEGEND_KEYS } from "../../lib/inventory/safetyRules.js";
   import { FIELD_CLASS } from "./fieldStyles.js";
 
   interface Props {
@@ -56,8 +56,8 @@
       {t("workbench.safety.legend")}
     </h3>
     <ul class="m-0 grid gap-x-3 gap-y-1 text-xs text-text-secondary sm:grid-cols-2">
-      {#each SAFETY_REASON_KEYS as reasonKey (reasonKey)}
-        <li>{t(reasonKey, { count: 1 })}</li>
+      {#each SAFETY_LEGEND_KEYS as reasonKey (reasonKey)}
+        <li>{t(reasonKey)}</li>
       {/each}
     </ul>
   </section>

@@ -334,14 +334,16 @@ describe("workbench queue selection", () => {
     expect(rowNeedsOverride(row)).toBe(false);
   });
 
-  it("matches an existing sell listing and plans an update for it", () => {
-    const items = [makeItem("Lex Prime Barrel")];
+  it("defaults to a price-only update when more copies are safe", () => {
+    const items = [makeItem("Lex Prime Barrel", { amount: 4 })];
     const rows = buildQueueRows(
       items,
       EMPTY_CTX,
       lookupFor({ name: "Lex Prime Barrel", slug: "lex_prime_barrel" }),
     );
     let row = attachMarketData(rows[0], sellBook(28, 28, 29, 31), null, [makeOrder()]);
+    expect(row).toMatchObject({ verdict: { safe: 4 }, quantity: 2, quantityEdited: false });
+    expect(rowListedUnchanged(row, true)).toBe(true);
     expect(row.existingOrder).toEqual({ id: "order-1", platinum: 30, quantity: 2, perTrade: 1 });
     expect(row.market?.lowestSell).toBe(28);
     expect(row.market?.activeSellers).toBe(4);
@@ -350,15 +352,58 @@ describe("workbench queue selection", () => {
     expect(row.suggestion?.price).toBe(28);
     row = { ...row, selected: true };
 
-    const { plan } = buildPlanFromRows([row], 1000);
+    const { plan, lines } = buildListingReview([row], 1000, [makeOrder()], 60, true);
+    expect(lines[0]).toMatchObject({ previousQuantity: 2, quantity: 2 });
     expect(plan.rows).toHaveLength(1);
     expect(plan.rows[0]).toMatchObject({
       mode: "update",
       orderId: "order-1",
       platinum: 28,
-      quantity: 5,
+      quantity: 2,
       slug: "lex_prime_barrel",
     });
+  });
+
+  it("keeps a player raise across order and book refreshes and caps edits at total", () => {
+    const item = makeItem("Lex Prime Barrel", { amount: 4 });
+    const lookup = lookupFor({ name: item.name, slug: "lex_prime_barrel" });
+    const rows = buildSelectedQueueRows([item], EMPTY_CTX, lookup, new Set([item.internalName]));
+    const orders = [makeOrder()];
+    const [listed] = attachExistingOrders(rows, orders);
+    const edited = setRowQuantity(listed, 3);
+    const [refreshed] = attachExistingOrders([edited], orders);
+    expect(refreshed.quantity).toBe(3);
+    const priced = attachMarketData(refreshed, sellBook(30), null, orders);
+    const review = buildListingReview([priced], 1, orders, 60, true);
+    expect(review.lines[0]).toMatchObject({ previousQuantity: 2, quantity: 3 });
+    expect(review.plan.rows[0].quantity).toBe(3);
+    expect(setRowQuantity(priced, 9).quantity).toBe(4);
+  });
+
+  it("tracks live quantity until an unedited order disappears", () => {
+    const [row] = pricedRows(1);
+    const order = makeOrder({ itemUrlName: row.slug });
+    const [listed] = attachExistingOrders([row], [order]);
+    const [changed] = attachExistingOrders([listed], [{ ...order, quantity: 1 }]);
+    expect(changed.quantity).toBe(1);
+    expect(attachExistingOrders([changed], [])[0].quantity).toBe(row.verdict.safe);
+  });
+
+  it("reviews a safe decrease and restores only the live quantity when protection loosens", () => {
+    const [row] = pricedRows(1);
+    const orders = [makeOrder({ itemUrlName: row.slug, quantity: 4, platinum: 5 })];
+    const protectedContext = buildSafetyContext({
+      itemDb: {},
+      settings: { spareDefault: 3, spares: {}, locks: [], setKeep: [] },
+    });
+    const [listed] = attachExistingOrders([row], orders);
+    const [trimmed] = reverifyRows([listed], protectedContext);
+    expect(trimmed).toMatchObject({ verdict: { safe: 2 }, quantity: 2 });
+    expect(attachExistingOrders(reverifyRows([row], protectedContext), orders)[0].quantity).toBe(2);
+    const review = buildListingReview([trimmed], 1, orders, 60, true);
+    expect(review.lines[0]).toMatchObject({ previousQuantity: 4, quantity: 2 });
+    expect(review.plan.rows[0].quantity).toBe(2);
+    expect(reverifyRows([trimmed], EMPTY_CTX)[0].quantity).toBe(4);
   });
 
   it("reads a bulk order at its per-item price on both sides of the book", () => {
@@ -480,7 +525,7 @@ describe("workbench queue selection", () => {
     const [first, second] = pricedRows(2);
     const existingOrder = { id: "live", platinum: 5, quantity: 2, perTrade: 1 };
     const rows = [
-      { ...first, existingOrder },
+      setRowQuantity({ ...first, existingOrder }, 5),
       { ...second, manualPrice: 8, existingOrder: { ...existingOrder, id: "other", quantity: 5 } },
     ];
     expect(buildPlanFromRows(rows, 1, [], undefined, true).plan.rows).toMatchObject([
@@ -716,6 +761,7 @@ describe("workbench queue merge across a reopen", () => {
     expect(merged[0].suggestion?.price).toBe(29);
     expect(merged[0].manualPrice).toBe(27);
     expect(merged[0].quantity).toBe(3);
+    expect(attachExistingOrders(merged, [makeOrder()])[0].quantity).toBe(3);
   });
 
   it("rebuilds only the changed rows and drops the deselected ones", () => {
@@ -749,7 +795,13 @@ describe("workbench queue merge across a reopen", () => {
     const rebuilt = selectedRows(["Lex Prime Barrel"], ["Lex Prime Barrel"]).map((row) =>
       attachMarketData(row, null, null, []),
     );
-    expect(mergeQueueRows([cached], rebuilt)[0].existingOrder).toBeNull();
+    expect(mergeQueueRows([cached], rebuilt)[0]).toMatchObject({
+      existingOrder: null,
+      quantity: rebuilt[0].verdict.safe,
+      quantityEdited: false,
+    });
+    const listed = attachExistingOrders(rebuilt, [makeOrder({ quantity: 1 })]);
+    expect(mergeQueueRows([cached], listed)[0].quantity).toBe(1);
   });
 
   it("drops an acknowledgement the fresh verdict no longer covers", () => {
@@ -788,7 +840,8 @@ describe("sales floor", () => {
 
   it("reports only the first skip reason for each ticked positive quantity", () => {
     const rows = pricedRows(6);
-    for (const row of rows) row.verdict = { ...row.verdict, safe: 0 };
+    for (const row of rows)
+      Object.assign(row, { verdict: { ...row.verdict, safe: 0 }, quantityEdited: true });
     rows[0].manualPrice = null;
     rows[1] = suggested(5, rows[1]);
     rows[2].existingOrder = { id: "a", quantity: rows[2].quantity, platinum: 5, perTrade: 1 };
@@ -1189,7 +1242,7 @@ describe("selection safety context inputs", () => {
     const item = makeItem("Volt Prime Chassis", { internalName: CHASSIS });
     const lookup = lookupFor({ name: item.name, slug: "volt_prime_chassis" });
     const [row] = buildQueueRows([item], base, lookup);
-    const edited = { ...row, selected: true, manualPrice: 17 };
+    const edited = setRowQuantity({ ...row, selected: true, manualPrice: 17 }, 5);
     const protectedContext = buildSafetyContext({
       itemDb: DB,
       settings: { ...SETTINGS, ...change },

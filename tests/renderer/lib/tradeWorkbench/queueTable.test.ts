@@ -62,6 +62,7 @@ function row(rowId: string, overrides: Partial<WorkbenchQueueRow> = {}): Workben
     subtype: null,
     verdict: verdict(3),
     quantity: 1,
+    quantityEdited: false,
     overrideAcknowledged: false,
     overrideAcknowledgedAt: null,
     selected: true,
@@ -402,7 +403,21 @@ describe("rowStatus and queueRowStatusText", () => {
     [
       row("quantity", { existingOrder: order, manualPrice: null, quantity: 2 }),
       { kind: "update", from: 59, to: 59, quantity: { from: 1, to: 2 } },
-      "listed at 59p · qty 1 → 2",
+      "Update qty 1 → 2",
+    ],
+    [
+      row("quantity-only decrease", {
+        existingOrder: { ...order, quantity: 4 },
+        manualPrice: null,
+        quantity: 2,
+      }),
+      { kind: "update", from: 59, to: 59, quantity: { from: 4, to: 2 } },
+      "Update qty 4 → 2",
+    ],
+    [
+      row("decrease", { existingOrder: { ...order, quantity: 4 }, quantity: 2 }),
+      { kind: "update", from: 59, to: 61, quantity: { from: 4, to: 2 } },
+      "Update 59p → 61p · qty 4 → 2",
     ],
     [row("new"), { kind: "new", price: 61 }, "New at 61p"],
     [unticked, { kind: "unticked" }, "Not ticked"],
@@ -414,6 +429,12 @@ describe("rowStatus and queueRowStatusText", () => {
       expect(queueRowStatusText(status, t)).toBe(label);
     });
   }
+
+  it("shows the existing price while orders are not ready and price and quantity match", () => {
+    const status = rowStatus({ ...missing, existingOrder: order }, { ...ctx, ordersReady: false });
+    expect(status).toEqual({ kind: "update", from: 59, to: 59 });
+    expect(queueRowStatusText(status, t)).toBe("listed at 59p");
+  });
 
   const runs: [WorkbenchRowProgress["status"], QueueRowStatus, string][] = [
     ["pending", { kind: "waiting" }, "Waiting"],

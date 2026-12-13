@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
+import de from "../../../../src/i18n/de.json";
 import en from "../../../../src/i18n/en.json";
+import ko from "../../../../src/i18n/ko.json";
+import zh from "../../../../src/i18n/zh.json";
 
 import { withoutFoundryPending } from "../../../../config/shared/foundryPending.js";
 import { aggregateComponentOwnership } from "../../../../config/shared/componentOwnership.js";
 import { ownedComponentCount } from "../../../../config/shared/componentNames.js";
 import {
   DEFAULT_SAFETY_SETTINGS,
+  SAFETY_LEGEND_KEYS,
   SAFETY_RULE_LABEL_KEYS,
   buildSafetyContext,
   normalizeSafetySettings,
@@ -61,6 +65,16 @@ function ruleQuantity(
 ): number | undefined {
   return reservations.find((entry) => entry.rule === rule)?.quantity;
 }
+
+it("describes every protection without counts in each legend", () => {
+  expect(new Set(SAFETY_LEGEND_KEYS).size).toBe(9);
+  for (const dict of [en, de, ko, zh]) {
+    for (const key of SAFETY_LEGEND_KEYS) {
+      expect(dict[key]).toMatch(/\S/);
+      expect(dict[key]).not.toMatch(/\p{Nd}|\{count\}/u);
+    }
+  }
+});
 
 it("names missing protections in the banner without showing rule IDs", () => {
   const { degradedRules } = buildSafetyContext({ itemDb: {} });
