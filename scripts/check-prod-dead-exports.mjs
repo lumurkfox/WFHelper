@@ -32,9 +32,8 @@ const ALLOWLIST = new Set([
   // Remove when the syndicate wiki renderer consumes vendor countdowns.
   "nextRotationAt",
   "currentRotationIndex",
-  // Remove when the syndicate wiki renderer consumes bundled sigils.
+  // Only the sigil lookup in assetUrls.ts consumes the bundled URL map.
   "SYNDICATE_SIGIL_URLS",
-  "syndicateSigilUrl",
 ]);
 
 // Where exports are *defined* (main production tree).
