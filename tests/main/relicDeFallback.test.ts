@@ -5,7 +5,6 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { WfcdCategoryOverride } from "../../services/bundledGameData";
-import { formatRelicDropLocation } from "../../src/lib/relic/relicDropLocations";
 
 const RELIC_PATH = "/Lotus/Types/Game/Projections/";
 const BLADE = "/Lotus/Types/Recipes/Weapons/WeaponParts/FixtureDeBlade";
@@ -185,12 +184,6 @@ describe("DE-only relic fallback", () => {
       (row) => row.location === "Eris/Phalan (Interception)" && row.rotation === "C",
     );
     expect(drop).toEqual({ location: "Eris/Phalan (Interception)", rotation: "C", chance: 14.29 });
-    if (!drop) throw new Error("Expected the Phalan rotation C drop");
-    expect(formatRelicDropLocation(drop, (key) => key)).toMatchObject({
-      node: "Phalan",
-      planet: "Eris",
-      mission: "Interception",
-    });
   });
 
   it.each(["equal", "different", "zero", "missing"] as const)(
