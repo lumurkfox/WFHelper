@@ -33,6 +33,7 @@ import {
   relicSubtypeFor,
   resolveListBlockedReason,
   resolveQueueSlug,
+  reverifyRows,
   rowBelowSalesFloor,
   rowHeldBySalesFloor,
   rowListedUnchanged,
@@ -1177,6 +1178,32 @@ describe("selection safety context inputs", () => {
     [CHASSIS]: { name: "Chassis", isBuildComponent: true, componentOf: FRAME },
   };
   const SETTINGS = { spareDefault: 0, spares: {}, locks: [], setKeep: [] };
+
+  it.each([
+    ["lock", { locks: [CHASSIS] }, 0],
+    ["item spares", { spares: { [CHASSIS]: 3 } }, 2],
+    ["keep set", { setKeep: [FRAME] }, 3],
+    ["default spares", { spareDefault: 1 }, 4],
+  ] as const)("clamps quantity when adding %s and keeps it after removal", (_, change, safe) => {
+    const base = buildSafetyContext({ itemDb: DB, settings: SETTINGS });
+    const item = makeItem("Volt Prime Chassis", { internalName: CHASSIS });
+    const lookup = lookupFor({ name: item.name, slug: "volt_prime_chassis" });
+    const [row] = buildQueueRows([item], base, lookup);
+    const edited = { ...row, selected: true, manualPrice: 17 };
+    const protectedContext = buildSafetyContext({
+      itemDb: DB,
+      settings: { ...SETTINGS, ...change },
+    });
+    const [clamped] = reverifyRows([edited], protectedContext);
+    expect(edited).toMatchObject({ verdict: { safe: 5 }, quantity: 5 });
+    expect(clamped).toMatchObject({
+      verdict: { safe },
+      quantity: safe,
+      selected: true,
+      manualPrice: 17,
+    });
+    expect(reverifyRows([clamped], base)[0]).toEqual({ ...edited, quantity: safe });
+  });
 
   it("supplies mastery and pins, so no rule is left degraded", () => {
     const context = buildSelectionSafetyContext({

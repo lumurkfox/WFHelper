@@ -28,6 +28,7 @@
     runRows: RunRows;
     ordersReady: boolean;
     inventorySafety: InventorySafetySettings;
+    disabled: boolean;
     t: Translator;
     toggleSelect: (row: QueueRow) => void;
     changeQuantity: (row: QueueRow, quantity: number) => void;
@@ -53,6 +54,7 @@
     runRows,
     ordersReady,
     inventorySafety,
+    disabled,
     t,
     toggleSelect,
     changeQuantity,
@@ -165,15 +167,15 @@
             </button>
           </th>
         {/each}
-        <th scope="col" class="sticky -top-3 z-10 bg-surface-card px-2 py-1.5"
-          >{t("workbench.table.protection")}</th
-        >
       </tr>
     </thead>
     <tbody>
       {#each visibleRows as row (row.rowId)}
         <WorkbenchQueueRow
           {row}
+          {disabled}
+          columnCount={columns.length + 1}
+          spareDefault={inventorySafety.spareDefault}
           staleSuggestion={hasStaleSuggestion(row, context.pricesStale)}
           status={rowStatus(row, context)}
           canSetKeep={row.item.inventoryGroup === "full_sets"}

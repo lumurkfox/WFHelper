@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
+import en from "../../../../src/i18n/en.json";
 
 import { withoutFoundryPending } from "../../../../config/shared/foundryPending.js";
 import { aggregateComponentOwnership } from "../../../../config/shared/componentOwnership.js";
 import { ownedComponentCount } from "../../../../config/shared/componentNames.js";
 import {
   DEFAULT_SAFETY_SETTINGS,
-  SAFETY_REASON_KEYS,
+  SAFETY_RULE_LABEL_KEYS,
   buildSafetyContext,
   normalizeSafetySettings,
   reserveUnitsToCopies,
@@ -60,6 +61,19 @@ function ruleQuantity(
 ): number | undefined {
   return reservations.find((entry) => entry.rule === rule)?.quantity;
 }
+
+it("names missing protections in the banner without showing rule IDs", () => {
+  const { degradedRules } = buildSafetyContext({ itemDb: {} });
+  const labels = degradedRules.map((id) => {
+    const key = SAFETY_RULE_LABEL_KEYS[id];
+    expect(en).toHaveProperty([key]);
+    return en[key];
+  });
+  const banner = en["workbench.safety.degradedRules"].replace("{rules}", labels.join(", "));
+  expect(banner).toContain("pinned goals");
+  expect(banner).toContain("recipes you have not mastered");
+  expect(banner).not.toMatch(/pinnedGoal|unmasteredRecipe/);
+});
 
 describe("safeToList floors", () => {
   it("keeps the last copy of a masterable item", () => {
@@ -120,6 +134,14 @@ describe("spares", () => {
   it("applies the global default", () => {
     const verdict = safeToList(modRow, context({ settings: settings({ spareDefault: 2 }) }));
     expect(verdict).toMatchObject({ reserved: 2, safe: 3 });
+  });
+
+  it.each([
+    [1, "inventory.safety.reason.spareOne"],
+    [3, "inventory.safety.reason.spare"],
+  ])("chooses the reason key for %i spares", (spareDefault, reasonKey) => {
+    const verdict = safeToList(modRow, context({ settings: settings({ spareDefault }) }));
+    expect(verdict.reservations.find((entry) => entry.rule === "spare")?.reasonKey).toBe(reasonKey);
   });
 
   it("lets a per-item override win over the default", () => {
@@ -690,6 +712,22 @@ describe("full-set rows against their parts", () => {
     const ctx = context({ masteredUniqueNames: new Set([FRAME]) });
     expect(safeToList(setRow, ctx)).toMatchObject({ reserved: 0, safe: 2 });
   });
+
+  it("uses the converted set count for a spare reason inherited from a part", () => {
+    const ctx = context({
+      masteredUniqueNames: new Set([FRAME]),
+      ownedCounts: new Map([[NEUROPTICS, 4]]),
+      settings: settings({ spares: { [NEUROPTICS]: 2 } }),
+    });
+    const verdict = safeToList(setRow, ctx);
+    expect(verdict.reservations).toContainEqual(
+      expect.objectContaining({
+        rule: "spare",
+        reasonKey: "inventory.safety.reason.spareOne",
+        params: { count: 1 },
+      }),
+    );
+  });
 });
 
 describe("renamed part blueprints", () => {
@@ -980,9 +1018,9 @@ describe("verdict shape", () => {
     expect(safeToList(row({ internalName: MOD, uniqueName: MOD, amount: 2.7 }), ctx).total).toBe(2);
   });
 
-  it("only emits reason keys the dictionary handoff lists", () => {
+  it("only emits reason keys the dictionary lists", () => {
     const ctx = context({
-      settings: settings({ locks: [MOD] }),
+      settings: settings({ locks: [MOD], spareDefault: 3 }),
       masteredUniqueNames: new Set(),
       pinnedRequirements: new Map([[CHASSIS_COMPONENT, 2]]),
     });
@@ -1005,7 +1043,7 @@ describe("verdict shape", () => {
     ];
     for (const entry of rows) {
       for (const reservation of safeToList(entry, ctx).reservations) {
-        expect(SAFETY_REASON_KEYS).toContain(reservation.reasonKey);
+        expect(en).toHaveProperty([reservation.reasonKey]);
       }
     }
   });

@@ -560,6 +560,19 @@ export function setRowQuantity(row: WorkbenchQueueRow, quantity: number): Workbe
   };
 }
 
+export function reverifyRows(
+  rows: readonly WorkbenchQueueRow[],
+  context: SafetyContext,
+): WorkbenchQueueRow[] {
+  return rows.map((row) => {
+    const verdict = safeToList(row.item, context);
+    // Only tighter protection should trim a deliberate quantity override.
+    const quantity =
+      verdict.safe < row.verdict.safe ? Math.min(row.quantity, verdict.safe) : row.quantity;
+    return setRowQuantity({ ...row, verdict }, quantity);
+  });
+}
+
 export function acknowledgeRowOverride(row: WorkbenchQueueRow, at: number): WorkbenchQueueRow {
   if (row.quantity <= row.verdict.safe) return row;
   return { ...row, overrideAcknowledged: true, overrideAcknowledgedAt: at };

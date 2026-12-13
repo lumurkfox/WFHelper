@@ -21,6 +21,9 @@
 
   interface Props {
     row: WorkbenchQueueRow;
+    disabled: boolean;
+    columnCount: number;
+    spareDefault: number;
     staleSuggestion: boolean;
     status: QueueRowStatus;
     /** Set-keep only applies to assembled-set rows. */
@@ -44,6 +47,9 @@
 
   const {
     row,
+    disabled,
+    columnCount,
+    spareDefault,
     staleSuggestion,
     status,
     canSetKeep,
@@ -81,6 +87,16 @@
   const median = $derived(row.salesMedian48h == null ? null : Math.round(row.salesMedian48h));
   const ignored = $derived(row.suggestion && ignoredListingsLabel(row.suggestion.inputs, t));
 
+  const expanderId = $props.id();
+  let expanded = $state(false);
+  const overrides = $derived(
+    [
+      spareOverride != null && t("workbench.safety.keeping", { count: spareOverride }),
+      isSetKept && t("workbench.safety.setKept"),
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  );
   const reservationTitle = $derived(
     row.verdict.reservations
       .map((reservation) => {
@@ -131,14 +147,33 @@
     {/if}
   </td>
   <td class="text-right" title={reservationTitle}>
-    <div class="whitespace-nowrap">{row.verdict.total} / {row.verdict.safe}</div>
-    {#if row.verdict.reserved > 0}
-      <span
-        class="whitespace-nowrap rounded bg-warning/20 px-1.5 py-0.5 text-xs text-warning"
-        title={reservationTitle}
-      >
+    <div class="whitespace-nowrap" data-workbench-row-safe>
+      {row.verdict.total} / {row.verdict.safe}
+    </div>
+    <button
+      type="button"
+      data-workbench-row-protection
+      aria-expanded={expanded}
+      aria-controls={expanderId}
+      {disabled}
+      title={reservationTitle}
+      class="whitespace-nowrap rounded px-1.5 py-0.5 text-xs hover:underline disabled:opacity-45 {isLocked
+        ? 'bg-danger/25 text-danger'
+        : row.verdict.reserved > 0
+          ? 'bg-warning/20 text-warning'
+          : 'text-text-muted hover:text-text-primary'}"
+      onclick={() => (expanded = !expanded)}
+    >
+      {#if isLocked}
+        {t("workbench.safety.locked")}
+      {:else if row.verdict.reserved > 0}
         {t("workbench.row.reserved", { count: row.verdict.reserved })}
-      </span>
+      {:else}
+        {t("workbench.row.protect")}
+      {/if}
+    </button>
+    {#if overrides}
+      <div class="text-xs text-text-muted" data-workbench-row-overrides>{overrides}</div>
     {/if}
   </td>
   <td class="text-right">
@@ -234,7 +269,7 @@
         {t("workbench.row.override")}
       </label>
     {/if}
-    {#if median != null && rowBelowSalesFloor(row, salesFloorPercent)}
+    {#if row.quantity > 0 && median != null && rowBelowSalesFloor(row, salesFloorPercent)}
       <label
         class="flex items-center gap-1 text-xs text-danger"
         title={t("workbench.row.confirmSalesHint", { percent: salesFloorPercent, median })}
@@ -249,41 +284,72 @@
       </label>
     {/if}
   </td>
-  <td>
-    <div class="flex items-center gap-1 text-xs">
-      <button
-        type="button"
-        class="rounded-[var(--radius-sm)] border border-border px-2 py-1 {isLocked
-          ? 'bg-danger/25 text-danger'
-          : 'bg-surface-hover'}"
-        title={t("workbench.safety.lockHint")}
-        onclick={() => onToggleLock(row)}
-      >
-        {t(isLocked ? "workbench.safety.locked" : "workbench.safety.lock")}
-      </button>
-      <label class="flex items-center gap-1 text-text-muted">
-        {t("workbench.safety.sparePlaceholder")}
-        <input
-          class="{FIELD_CLASS} py-1! text-right w-12"
-          type="number"
-          min="0"
-          title={t("workbench.safety.spareHint")}
-          value={spareOverride ?? ""}
-          onchange={(event) => onSpare(row, numberInput(event))}
-        />
-      </label>
-      {#if canSetKeep}
+</tr>
+
+{#if expanded}
+  <tr id={expanderId} data-workbench-row-expander={row.rowId} class="border-b border-border">
+    <td colspan={columnCount} class="px-4 py-2">
+      <div class="flex flex-wrap items-center gap-4 text-xs">
         <button
           type="button"
-          class="rounded-[var(--radius-sm)] border border-border px-2 py-1 {isSetKept
-            ? 'bg-warning/25 text-warning'
+          data-workbench-lock
+          aria-pressed={isLocked}
+          {disabled}
+          class="rounded-[var(--radius-sm)] border border-border px-2 py-1 disabled:opacity-45 {isLocked
+            ? 'bg-danger/25 text-danger'
             : 'bg-surface-hover'}"
-          title={t("workbench.safety.setKeepHint")}
-          onclick={() => onToggleSetKeep(row)}
+          title={t("workbench.safety.lockHint")}
+          onclick={() => onToggleLock(row)}
         >
-          {t("workbench.safety.setKeep")}
+          {t(isLocked ? "workbench.safety.locked" : "workbench.safety.lock")}
         </button>
-      {/if}
-    </div>
-  </td>
-</tr>
+        <div>
+          <label class="flex items-center gap-2 text-text-muted">
+            {t("workbench.safety.sparePlaceholder")}
+            <input
+              class="{FIELD_CLASS} py-1! text-right w-16"
+              data-workbench-spare
+              {disabled}
+              aria-describedby="{expanderId}-hint"
+              type="number"
+              min="0"
+              title={t("workbench.safety.spareHint")}
+              value={spareOverride ?? ""}
+              onchange={(event) => onSpare(row, numberInput(event))}
+            />
+          </label>
+          <p id="{expanderId}-hint" class="m-0 mt-1 text-text-muted">
+            {t("workbench.safety.spareDefaultFallback", { count: spareDefault })}
+          </p>
+        </div>
+        {#if canSetKeep}
+          <button
+            type="button"
+            data-workbench-set-keep
+            aria-pressed={isSetKept}
+            {disabled}
+            class="rounded-[var(--radius-sm)] border border-border px-2 py-1 disabled:opacity-45 {isSetKept
+              ? 'bg-warning/25 text-warning'
+              : 'bg-surface-hover'}"
+            title={t("workbench.safety.setKeepHint")}
+            onclick={() => onToggleSetKeep(row)}
+          >
+            {t("workbench.safety.setKeep")}
+          </button>
+        {/if}
+        {#if row.verdict.reservations.length > 0}
+          <ul class="list-disc pl-4 text-text-secondary">
+            {#each row.verdict.reservations as reservation}
+              {@const label = t(reservation.reasonKey, reservation.params)}
+              <li data-workbench-row-reason>
+                {reservation.params?.count === reservation.quantity
+                  ? label
+                  : `${label} (${reservation.quantity})`}
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    </td>
+  </tr>
+{/if}

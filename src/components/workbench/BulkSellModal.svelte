@@ -4,7 +4,7 @@
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
   import WorkbenchFooter from "./WorkbenchFooter.svelte";
-  import { FIELD_CLASS } from "./fieldStyles.js";
+  import WorkbenchProtection from "./WorkbenchProtection.svelte";
   import WorkbenchPricingBar from "./WorkbenchPricingBar.svelte";
   import WorkbenchQueueFilters from "./WorkbenchQueueFilters.svelte";
   import WorkbenchQueueTable from "./WorkbenchQueueTable.svelte";
@@ -28,7 +28,7 @@
     setWorkbenchPricing,
     workbenchPricing,
   } from "../../stores/workbenchPricing.js";
-  import { safeToList, SAFETY_REASON_KEYS } from "../../lib/inventory/safetyRules.js";
+  import { SAFETY_RULE_LABEL_KEYS } from "../../lib/inventory/safetyRules.js";
   import { setRootOf } from "../../lib/inventory/fullSets.js";
   import { confirmWithDialog, invoke, tradeInvoke } from "../../lib/ipc.js";
   import { locale, tr, type MessageKey } from "../../lib/i18n.js";
@@ -68,6 +68,7 @@
     planTotals,
     pricingLoadsPending,
     resolveListBlockedReason,
+    reverifyRows,
     rowNeedsOverride,
     rowSalesFloorUnchecked,
     rowSafetyKey,
@@ -149,7 +150,7 @@
   let rejectedValidation = $state<WorkbenchPlanValidation | null>(null);
   let lastError = $state<string | null>(null);
   let loggedIn = $state(true);
-  let showLegend = $state(false);
+  let showProtection = $state(false);
 
   // Captured at init: the persist effect below flushes on mount, so it would
   // overwrite the cache with the empty starting rows before the async open reads it.
@@ -420,13 +421,14 @@
 
   /** Recompute verdicts against the live safety settings, keeping edits. */
   function refreshSafety(): void {
-    rows = rows.map((row) => {
-      const verdict = safeToList(row.item, safetyCtx);
-      const next = { ...row, verdict };
-      // setRowQuantity clamps to the new verdict's total on its own.
-      return setRowQuantity(next, next.quantity);
-    });
+    const context = safetyCtx;
+    rows = untrack(() => reverifyRows(rows, context));
   }
+
+  // Inventory, mastery and goals can arrive after the queue is built.
+  $effect(() => {
+    if (listingReview === null) refreshSafety();
+  });
 
   function replaceRow(next: QueueRow): void {
     const index = rows.findIndex((row) => row.rowId === next.rowId);
@@ -997,42 +999,16 @@
         {t("workbench.title")}
       </h2>
       <div class="flex items-center gap-3">
-        <label class="flex items-center gap-2 text-xs text-text-muted">
-          {t("workbench.safety.spareDefault")}
-          <input
-            class="{FIELD_CLASS} w-16 text-right"
-            type="number"
-            min="0"
-            value={$inventorySafety.spareDefault}
-            disabled={listingReview !== null}
-            data-workbench-spare-default
-            onchange={changeSpareDefault}
-          />
-        </label>
         <button
           type="button"
           class="btn-secondary btn-sm"
           disabled={listingReview !== null}
-          data-workbench-safety-reset
-          onclick={resetSafetySettings}
+          data-workbench-protection-toggle
+          aria-expanded={showProtection}
+          aria-controls="workbench-protection"
+          onclick={() => (showProtection = !showProtection)}
         >
-          {t("workbench.safety.reset")}
-        </button>
-        <button
-          type="button"
-          class="btn-secondary btn-sm"
-          disabled={listingReview !== null}
-          onclick={refreshSafety}
-        >
-          {t("workbench.refreshSafety")}
-        </button>
-        <button
-          type="button"
-          class="btn-secondary btn-sm"
-          aria-pressed={showLegend}
-          onclick={() => (showLegend = !showLegend)}
-        >
-          {t("workbench.safety.legend")}
+          {t("workbench.protection")}
         </button>
         <button type="button" class="detail-close" aria-label={t("common.close")} onclick={onClose}
           >&times;</button
@@ -1040,32 +1016,22 @@
       </div>
     </header>
 
+    {#if showProtection}
+      <WorkbenchProtection
+        {t}
+        spareDefault={$inventorySafety.spareDefault}
+        disabled={listingReview !== null}
+        {changeSpareDefault}
+        {resetSafetySettings}
+      />
+    {/if}
+
     <div
       class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3"
       class:opacity-45={listingReview !== null}
       data-workbench-body
       inert={listingReview !== null}
     >
-      {#if showLegend}
-        <!-- Own scroll box: the legend is a reference list, so it must not push
-             the queue it explains out of the modal body. -->
-        <section
-          class="shrink-0 rounded-[var(--radius-md)] border border-border bg-surface-card p-3"
-          data-workbench-legend
-        >
-          <h3
-            class="m-0 mb-1.5 font-display text-xs font-bold uppercase tracking-[0.06em] text-text-secondary"
-          >
-            {t("workbench.safety.legend")}
-          </h3>
-          <ul class="m-0 grid max-h-40 gap-1 overflow-y-auto pr-1 text-xs text-text-secondary">
-            {#each SAFETY_REASON_KEYS as reasonKey (reasonKey)}
-              <li>{t(reasonKey, { count: 1 })}</li>
-            {/each}
-          </ul>
-        </section>
-      {/if}
-
       {#if loggedIn && !ordersReady}
         <div
           class="flex flex-wrap items-center gap-3 rounded-[var(--radius-md)] border border-danger/40 bg-danger/10 p-2.5 text-sm text-danger"
@@ -1089,7 +1055,9 @@
           class="rounded-[var(--radius-md)] border border-warning/40 bg-warning/10 p-2.5 text-sm text-warning"
           data-workbench-degraded
         >
-          {t("workbench.safety.degradedRules", { rules: safetyCtx.degradedRules.join(", ") })}
+          {t("workbench.safety.degradedRules", {
+            rules: safetyCtx.degradedRules.map((id) => t(SAFETY_RULE_LABEL_KEYS[id])).join(", "),
+          })}
         </div>
       {/if}
 
@@ -1171,6 +1139,7 @@
         runRows={activeRunRows(run, !runDismissed)}
         {ordersReady}
         inventorySafety={$inventorySafety}
+        disabled={listingReview !== null}
         {t}
         {toggleSelect}
         {changeQuantity}

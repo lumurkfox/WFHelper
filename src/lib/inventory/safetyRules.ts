@@ -33,6 +33,7 @@ type SafetyReasonKey =
   | "inventory.safety.reason.equipped"
   | "inventory.safety.reason.lastCopy"
   | "inventory.safety.reason.spare"
+  | "inventory.safety.reason.spareOne"
   | "inventory.safety.reason.pinnedGoal"
   | "inventory.safety.reason.unmasteredRecipe"
   | "inventory.safety.reason.setKeep";
@@ -43,11 +44,22 @@ export const SAFETY_REASON_KEYS: readonly SafetyReasonKey[] = [
   "inventory.safety.reason.untradable",
   "inventory.safety.reason.equipped",
   "inventory.safety.reason.lastCopy",
-  "inventory.safety.reason.spare",
+  "inventory.safety.reason.spareOne",
   "inventory.safety.reason.pinnedGoal",
   "inventory.safety.reason.unmasteredRecipe",
   "inventory.safety.reason.setKeep",
 ];
+
+export const SAFETY_RULE_LABEL_KEYS = {
+  lock: "inventory.safety.reason.locked",
+  built: "inventory.safety.reason.builtEquipment",
+  equipped: "inventory.safety.reason.equipped",
+  lastCopy: "inventory.safety.reason.lastCopy",
+  spare: "inventory.safety.reason.spareOne",
+  pinnedGoal: "workbench.safety.degradedRule.pinnedGoal",
+  unmasteredRecipe: "workbench.safety.degradedRule.unmasteredRecipe",
+  setKeep: "inventory.safety.reason.setKeep",
+} as const satisfies Record<SafetyRuleId, string>;
 
 /** One build that claims copies of a row, with the path that leads to it. */
 export interface SafetyClaim {
@@ -539,6 +551,15 @@ function floor(
   return params ? { rule, quantity, reasonKey, params } : { rule, quantity, reasonKey };
 }
 
+function spareFloor(spare: number): SafetyFloor {
+  return floor(
+    "spare",
+    spare,
+    spare === 1 ? "inventory.safety.reason.spareOne" : "inventory.safety.reason.spare",
+    { count: spare },
+  );
+}
+
 /** A set only sells whole, so it holds back the sets its most constrained part
  *  cannot cover, carrying that part's own reasons. */
 function setPartFloors(item: SafetyItem, context: SafetyContext): readonly SafetyFloor[] {
@@ -567,14 +588,15 @@ function setPartFloors(item: SafetyItem, context: SafetyContext): readonly Safet
   if (quantity <= 0) return [];
   return reasons
     .filter((reservation) => reservation.binding)
-    .map((reservation) =>
-      floor(
+    .map((reservation) => {
+      if (reservation.rule === "spare") return spareFloor(quantity);
+      return floor(
         reservation.rule,
         quantity,
         reservation.reasonKey,
         reservation.params ? { ...reservation.params, count: quantity } : undefined,
-      ),
-    );
+      );
+    });
 }
 
 export function safeToList(item: SafetyItem, context: SafetyContext): SafetyVerdict {
@@ -612,7 +634,7 @@ export function safeToList(item: SafetyItem, context: SafetyContext): SafetyVerd
 
   const spare = context.spares.get(key) ?? context.spareDefault;
   if (spare > 0) {
-    floors.push(floor("spare", spare, "inventory.safety.reason.spare", { count: spare }));
+    floors.push(spareFloor(spare));
   }
 
   const pinnedCopies = reserveUnitsToCopies(demandFor(context.pinnedDemand, aliases), entry);

@@ -3,16 +3,19 @@ import path from "node:path";
 
 import { test, expect as baseExpect, type Page } from "@playwright/test";
 
+import { DB_GET_MASTERY } from "../config/shared/ipcChannels";
 import { WFM_PRICE_BASIS } from "../config/shared/wfmStats";
 import {
   closeElectronTestHarness,
+  evaluateInMain,
   launchElectronTestHarness,
   openView,
+  setLayoutViewport,
   type ElectronTestHarness,
 } from "./electronTestHarness";
 import { stubWfmPublicGet } from "./wfmPublicStub";
 
-// Runtime coverage for e2e-affected: WorkbenchQueueFilters, WorkbenchQueueTable, WorkbenchQueueRow.
+// Runtime coverage for e2e-affected: WorkbenchQueueFilters, WorkbenchQueueTable, WorkbenchQueueRow, WorkbenchProtection.
 const expect = baseExpect.configure({ timeout: 30_000 });
 const PARTS = "/Lotus/Types/Recipes/Weapons/WeaponParts/";
 const smallQueue = ["AcceltraPrimeBarrel", "AcceltraPrimeReceiver", "AcceltraPrimeStock"];
@@ -28,7 +31,7 @@ function largeQueue() {
     .slice(0, 120);
 }
 
-async function launchTable(parts: string[]) {
+async function launchTable(parts: string[], includeSet = false) {
   const catalog = parts.map((part, index) => {
     const name = part.replace("Prime", " Prime ");
     return {
@@ -38,6 +41,15 @@ async function launchTable(parts: string[]) {
       i18n: { en: { name } },
     };
   });
+  const miscItems = catalog.map(({ gameRef }) => ({ ItemType: gameRef, ItemCount: 5 }));
+  if (includeSet) {
+    catalog.push({
+      id: "111111111111111111111111",
+      gameRef: "/Lotus/Weapons/Tenno/LongGuns/PrimeAcceltra/PrimeAcceltraWeapon#set",
+      slug: "acceltra_prime_set",
+      i18n: { en: { name: "Acceltra Prime Set" } },
+    });
+  }
   const catalogPath = test.info().outputPath("catalog.json");
   fs.writeFileSync(catalogPath, JSON.stringify(catalog));
 
@@ -62,7 +74,10 @@ async function launchTable(parts: string[]) {
     env: { WFHELPER_BULK_SELL_CATALOG: catalogPath },
     inventory: {
       Suits: [],
-      MiscItems: catalog.map(({ gameRef }) => ({ ItemType: gameRef, ItemCount: 5 })),
+      MiscItems: miscItems,
+      Recipes: includeSet
+        ? [{ ItemType: "/Lotus/Types/Recipes/Weapons/AcceltraPrimeBlueprint", ItemCount: 5 }]
+        : [],
     },
     onPage: async (page) => {
       await page.addInitScript((priceBasis) => {
@@ -85,9 +100,9 @@ async function launchTable(parts: string[]) {
   }
 }
 
-async function openQueue(page: Page, count: number) {
+async function openQueue(page: Page, count: number, tab = "all_parts") {
   await openView(page, "inventory");
-  await page.locator('[data-tour-tab="all_parts"]').click();
+  await page.locator(`[data-tour-tab="${tab}"]`).click();
   await expect(page.locator("[data-inventory-card]").first()).toBeVisible();
   await page.locator("[data-inventory-select-toggle]").click();
   const selectAll = page.locator("[data-inventory-select-all]");
@@ -108,10 +123,11 @@ function rowIds(page: Page) {
     .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-workbench-row")));
 }
 
-async function capture(page: Page, state: string) {
+async function capture(page: Page, state: string, group = "table") {
   await page.screenshot({
+    animations: "disabled",
     fullPage: true,
-    path: test.info().outputPath(`bulk-sell-table-${state}.png`),
+    path: test.info().outputPath(`bulk-sell-${group}-${state}.png`),
   });
 }
 
@@ -132,6 +148,145 @@ test.describe("Bulk sell table", () => {
     await expect(page.locator('[data-workbench-row-status="new"]')).toHaveCount(2);
     return page;
   }
+
+  test("edits protection from the drawer and row, then cancels and confirms reset", async () => {
+    const page = await openPricedQueue();
+    await setLayoutViewport(page, 1440, 1200);
+    const rows = page.locator("[data-workbench-row]").filter({
+      has: page.locator("[data-workbench-row-protection]"),
+    });
+    const safe = rows.locator("[data-workbench-row-safe]");
+    const drawer = page.locator("[data-workbench-protection-drawer]");
+    const toggle = page.locator("[data-workbench-protection-toggle]");
+    const expander = page.locator("[data-workbench-row-expander]");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByRole("columnheader", { name: "Protection" })).toHaveCount(0);
+    await expect(
+      page
+        .locator("[data-workbench-lock], [data-workbench-spare], [data-workbench-set-keep]")
+        .or(page.getByRole("button", { name: /^(Lock|Keep set)$/ }))
+        .or(page.getByLabel("Spares", { exact: true })),
+    ).toHaveCount(0);
+    // The unmastered recipe reserves one of each part even with zero default spares.
+    await expect(safe).toHaveText(["5 / 4", "5 / 4", "5 / 4"]);
+    for (const row of await rows.all()) {
+      await expect(row.locator("[data-workbench-row-protection]")).toBeVisible();
+      await expect(row.locator("[data-workbench-qty]")).toHaveValue("4");
+    }
+    await capture(page, "default", "protection");
+
+    await toggle.click();
+    const defaults = drawer.locator("[data-workbench-spare-default]");
+    const reset = drawer.locator("[data-workbench-safety-reset]");
+    await expect(defaults).toBeVisible();
+    await expect(defaults).toHaveAccessibleName("Default spares");
+    await expect(
+      drawer.locator("[data-workbench-legend]").getByText("Protection reasons"),
+    ).toBeVisible();
+    await expect(reset).toBeVisible();
+    await capture(page, "drawer", "protection");
+
+    await defaults.fill("2");
+    await defaults.blur();
+    await expect(safe).toHaveText(["5 / 3", "5 / 3", "5 / 3"]);
+    for (const row of await rows.all()) {
+      await expect(row.locator("[data-workbench-qty]")).toHaveValue("3");
+    }
+    await toggle.click();
+
+    const row = rows.filter({ hasText: "Acceltra Prime Receiver" });
+    const chip = row.locator("[data-workbench-row-protection]");
+    const rowSafe = row.locator("[data-workbench-row-safe]");
+    const qty = row.locator("[data-workbench-qty]");
+    const spare = expander.locator("[data-workbench-spare]");
+    const lock = expander.locator("[data-workbench-lock]");
+    await chip.click();
+    await spare.fill("3");
+    await spare.blur();
+    await expect(rowSafe).toHaveText("5 / 2");
+    await expect(qty).toHaveValue("2");
+    await expect(
+      rows.filter({ hasNotText: "Receiver" }).locator("[data-workbench-row-safe]"),
+    ).toHaveText(["5 / 3", "5 / 3"]);
+    await lock.click();
+    await expect(rowSafe).toHaveText("5 / 0");
+    await expect(row.locator("[data-workbench-confirm-sales]")).toHaveCount(0);
+    const reasons = expander.locator("[data-workbench-row-reason]");
+    await expect(reasons.first()).toBeVisible();
+    await expect(reasons.filter({ hasText: /^Keeping 3 spares$/ })).toBeVisible();
+    await expect(reasons.filter({ hasText: /\*|\)\s*\(/ })).toHaveCount(0);
+    await expect(qty).toHaveValue("0");
+    await expect(chip).toHaveText("Locked");
+    await expect(spare).toHaveValue("3");
+    await capture(page, "row-expanded", "protection");
+    await chip.click();
+    await expect(chip).toHaveAttribute("aria-expanded", "false");
+    await expect(row.locator("[data-workbench-row-overrides]")).toHaveText("Keeping 3");
+    await chip.click();
+    await lock.click();
+    await expect(rowSafe).toHaveText("5 / 2");
+    await lock.click();
+    await expect(rowSafe).toHaveText("5 / 0");
+
+    const { app } = harness!;
+    type ResetFixture = { resetMessages?: string[] };
+    await evaluateInMain(app, ({ dialog }) => {
+      const messages: string[] = [];
+      (globalThis as ResetFixture).resetMessages = messages;
+      dialog.showMessageBox = (async (...args: unknown[]) => {
+        const options = args.at(-1) as { message: string };
+        messages.push(options.message);
+        return { response: messages.length === 1 ? 1 : 0 };
+      }) as unknown as typeof dialog.showMessageBox;
+    });
+    const messages = () => evaluateInMain(app, () => (globalThis as ResetFixture).resetMessages);
+    const prompt = "Reset all locks, spares and set-keeps?";
+    await toggle.click();
+    await reset.click();
+    await expect.poll(messages).toEqual([prompt]);
+    await expect(lock).toHaveAttribute("aria-pressed", "true");
+    await expect(spare).toHaveValue("3");
+    await expect(rowSafe).toHaveText("5 / 0");
+    await reset.click();
+    await expect.poll(messages).toEqual([prompt, prompt]);
+    await expect(lock).toHaveAttribute("aria-pressed", "false");
+    await expect(spare).toHaveValue("");
+    await expect(defaults).toHaveValue("0");
+    await expect(safe).toHaveText(["5 / 4", "5 / 4", "5 / 4"]);
+  });
+
+  test("names the missing recipe protection and lets Keep set reserve one full set", async () => {
+    harness = await launchTable(smallQueue, true);
+    const { app, page } = harness;
+    // Without mastery the recipe floor won't mask the one-set reservation.
+    await evaluateInMain(
+      app,
+      ({ ipcMain }, channel) => {
+        ipcMain.removeHandler(channel);
+        ipcMain.handle(channel, () => null);
+      },
+      DB_GET_MASTERY,
+    );
+    await page.reload();
+    await openQueue(page, 1, "full_sets");
+    const banner = page.locator("[data-workbench-degraded]").filter({
+      hasText: "recipes you have not mastered",
+    });
+    await expect(banner).toBeVisible();
+    await expect(banner).not.toContainText(/pinnedGoal|unmasteredRecipe/);
+    await expect(page.locator("[data-workbench-queue]")).toBeVisible();
+    await capture(page, "degraded", "protection");
+
+    const safe = page.locator("[data-workbench-row-safe]");
+    await expect(safe).toHaveText("5 / 5");
+    await page.locator("[data-workbench-row-protection]").click();
+    const keep = page.locator("[data-workbench-set-keep]");
+    await keep.click();
+    await expect(safe).toHaveText("5 / 4");
+    await expect(page.locator("[data-workbench-qty]")).toHaveValue("4");
+    await keep.click();
+    await expect(safe).toHaveText("5 / 5");
+  });
 
   test("puts held rows first, sorts by price and keeps the edited row in place", async () => {
     const page = await openPricedQueue();

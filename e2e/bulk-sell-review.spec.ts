@@ -8,6 +8,7 @@ import {
   evaluateInMain,
   launchElectronTestHarness,
   openView,
+  setLayoutViewport,
   type ElectronTestHarness,
 } from "./electronTestHarness";
 
@@ -134,6 +135,7 @@ test.describe("Bulk sell review", () => {
       itemThumb: null,
     };
     const { page, row, footer } = await openSignedInQueue([order], 1500);
+    await setLayoutViewport(page, 1440, 1350);
     const price = row.locator("[data-workbench-price]");
     await price.fill("61");
     await price.blur();
@@ -143,15 +145,24 @@ test.describe("Bulk sell review", () => {
     const send = footer.locator("[data-workbench-confirm-send]");
     const strip = footer.locator("[data-workbench-run-strip]");
     const body = page.locator("[data-workbench-body]");
-    const spareDefault = page.locator("[data-workbench-spare-default]");
-    const safetyReset = page.locator("[data-workbench-safety-reset]");
+    const toggle = page.locator("[data-workbench-protection-toggle]");
+    const opener = row.locator("[data-workbench-row-protection]");
+    await toggle.click();
+    await opener.click();
+    const protectionControls = [
+      toggle,
+      page.locator("[data-workbench-protection-drawer] [data-workbench-spare-default]"),
+      page.locator("[data-workbench-protection-drawer] [data-workbench-safety-reset]"),
+      opener,
+      page.locator("[data-workbench-lock]"),
+      page.locator("[data-workbench-spare]"),
+    ];
     await expect(execute).toHaveText("List 1");
     await execute.click();
     await expect(summary).toBeVisible();
     await expect(body).toHaveAttribute("inert", "");
     await expect(body).toHaveCSS("opacity", "0.45");
-    await expect(spareDefault).toBeDisabled();
-    await expect(safetyReset).toBeDisabled();
+    for (const control of protectionControls) await expect(control).toBeDisabled();
     await expect(summary).toHaveText("1 update · 1 item · 61p total");
     const line = footer.locator("[data-workbench-confirm-line]");
     await expect(line).toHaveCount(1);
@@ -159,20 +170,22 @@ test.describe("Bulk sell review", () => {
     await expect(line).toContainText("59p → 61p");
     await expect(footer.locator("[data-workbench-confirm-back]")).toBeFocused();
     await expect(send).toHaveText("List 1 order");
-    await page.screenshot({ path: test.info().outputPath("bulk-sell-review-open.png") });
-    await capture(page, "review");
+    await capture(page, "protection-review");
 
     await page.keyboard.press("Enter");
     await expect(summary).toBeHidden();
     await expect(body).not.toHaveAttribute("inert", "");
     await expect(body).toHaveCSS("opacity", "1");
-    await expect(spareDefault).toBeEnabled();
-    await expect(safetyReset).toBeEnabled();
+    for (const control of protectionControls) await expect(control).toBeEnabled();
+    await opener.click();
+    await toggle.click();
     await expect(execute).toBeEnabled();
     await expect(strip).toHaveCount(0);
 
     await execute.click();
     await expect(summary).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("bulk-sell-review-open.png") });
+    await capture(page, "review");
     await page.keyboard.press("Escape");
     await expect(summary).toBeHidden();
     await expect(page.locator("[data-bulk-sell-modal]")).toBeVisible();
