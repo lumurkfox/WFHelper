@@ -1,5 +1,6 @@
 /* global __dirname, process, URL, Response */
 const path = require("node:path");
+const fs = require("node:fs");
 const { app } = require("electron");
 
 const root = path.resolve(__dirname, "../..");
@@ -13,14 +14,16 @@ globalThis.fetch = async (input) => {
     return new Response(
       JSON.stringify({
         ok: true,
-        items: [
-          {
-            id: "111111111111111111111111",
-            slug: "bronco_prime_receiver",
-            gameRef: "/Lotus/Types/Recipes/Weapons/WeaponParts/BroncoPrimeReceiver",
-            i18n: { en: { name: "Bronco Prime Receiver" } },
-          },
-        ],
+        items: process.env.WFHELPER_BULK_SELL_CATALOG
+          ? JSON.parse(fs.readFileSync(process.env.WFHELPER_BULK_SELL_CATALOG, "utf8"))
+          : [
+              {
+                id: "111111111111111111111111",
+                slug: "bronco_prime_receiver",
+                gameRef: "/Lotus/Types/Recipes/Weapons/WeaponParts/BroncoPrimeReceiver",
+                i18n: { en: { name: "Bronco Prime Receiver" } },
+              },
+            ],
       }),
       { status: 200, headers: { "Content-Type": "application/json" } },
     );

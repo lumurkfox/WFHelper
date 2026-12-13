@@ -19,6 +19,7 @@ import {
   type WorkbenchReviewClassification,
   type WorkbenchReviewReport,
   type WorkbenchReviewRow,
+  type WorkbenchRowErrorCode,
   type WorkbenchRowMode,
   type WorkbenchRowProgress,
   type WorkbenchRunProgress,
@@ -357,6 +358,23 @@ function errorCodeOf(err: unknown): string | null {
   return null;
 }
 
+function marketErrorCode(err: unknown, message: string): WorkbenchRowErrorCode {
+  if (isOrderLimitErrorMessage(message)) return "order-limit";
+  switch (errorCodeOf(err)) {
+    case "WFM_UNAUTHORIZED":
+      return "signed-out";
+    case "WFM_RATE_LIMITED":
+      return "rate-limited";
+    case "WFM_NETWORK_ERROR":
+    case "WFM_TIMEOUT":
+      return "network";
+    case "WFM_API_ERROR":
+      return "rejected";
+    default:
+      return "other";
+  }
+}
+
 // The run is passed in rather than read back from `_run`: a null read there
 // would have returned with `_running` still set, wedging the phase at running.
 async function runPlan(plan: WorkbenchPlan, run: WorkbenchRunProgress): Promise<void> {
@@ -378,11 +396,13 @@ async function runPlan(plan: WorkbenchPlan, run: WorkbenchRunProgress): Promise<
       try {
         itemId = await api().lookupItemIdBySlug(row.slug);
       } catch (err) {
-        itemId = null;
-        log.warn(`[Workbench] catalog lookup failed for ${row.slug}:`, normalizeErrorMessage(err));
+        const message = normalizeErrorMessage(err);
+        progress.errorCode = marketErrorCode(err, message);
+        log.warn(`[Workbench] catalog lookup failed for ${row.slug}:`, message);
       }
       if (!itemId) {
         progress.status = "failed";
+        progress.errorCode ??= "unknown-item";
         progress.error = `No warframe.market item for "${row.slug}"`;
         emitState();
         continue;
@@ -396,6 +416,7 @@ async function runPlan(plan: WorkbenchPlan, run: WorkbenchRunProgress): Promise<
       intentId = journalIntent(plan, row, itemId);
     } catch (err) {
       progress.status = "failed";
+      progress.errorCode = "journal";
       progress.error = `journal write failed: ${normalizeErrorMessage(err)}`;
       markRemaining(run, index + 1, "blocked");
       stopReason = "error";
@@ -436,14 +457,15 @@ async function runPlan(plan: WorkbenchPlan, run: WorkbenchRunProgress): Promise<
       journalOutcome(intentId, "failed", { error: message });
       progress.status = "failed";
       progress.error = message;
-      if (isOrderLimitErrorMessage(message)) {
+      progress.errorCode = choices ? "subtype-required" : marketErrorCode(err, message);
+      if (progress.errorCode === "order-limit") {
         // Account-tier order cap: every further create would hit the same wall.
         markRemaining(run, index + 1, "blocked");
         stopReason = "order-limit";
         emitState();
         break;
       }
-      if (errorCodeOf(err) === "WFM_UNAUTHORIZED") {
+      if (progress.errorCode === "signed-out") {
         markRemaining(run, index + 1, "blocked");
         stopReason = "auth";
         emitState();

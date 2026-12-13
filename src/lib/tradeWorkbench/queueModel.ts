@@ -62,7 +62,7 @@ export function pricingLoadsPending(loads: {
   );
 }
 
-export type WorkbenchQueueWarning =
+type WorkbenchQueueWarning =
   | "no-listing-data"
   | "low-liquidity"
   | "no-price"
@@ -694,8 +694,7 @@ export function bindingReasonKeys(verdict: SafetyVerdict): string[] {
     .map((reservation) => reservation.reasonKey);
 }
 
-/** Execute stays blocked while any exists, so a strategy that priced nothing
- *  cannot go out as a partial run. */
+/** The review lists these rows as skipped. They block only if nothing is listable. */
 export function unpricedSelectedRows(rows: readonly WorkbenchQueueRow[]): WorkbenchQueueRow[] {
   return rows.filter((row) => row.selected && row.quantity > 0 && effectivePrice(row) == null);
 }
@@ -724,20 +723,31 @@ export function rowListedUnchanged(row: WorkbenchQueueRow, ordersReady: boolean)
   );
 }
 
+interface SkippedListing {
+  rowId: string;
+  itemName: string;
+  reason: "no-price" | "held" | "protected" | "unchanged";
+}
+
 function planBatch(
   rows: readonly WorkbenchQueueRow[],
   salesFloorPercent: number,
   ordersReady: boolean,
+  skipped?: SkippedListing[],
 ) {
   const batch: WorkbenchQueueRow[] = [];
   let eligibleCount = 0;
   let unchangedRows = 0;
   for (const row of rows) {
-    if (!row.selected || !(row.quantity > 0) || effectivePrice(row) == null) continue;
-    if (rowHeldBySalesFloor(row, salesFloorPercent)) continue;
-    if (rowNeedsOverride(row) && !row.overrideAcknowledged) continue;
-    if (rowListedUnchanged(row, ordersReady)) {
-      unchangedRows++;
+    if (!row.selected || !(row.quantity > 0)) continue;
+    let reason: SkippedListing["reason"] | undefined;
+    if (effectivePrice(row) == null) reason = "no-price";
+    else if (rowHeldBySalesFloor(row, salesFloorPercent)) reason = "held";
+    else if (rowNeedsOverride(row) && !row.overrideAcknowledged) reason = "protected";
+    else if (rowListedUnchanged(row, ordersReady)) reason = "unchanged";
+    if (reason) {
+      if (reason === "unchanged") unchangedRows++;
+      skipped?.push({ rowId: row.rowId, itemName: row.itemName, reason });
       continue;
     }
     eligibleCount++;
@@ -748,6 +758,7 @@ function planBatch(
 
 interface WorkbenchPlanBuild {
   plan: WorkbenchPlan;
+  skipped: SkippedListing[];
   eligibleCount: number;
   remaining: number;
 }
@@ -763,7 +774,8 @@ export function buildPlanFromRows(
   salesFloorPercent = DEFAULT_SALES_FLOOR_PERCENT,
   ordersReady = false,
 ): WorkbenchPlanBuild {
-  const { batch, eligibleCount } = planBatch(rows, salesFloorPercent, ordersReady);
+  const skipped: SkippedListing[] = [];
+  const { batch, eligibleCount } = planBatch(rows, salesFloorPercent, ordersReady, skipped);
   const planRows: WorkbenchPlanRow[] = batch.map((row) => {
     const price = effectivePrice(row) as number;
     const planRow: WorkbenchPlanRow = {
@@ -794,7 +806,81 @@ export function buildPlanFromRows(
   // one that was already on the account.
   const knownOrderIds = myOrders.map((order) => order.id).filter((id) => Boolean(id));
   if (knownOrderIds.length > 0) plan.knownOrderIds = knownOrderIds;
-  return { plan, eligibleCount, remaining: eligibleCount - planRows.length };
+  return { plan, skipped, eligibleCount, remaining: eligibleCount - planRows.length };
+}
+
+type ListingReviewLine = Pick<
+  WorkbenchPlanRow,
+  "rowId" | "itemName" | "mode" | "quantity" | "platinum"
+> & {
+  previousQuantity?: number;
+  previousPlatinum?: number;
+};
+
+export interface ListingReview {
+  readonly plan: WorkbenchPlan;
+  readonly lines: readonly Readonly<ListingReviewLine>[];
+  readonly totals: Readonly<Pick<WorkbenchTotals, "newRows" | "updateRows" | "units" | "platinum">>;
+  readonly skipped: readonly Readonly<SkippedListing>[];
+  readonly remaining: number;
+}
+
+function deepFreeze<T extends object>(value: T): T {
+  for (const child of Object.values(value)) {
+    if (child !== null && typeof child === "object") deepFreeze(child);
+  }
+  return Object.freeze(value);
+}
+
+export function buildListingReview(
+  rows: readonly WorkbenchQueueRow[],
+  now: number,
+  myOrders: readonly WfmOrder[] = [],
+  salesFloorPercent = DEFAULT_SALES_FLOOR_PERCENT,
+  ordersReady = false,
+): ListingReview {
+  const { plan, skipped, remaining } = buildPlanFromRows(
+    rows,
+    now,
+    myOrders,
+    salesFloorPercent,
+    ordersReady,
+  );
+  const orders = new Map(rows.map((row) => [row.rowId, row.existingOrder]));
+  const totals = { newRows: 0, updateRows: 0, units: 0, platinum: 0 };
+  const lines = plan.rows.map(({ rowId, itemName, mode, quantity, platinum }) => {
+    const line: ListingReviewLine = { rowId, itemName, mode, quantity, platinum };
+    totals.units += quantity;
+    totals.platinum += quantity * platinum;
+    if (mode === "update") {
+      totals.updateRows++;
+      const previous = orders.get(rowId);
+      if (previous) {
+        line.previousQuantity = previous.quantity;
+        line.previousPlatinum = previous.platinum;
+      }
+    } else {
+      totals.newRows++;
+    }
+    return line;
+  });
+  return deepFreeze({ plan, lines, totals, skipped, remaining });
+}
+
+export function listingReviewSendArgs(
+  review: ListingReview,
+  rows: readonly WorkbenchQueueRow[],
+  safetyContext: SafetyContext,
+  now: number,
+) {
+  const { plan } = review;
+  const ids = new Set(plan.rows.map((row) => row.rowId));
+  const snapshot = captureSafetySnapshot(
+    rows.filter((row) => ids.has(row.rowId)),
+    safetyContext,
+    now,
+  );
+  return { plan, snapshot };
 }
 
 /** Fresh snapshot at confirm time: verdicts are recomputed from the live
@@ -891,8 +977,8 @@ export function resolveListBlockedReason(input: ListBlockedInput): ListBlockedRe
     return { kind: "pricing", done: input.marketDone, total: input.marketTotal };
   if (input.pricingInputsInvalid) return { kind: "pricing-inputs" };
   if (input.pricingPending) return { kind: "pricing" };
-  if (input.unpricedCount > 0) return { kind: "unpriced", count: input.unpricedCount };
   if (input.eligibleCount > 0) return null;
+  if (input.unpricedCount > 0) return { kind: "unpriced", count: input.unpricedCount };
   return {
     kind: "nothing-to-list",
     selectedCount: input.selectedCount,

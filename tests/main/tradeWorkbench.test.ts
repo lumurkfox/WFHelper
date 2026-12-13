@@ -320,6 +320,46 @@ describe("execution engine", () => {
     expect(journal.entries[0].outcome?.status).toBe("confirmed");
   });
 
+  it("identifies an unknown item without changing the raw lookup error", async () => {
+    const workbench = await loadWorkbench();
+    const { api } = fakeApi({ lookupItemIdBySlug: async () => null });
+    workbench.configureTradeWorkbench({ api, interRowDelayMs: 0 });
+    const plan = makePlan([planRow("a")]);
+    workbench.executeWorkbenchPlan(plan, snapshotFor(plan));
+    await waitForRunFinish(workbench);
+
+    expect(workbench.getWorkbenchState().run?.rows[0]).toMatchObject({
+      status: "failed",
+      errorCode: "unknown-item",
+      error: 'No warframe.market item for "slug_a"',
+    });
+  });
+
+  it.each([
+    ["WFM_RATE_LIMITED", "rate-limited"],
+    ["WFM_NETWORK_ERROR", "network"],
+    ["WFM_TIMEOUT", "network"],
+    ["WFM_API_ERROR", "rejected"],
+    ["unexpected", "other"],
+  ])("classifies %s and preserves the raw error", async (code, errorCode) => {
+    const workbench = await loadWorkbench();
+    const { api } = fakeApi({
+      createOrder: async () => {
+        throw Object.assign(new Error("server detail"), { code });
+      },
+    });
+    workbench.configureTradeWorkbench({ api, interRowDelayMs: 0 });
+    const plan = makePlan([planRow("a")]);
+    workbench.executeWorkbenchPlan(plan, snapshotFor(plan));
+    await waitForRunFinish(workbench);
+
+    expect(workbench.getWorkbenchState().run?.rows[0]).toMatchObject({
+      errorCode,
+      error: "server detail",
+    });
+    expect(readJournal().entries[0].outcome?.error).toBe("server detail");
+  });
+
   it("stops on the order-limit error and blocks remaining rows without retrying", async () => {
     const workbench = await loadWorkbench();
     let creates = 0;
@@ -340,6 +380,7 @@ describe("execution engine", () => {
 
     const run = workbench.getWorkbenchState().run;
     expect(run?.stopReason).toBe("order-limit");
+    expect(run?.rows[1].errorCode).toBe("order-limit");
     expect(run?.rows.map((row) => row.status)).toEqual(["done", "failed", "blocked"]);
     expect(creates).toBe(2);
     // The blocked row never produced an intent; the failed one is settled.
@@ -367,6 +408,7 @@ describe("execution engine", () => {
     await waitForRunFinish(workbench);
     const run = workbench.getWorkbenchState().run;
     expect(run?.stopReason).toBe("auth");
+    expect(run?.rows[0].errorCode).toBe("signed-out");
     expect(run?.rows.map((row) => row.status)).toEqual(["failed", "blocked"]);
   });
 
@@ -395,6 +437,7 @@ describe("execution engine", () => {
     const run = workbench.getWorkbenchState().run;
     expect(run?.stopReason).toBe("completed");
     expect(run?.rows.map((row) => row.status)).toEqual(["failed", "done"]);
+    expect(run?.rows[0].errorCode).toBe("subtype-required");
     expect(run?.rows[0].error).toContain("intact, radiant");
     // One attempt for the failed row, one for the next: no retry.
     expect(creates).toBe(2);

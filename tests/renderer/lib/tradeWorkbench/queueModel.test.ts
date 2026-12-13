@@ -10,6 +10,7 @@ import {
   attachExistingOrders,
   attachMarketData,
   bindingReasonKeys,
+  buildListingReview,
   buildPlanFromRows,
   buildQueueRows,
   buildSelectedQueueRows,
@@ -23,6 +24,7 @@ import {
   eligibleSelectionKeys,
   filterQueueRows,
   heldSelectedRows,
+  listingReviewSendArgs,
   loadQueueMarketData,
   loadSalesReferencesForApply,
   overrideNeededCount,
@@ -172,6 +174,7 @@ it("reports the highest-priority listing blocker until all blockers clear", () =
     total: 20,
   });
   expect(reason()).toEqual({ kind: "unpriced", count: 3 });
+  expect(resolveListBlockedReason({ ...input, eligibleCount: 2 })).toBeNull();
   input.unpricedCount = 0;
   expect(reason()).toEqual({
     kind: "nothing-to-list",
@@ -182,6 +185,74 @@ it("reports the highest-priority listing blocker until all blockers clear", () =
   });
   input.eligibleCount = 1;
   expect(reason()).toBeNull();
+});
+
+describe("listing review", () => {
+  it("sends the frozen reviewed plan with fresh safety counts for only its rows", () => {
+    const rows = pricedRows(3);
+    rows[0].quantity = 2;
+    rows[1].quantity = 3;
+    rows[1].manualPrice = 8;
+    rows[1].existingOrder = { id: "live", quantity: 1, platinum: 12, perTrade: 1 };
+    rows[2].manualPrice = null;
+    const review = buildListingReview(rows, 10, [makeOrder({ id: "live" })], 60, true);
+    const expected = [
+      { rowId: "r0", itemName: "Item 0", mode: "create", quantity: 2, platinum: 5 },
+      { rowId: "r1", itemName: "Item 1", mode: "update", quantity: 3, platinum: 8 },
+    ];
+    rows[0].manualPrice = 99;
+    rows[0].selected = false;
+    rows[1].quantity = 4;
+    rows[1].existingOrder.platinum = 50;
+    rows[2].manualPrice = 7;
+    expect(review.plan.rows).toMatchObject(expected);
+    expect(review.plan.knownOrderIds).toEqual(["live"]);
+    expect(review.lines).toEqual([
+      expected[0],
+      { ...expected[1], previousQuantity: 1, previousPlatinum: 12 },
+    ]);
+    expect(review.totals).toEqual({ newRows: 1, updateRows: 1, units: 5, platinum: 34 });
+    expect(review.skipped).toEqual([{ rowId: "r2", itemName: "Item 2", reason: "no-price" }]);
+    for (const value of [
+      review,
+      review.plan,
+      review.plan.rows,
+      ...review.plan.rows,
+      review.plan.knownOrderIds,
+      review.lines,
+      ...review.lines,
+      review.totals,
+      review.skipped,
+      ...review.skipped,
+    ]) {
+      expect(Object.isFrozen(value)).toBe(true);
+    }
+
+    const context = buildSafetyContext({
+      itemDb: {},
+      settings: { spareDefault: 0, spares: {}, locks: [rows[0].item.internalName], setKeep: [] },
+    });
+    const current = rows.map((row) => ({ ...row, item: { ...row.item, amount: 4 } }));
+    const { plan, snapshot } = listingReviewSendArgs(review, current, context, 42);
+    expect(plan).toBe(review.plan);
+    expect(snapshot).toEqual({
+      capturedAt: 42,
+      rows: { r0: { safe: 0, total: 4 }, r1: { safe: 4, total: 4 } },
+    });
+  });
+
+  it("keeps eligible overflow separate from skipped rows even past the cap", () => {
+    const rows = pricedRows(WORKBENCH_MAX_ROWS_PER_RUN + 3);
+    const last = rows[rows.length - 1];
+    last.manualPrice = null;
+    const review = buildListingReview(rows, 1);
+    expect(review.lines).toHaveLength(WORKBENCH_MAX_ROWS_PER_RUN);
+    expect(review.totals.newRows).toBe(WORKBENCH_MAX_ROWS_PER_RUN);
+    expect(review.remaining).toBe(2);
+    expect(review.skipped).toEqual([
+      { rowId: last.rowId, itemName: last.itemName, reason: "no-price" },
+    ]);
+  });
 });
 
 describe("workbench queue selection", () => {
@@ -714,6 +785,31 @@ describe("sales floor", () => {
     );
   }
 
+  it("reports only the first skip reason for each ticked positive quantity", () => {
+    const rows = pricedRows(6);
+    for (const row of rows) row.verdict = { ...row.verdict, safe: 0 };
+    rows[0].manualPrice = null;
+    rows[1] = suggested(5, rows[1]);
+    rows[2].existingOrder = { id: "a", quantity: rows[2].quantity, platinum: 5, perTrade: 1 };
+    rows[3].existingOrder = { id: "b", quantity: rows[3].quantity, platinum: 5, perTrade: 1 };
+    rows[3] = acknowledgeRowOverride(rows[3], 1);
+    rows[4].selected = false;
+    rows[5].quantity = 0;
+    const review = buildListingReview(rows, 2, [], 60, true);
+    expect(review.plan.rows).toEqual([]);
+    expect(review.skipped).toEqual([
+      { rowId: "r0", itemName: "Item 0", reason: "no-price" },
+      { rowId: "r1", itemName: "Item 1", reason: "held" },
+      { rowId: "r2", itemName: "Item 2", reason: "protected" },
+      { rowId: "r3", itemName: "Item 3", reason: "unchanged" },
+    ]);
+    const allowed = buildListingReview([acknowledgeRowOverride(rows[2], 1)], 2, [], 60, false);
+    const override = allowed.plan.rows[0].override;
+    expect(override).toBeDefined();
+    expect(Object.isFrozen(override)).toBe(true);
+    expect(Object.isFrozen(override?.reasonKeys)).toBe(true);
+  });
+
   it("keeps pricing pending until all loads are idle and pricing inputs are valid", () => {
     const idle = {
       medianLoads: 0,
@@ -781,6 +877,30 @@ describe("sales floor", () => {
     ).toBe(false);
     expect(heldSelectedRows([missing])).toEqual([]);
     expect(buildPlanFromRows([missing], 1).plan.rows).toHaveLength(1);
+  });
+
+  it("holds a capped target-margin price below the sales floor until confirmed", () => {
+    const row = attachMarketData(pricedRows(1)[0], sellBook(30, 31, 32), null, []);
+    const priced = applyStrategy(
+      {
+        ...row,
+        manualPrice: null,
+        existingOrder: { id: "a", quantity: row.quantity, platinum: 50, perTrade: 1 },
+        salesMedian48h: 100,
+      },
+      { id: "target-margin", costPlat: 5, marginPercent: 20 },
+      null,
+    );
+    expect(rowHeldBySalesFloor(priced, 60)).toBe(true);
+    const review = buildListingReview([priced], 1, [], 60, true);
+    expect(review.plan.rows).toEqual([]);
+    expect(review.skipped).toMatchObject([{ rowId: "r0", reason: "held" }]);
+
+    const confirmed = acknowledgeSalesFloor(priced, 60);
+    expect(rowHeldBySalesFloor(confirmed, 60)).toBe(false);
+    expect(buildListingReview([confirmed], 1, [], 60, true).plan.rows).toMatchObject([
+      { rowId: "r0", platinum: 43 },
+    ]);
   });
 
   it("holds only the cheap suggestion and leaves the rest of the run executable", () => {

@@ -85,11 +85,23 @@ export interface WorkbenchPlanValidation {
 
 type WorkbenchRowStatus = "pending" | "in-flight" | "done" | "failed" | "cancelled" | "blocked";
 
+export type WorkbenchRowErrorCode =
+  | "unknown-item"
+  | "subtype-required"
+  | "order-limit"
+  | "signed-out"
+  | "rate-limited"
+  | "network"
+  | "rejected"
+  | "journal"
+  | "other";
+
 export interface WorkbenchRowProgress {
   rowId: string;
   itemName: string;
   status: WorkbenchRowStatus;
   orderId?: string;
+  errorCode?: WorkbenchRowErrorCode;
   error?: string;
 }
 

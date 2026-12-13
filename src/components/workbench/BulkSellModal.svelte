@@ -1,8 +1,13 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from "svelte";
+  import { get } from "svelte/store";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
-  import WorkbenchQueueRow from "./WorkbenchQueueRow.svelte";
+  import WorkbenchFooter from "./WorkbenchFooter.svelte";
+  import { FIELD_CLASS } from "./fieldStyles.js";
+  import WorkbenchPricingBar from "./WorkbenchPricingBar.svelte";
+  import WorkbenchQueueFilters from "./WorkbenchQueueFilters.svelte";
+  import WorkbenchQueueTable from "./WorkbenchQueueTable.svelte";
   import WorkbenchReview from "./WorkbenchReview.svelte";
   import ModalShell from "../ModalShell.svelte";
   import { parsedItems, wfmItems } from "../../stores/data.js";
@@ -16,8 +21,13 @@
     toggleSetKeep,
   } from "../../stores/inventorySafety.js";
   import { inventorySelection } from "../../stores/inventorySelection.js";
-  import { setMarketViewState } from "../../stores/market.js";
+  import { marketSession, setMarketViewState } from "../../stores/market.js";
   import { relicDb } from "../../stores/relics.js";
+  import {
+    isValidPricingField,
+    setWorkbenchPricing,
+    workbenchPricing,
+  } from "../../stores/workbenchPricing.js";
   import { safeToList, SAFETY_REASON_KEYS } from "../../lib/inventory/safetyRules.js";
   import { setRootOf } from "../../lib/inventory/fullSets.js";
   import { confirmWithDialog, invoke, tradeInvoke } from "../../lib/ipc.js";
@@ -33,7 +43,6 @@
     DEFAULT_DAMPING_RULE,
     isMedianStrategy,
     normalizeGuardPercent,
-    WORKBENCH_STRATEGY_IDS,
     type StrategyConfig,
   } from "../../lib/tradeWorkbench/pricingStrategies.js";
   import { workbenchMedianLoader } from "../../lib/tradeWorkbench/medianReference.js";
@@ -44,13 +53,14 @@
     attachExistingOrders,
     attachMarketData,
     bindingReasonKeys,
-    buildPlanFromRows,
+    buildListingReview,
     buildSelectedQueueRows,
-    captureSafetySnapshot,
     clearSalesFloorAcknowledgement,
     DEFAULT_SALES_FLOOR_PERCENT,
     filterQueueRows,
     heldSelectedRows,
+    type ListingReview,
+    listingReviewSendArgs,
     loadQueueMarketData,
     loadSalesReferencesForApply,
     mergeQueueRows,
@@ -73,21 +83,28 @@
     type WorkbenchQueueRow as QueueRow,
   } from "../../lib/tradeWorkbench/queueModel.js";
   import {
+    activeRunRows,
+    attentionSnapshot,
+    rowNeedsAttention,
+  } from "../../lib/tradeWorkbench/queueTable.js";
+  import {
     markQueueMarketFetched,
-    readCachedQueuePricingSettings,
+    readCachedMarginCost,
     readCachedQueueRows,
-    writeCachedQueuePricingSettings,
+    writeCachedMarginCost,
     writeCachedQueueRows,
   } from "../../lib/tradeWorkbench/queueCache.js";
-  import { STRATEGY_KEYS } from "../../lib/tradeWorkbench/strategyLabels.js";
+  import {
+    stateAfterStart,
+    summarizeRun,
+    untickPlacedRows,
+  } from "../../lib/tradeWorkbench/runResults.js";
   import { setWorkbenchState, workbenchState } from "../../lib/tradeWorkbench/workbenchState.js";
   import {
     type WorkbenchPlanValidation,
     type WorkbenchReviewClassification,
     type WorkbenchReviewReport,
-    type WorkbenchRowProgress,
     type WorkbenchState,
-    type WorkbenchStopReason,
   } from "../../../config/shared/tradeWorkbenchTypes.js";
   import type { WfmOrder } from "../../types/market.js";
 
@@ -105,55 +122,14 @@
     "duplicate-row-ids": "workbench.planError.duplicate-row-ids",
   };
 
-  const ROW_ERROR_KEYS: Record<
-    NonNullable<WorkbenchPlanValidation["rows"][number]["reason"]>,
-    MessageKey
-  > = {
-    "missing-safety": "workbench.rowError.missing-safety",
-    "over-safe": "workbench.rowError.over-safe",
-    "over-total": "workbench.rowError.over-total",
-    "bad-quantity": "workbench.rowError.bad-quantity",
-    "bad-price": "workbench.rowError.bad-price",
-    "missing-order-id": "workbench.rowError.missing-order-id",
-  };
-
-  const STOP_REASON_KEYS: Record<WorkbenchStopReason, MessageKey> = {
-    completed: "workbench.stopReason.completed",
-    cancelled: "workbench.stopReason.cancelled",
-    "order-limit": "workbench.stopReason.order-limit",
-    auth: "workbench.stopReason.auth",
-    error: "workbench.stopReason.error",
-  };
-
-  const ROW_STATUS_KEYS: Record<WorkbenchRowProgress["status"], MessageKey> = {
-    pending: "workbench.rowStatus.pending",
-    "in-flight": "workbench.rowStatus.in-flight",
-    done: "workbench.rowStatus.done",
-    failed: "workbench.rowStatus.failed",
-    cancelled: "workbench.rowStatus.cancelled",
-    blocked: "workbench.rowStatus.blocked",
-  };
-
-  // Rows named one by one in the confirm dialog; main truncates the message.
-  const CONFIRM_ROW_PREVIEW = 8;
-
-  // Display only. Bulk ticks cover every filtered row, not this slice.
-  const QUEUE_DISPLAY_CAP = 100;
-
-  const FIELD_CLASS =
-    "rounded-[var(--radius-md)] border border-[color:var(--ui-control-border)] " +
-    "bg-[var(--ui-control-bg)] px-2 py-1.5 text-sm text-text-primary outline-none " +
-    "focus:border-accent-dim";
-  const PRICING_FIELD_CLASS = FIELD_CLASS + " w-20 aria-[invalid=true]:border-danger!";
-  const LABEL_CLASS =
-    "flex flex-col gap-1 font-display text-xs uppercase tracking-[0.04em] text-text-muted";
-
   const safetyCtx = $derived($inventorySafetyContext);
 
   let rows = $state<QueueRow[]>([]);
   let filter = $state("");
   let minPlat = $state<number | null>(null);
   let maxPlat = $state<number | null>(null);
+  let attentionOnly = $state(false);
+  let attentionIds = $state<ReadonlySet<string>>(new Set());
   let listedFilter = $state<QueueListedFilter>("all");
   let myOrders = $state<WfmOrder[]>([]);
   /** False until a fetch of our own orders succeeded; every row would otherwise
@@ -178,14 +154,14 @@
   // Captured at init: the persist effect below flushes on mount, so it would
   // overwrite the cache with the empty starting rows before the async open reads it.
   const restoredRows = readCachedQueueRows();
-  const restoredPricing = readCachedQueuePricingSettings();
+  const restoredPricing = get(workbenchPricing);
   let queueBuilt = $state(false);
 
   let strategyId = $state(restoredPricing.strategyId);
   let percentOffset = $state(restoredPricing.percentOffset);
   let averageCount = $state(restoredPricing.averageCount);
   let averageThreshold = $state(restoredPricing.averageThreshold);
-  let marginCost = $state(restoredPricing.marginCost);
+  let marginCost = $state(readCachedMarginCost());
   let marginPercent = $state(restoredPricing.marginPercent);
   let medianOffset = $state(restoredPricing.medianOffset);
   let medianLoads = $state(0);
@@ -205,8 +181,8 @@
   let dampMinBelow = $state(restoredPricing.dampMinBelow);
   let dampMaxPercent = $state(restoredPricing.dampMaxPercent);
   let dampMaxPlat = $state(restoredPricing.dampMaxPlat);
-  let outlierPercentInput = $state(restoredPricing.outlierPercentInput);
-  let salesFloorPercentInput = $state(restoredPricing.salesFloorPercentInput);
+  let outlierPercentInput = $state<number | null | undefined>(restoredPricing.outlierPercent);
+  let salesFloorPercentInput = $state<number | null | undefined>(restoredPricing.salesFloorPercent);
 
   const salesFloorPercent = $derived(
     normalizeGuardPercent(salesFloorPercentInput, DEFAULT_SALES_FLOOR_PERCENT),
@@ -219,17 +195,42 @@
   });
 
   const liveConfig = $derived(strategyConfig());
-  // Books can arrive while a number input is temporarily empty.
-  const pricingInputsValid = $derived(
-    Object.entries(liveConfig).every(([key, value]) => key === "id" || Number.isFinite(value)) &&
-      [
-        dampMinBelow,
-        dampMaxPercent,
-        dampMaxPlat,
-        outlierPercentInput,
-        salesFloorPercentInput,
-      ].every(Number.isFinite),
+  const costNeeded = $derived(
+    strategyId === "target-margin" && (!Number.isFinite(marginCost) || marginCost <= 0),
   );
+  // Books can arrive while a pricing input is invalid.
+  const pricingInputsValid = $derived.by(() => {
+    if (
+      !isValidPricingField("dampMinBelow", dampMinBelow) ||
+      !isValidPricingField("dampMaxPercent", dampMaxPercent) ||
+      !isValidPricingField("dampMaxPlat", dampMaxPlat) ||
+      !isValidPricingField("outlierPercent", outlierPercentInput) ||
+      !isValidPricingField("salesFloorPercent", salesFloorPercentInput)
+    ) {
+      return false;
+    }
+
+    const config = liveConfig;
+    switch (config.id) {
+      case "percent-offset":
+        return isValidPricingField("percentOffset", config.percent);
+      case "bounded-cheapest-average":
+        return (
+          isValidPricingField("averageCount", config.count) &&
+          isValidPricingField("averageThreshold", config.thresholdPercent)
+        );
+      case "target-margin":
+        return (
+          Number.isFinite(config.costPlat) &&
+          isValidPricingField("marginPercent", config.marginPercent)
+        );
+      case "median-48h":
+      case "median-90d":
+        return isValidPricingField("medianOffset", config.offsetPlat);
+      default:
+        return true;
+    }
+  });
   const pricingPending = $derived(
     pricingLoadsPending({
       medianLoads,
@@ -256,9 +257,34 @@
     plat: { min: numOrUndef(minPlat) ?? null, max: numOrUndef(maxPlat) ?? null },
     listed: listedFilter,
   });
-  const filteredRows = $derived(filterQueueRows(rows, queueFilter));
-  const visibleRows = $derived(filteredRows.slice(0, QUEUE_DISPLAY_CAP));
-  const noPriceHidden = $derived(unpricedHiddenCount(rows, queueFilter));
+  const attentionRows = $derived.by(() => {
+    const context = { salesFloorPercent, ordersReady, checkingPriceIds };
+    return rows.filter((row) => rowNeedsAttention(row, context));
+  });
+  function refreshAttentionSnapshot(): void {
+    attentionIds = attentionSnapshot(rows, { salesFloorPercent, ordersReady, checkingPriceIds });
+  }
+
+  function setAttentionOnly(enabled: boolean): void {
+    if (enabled && !attentionOnly) refreshAttentionSnapshot();
+    attentionOnly = enabled;
+  }
+
+  const pricingSettled = $derived(queueBuilt && !pricingPending);
+  $effect.pre(() => {
+    if (pricingSettled) {
+      untrack(() => {
+        if (attentionOnly) refreshAttentionSnapshot();
+      });
+    }
+  });
+
+  const filterSource = $derived(
+    attentionOnly ? rows.filter((row) => attentionIds.has(row.rowId)) : rows,
+  );
+  const filteredRows = $derived(filterQueueRows(filterSource, queueFilter));
+  let queueTable: ReturnType<typeof WorkbenchQueueTable>;
+  const noPriceHidden = $derived(unpricedHiddenCount(filterSource, queueFilter));
   const selectedCount = $derived(rows.filter((row) => row.selected).length);
   const remainingMarketCount = $derived(rowsNeedingMarketData(rows).length);
 
@@ -277,7 +303,7 @@
       .filter((row) => !row.ok)
       .map((row) => ({
         ...row,
-        name: rows.find((queued) => queued.rowId === row.rowId)?.itemName ?? row.rowId,
+        name: rows.find((queued) => queued.rowId === row.rowId)?.itemName ?? t("common.item"),
       })),
   );
   const unpricedCount = $derived(unpricedSelectedRows(rows).length);
@@ -299,19 +325,19 @@
   });
 
   $effect(() => {
-    writeCachedQueuePricingSettings({
+    writeCachedMarginCost(marginCost);
+    setWorkbenchPricing({
       strategyId,
       percentOffset,
       averageCount,
       averageThreshold,
-      marginCost,
       marginPercent,
       medianOffset,
       dampMinBelow,
       dampMaxPercent,
       dampMaxPlat,
-      outlierPercentInput,
-      salesFloorPercentInput,
+      outlierPercent: outlierPercentInput,
+      salesFloorPercent: salesFloorPercentInput,
     });
   });
 
@@ -669,9 +695,8 @@
   );
 
   const separator = $derived($locale === "zh" ? "，" : ", ");
-  const queueSummary = $derived.by(() => {
+  function queueSummary(shown: number): string {
     const total = rows.length;
-    const shown = visibleRows.length;
     const summary = t(total === 1 ? "workbench.queueSummaryOne" : "workbench.queueSummaryOther", {
       total,
       selected: selectedCount,
@@ -679,7 +704,7 @@
     return shown < total
       ? summary + separator + t("workbench.queueSummaryShown", { shown })
       : summary;
-  });
+  }
 
   const nothingToList = $derived.by(() => {
     if (reason?.kind !== "nothing-to-list") return "";
@@ -701,7 +726,7 @@
   });
 
   const batchParts = $derived.by(() => {
-    const { newRows, updateRows, units, platinum } = totals;
+    const { newRows, updateRows, units, platinum } = listingReview?.totals ?? totals;
     const orders = [];
     if (newRows) orders.push(t("workbench.totals.new", { count: newRows }));
     if (updateRows)
@@ -721,12 +746,6 @@
       count: heldCount,
     }),
   );
-  const unpricedLabel = $derived(
-    t(
-      unpricedCount === 1 ? "workbench.error.unpricedRowsOne" : "workbench.error.unpricedRowsOther",
-      { count: unpricedCount },
-    ),
-  );
   const remaining = $derived(totals.rows - totals.batchRows);
   const remainingLabel = $derived(
     t(remaining === 1 ? "workbench.execute.remainingOne" : "workbench.execute.remainingOther", {
@@ -736,11 +755,15 @@
 
   async function showItem(row: QueueRow | undefined): Promise<void> {
     if (!row) return;
-    // A filter or the display cap can hide the first blocked item.
-    if (!visibleRows.includes(row)) {
-      filter = row.itemName;
-      minPlat = maxPlat = null;
-      listedFilter = "all";
+    if (!queueTable.isVisible(row.rowId)) {
+      if (!filteredRows.some((match) => match.rowId === row.rowId)) {
+        filter = row.itemName;
+        minPlat = maxPlat = null;
+        listedFilter = "all";
+        attentionOnly = false;
+        await tick();
+      }
+      queueTable.reveal(row.rowId);
       await tick();
     }
     document
@@ -778,64 +801,76 @@
     applyLive();
   }
 
-  async function executePlan(): Promise<void> {
-    if (reason || marketBusy) return;
+  let listingReview = $state.raw<ListingReview | null>(null);
+  let sending = $state(false);
+  let reviewClosedNotice = $state<string | null>(null);
+  const runKey = $derived(
+    JSON.stringify([mainState?.phase, mainState?.run?.planId, reviewRequired]),
+  );
+
+  function reviewInputs() {
+    return { myOrders, loggedIn, ordersReady, ordersBusy, runKey, session: $marketSession };
+  }
+
+  let reviewed: ReturnType<typeof reviewInputs>;
+
+  function openReview(): void {
+    if (reason || marketBusy || sending || listingReview) return;
     lastError = null;
     rejectedValidation = null;
-    const { plan } = buildPlanFromRows(rows, Date.now(), myOrders, salesFloorPercent, ordersReady);
-    const prices = plan.rows.map((row) => row.platinum);
-    const more = plan.rows.length - CONFIRM_ROW_PREVIEW;
-    const confirmed = await confirmWithDialog(
-      [
-        t(
-          totals.batchRows === 1
-            ? "workbench.execute.confirmOne"
-            : "workbench.execute.confirmOther",
-          {
-            count: totals.batchRows,
-            details: batchParts.join(separator),
-          },
-        ),
-        t("workbench.execute.confirmPricing", {
-          min: Math.min(...prices),
-          max: Math.max(...prices),
-        }),
-        ...(heldCount ? [heldLabel] : []),
-        ...(remaining ? [remainingLabel] : []),
-        ...plan.rows.slice(0, CONFIRM_ROW_PREVIEW).map((row) => {
-          const previous = rows.find((queued) => queued.rowId === row.rowId)?.existingOrder;
-          const line = t("workbench.execute.confirmRow", {
-            item: row.itemName,
-            units: row.quantity,
-            price: row.platinum,
-          });
-          return previous
-            ? t("workbench.execute.confirmUpdate", {
-                line,
-                units: previous.quantity,
-                price: previous.platinum,
-              })
-            : line;
-        }),
-        ...(more > 0 ? [t("workbench.execute.confirmMore", { count: more })] : []),
-      ].join("\n"),
-      t,
-    );
-    if (!confirmed || reason || marketBusy || destroyed) return;
-    // Fresh snapshot at confirm time: the safety engine has the final word.
-    const planRowIds = new Set(plan.rows.map((row) => row.rowId));
-    const snapshot = captureSafetySnapshot(
-      rows.filter((row) => planRowIds.has(row.rowId)),
-      safetyCtx,
-      Date.now(),
-    );
-    const result = await tradeInvoke("workbenchExecutePlan", plan, snapshot);
-    setWorkbenchState(result.state);
-    if (!result.started) {
-      rejectedValidation = result.validation ?? null;
-      lastError = rejectedValidation?.planError
-        ? t(PLAN_ERROR_KEYS[rejectedValidation.planError])
-        : (result.error ?? t("workbench.error.notStarted"));
+    reviewClosedNotice = null;
+    reviewed = reviewInputs();
+    listingReview = buildListingReview(rows, Date.now(), myOrders, salesFloorPercent, ordersReady);
+  }
+
+  function closeReview(): void {
+    if (!sending) listingReview = null;
+  }
+
+  $effect(() => {
+    if (!listingReview || sending) return;
+    if (
+      (reviewed.loggedIn && !loggedIn) ||
+      (reviewed.session !== $marketSession && !$marketSession.loggedIn)
+    ) {
+      loggedIn = false;
+      ownUserName = null;
+      reviewClosedNotice = t("workbench.confirm.signedOut");
+    } else if (reviewed.runKey !== runKey) {
+      reviewClosedNotice = t("workbench.confirm.runChanged");
+    } else if (
+      reviewed.myOrders !== myOrders ||
+      reviewed.ordersReady !== ordersReady ||
+      reviewed.ordersBusy !== ordersBusy
+    ) {
+      reviewClosedNotice = t("workbench.confirm.ordersChanged");
+    } else {
+      return;
+    }
+    closeReview();
+  });
+
+  async function confirmListing(): Promise<void> {
+    if (!listingReview || sending || destroyed) return;
+    sending = true;
+    try {
+      const { plan, snapshot } = listingReviewSendArgs(listingReview, rows, safetyCtx, Date.now());
+      const result = await tradeInvoke("workbenchExecutePlan", plan, snapshot);
+      if (destroyed) return;
+      if (result.started && result.state.run) {
+        startedRunPlanId = result.state.run.planId;
+        watchedRunPlanId = startedRunPlanId;
+      }
+      setWorkbenchState(stateAfterStart(mainState, result));
+      listingReview = null;
+      if (!result.started) {
+        rejectedValidation = result.validation ?? null;
+        lastError = rejectedValidation?.planError
+          ? t(PLAN_ERROR_KEYS[rejectedValidation.planError])
+          : (result.error ?? t("workbench.error.notStarted"));
+      }
+    } finally {
+      sending = false;
     }
   }
 
@@ -883,8 +918,9 @@
   }
 
   async function resetSafetySettings(): Promise<void> {
+    if (listingReview !== null) return;
     const confirmed = await confirmWithDialog(t("workbench.safety.resetConfirm"), t);
-    if (!confirmed) return;
+    if (!confirmed || listingReview !== null) return;
     resetInventorySafety();
     refreshSafety();
   }
@@ -905,6 +941,7 @@
   }
 
   function changeSpareDefault(event: Event): void {
+    if (listingReview !== null) return;
     const value = Number((event.currentTarget as HTMLInputElement).value);
     if (Number.isFinite(value) && value >= 0) {
       setSpareDefault(Math.floor(value));
@@ -913,12 +950,11 @@
   }
 
   const run = $derived(mainState?.run ?? null);
-  const doneCount = $derived(run?.rows.filter((row) => row.status === "done").length ?? 0);
-  const runFinishedAt = $derived(run?.finishedAt ?? null);
-  const runFinishedLabel = $derived(
-    runFinishedAt != null ? new Date(runFinishedAt).toLocaleString($locale) : "",
-  );
-
+  const runSummary = $derived(run ? summarizeRun(run) : null);
+  let startedRunPlanId = $state<string | null>(null);
+  let dismissedRunPlanId = $state<string | null>(null);
+  const runDismissed = $derived(run?.planId === dismissedRunPlanId);
+  let untickedRunPlanId: string | null = null;
   let watchedRunPlanId: string | null = null;
   let refreshedRunPlanId: string | null = null;
 
@@ -935,8 +971,12 @@
       watchedRunPlanId = progress.planId;
       return;
     }
-    if (running || !loggedIn) return;
-    if (watchedRunPlanId !== progress.planId || refreshedRunPlanId === progress.planId) return;
+    if (running || watchedRunPlanId !== progress.planId) return;
+    if (untickedRunPlanId !== progress.planId) {
+      untickedRunPlanId = progress.planId;
+      rows = untrack(() => untickPlacedRows(rows, progress.rows));
+    }
+    if (!loggedIn || refreshedRunPlanId === progress.planId) return;
     refreshedRunPlanId = progress.planId;
     void refreshOrdersAfterRun();
   });
@@ -944,7 +984,10 @@
 
 <svelte:window onfocus={checkSignIn} />
 
-<ModalShell ariaLabel={t("workbench.title")} {onClose}>
+<ModalShell
+  ariaLabel={t("workbench.title")}
+  onClose={() => (listingReview ? closeReview() : onClose())}
+>
   <div
     class="detail-panel flex max-h-[88vh] w-[1180px] max-w-[95vw] flex-col overflow-hidden"
     data-bulk-sell-modal
@@ -961,11 +1004,27 @@
             type="number"
             min="0"
             value={$inventorySafety.spareDefault}
+            disabled={listingReview !== null}
+            data-workbench-spare-default
             onchange={changeSpareDefault}
           />
         </label>
-        <button type="button" class="btn-secondary btn-sm" onclick={resetSafetySettings}>
+        <button
+          type="button"
+          class="btn-secondary btn-sm"
+          disabled={listingReview !== null}
+          data-workbench-safety-reset
+          onclick={resetSafetySettings}
+        >
           {t("workbench.safety.reset")}
+        </button>
+        <button
+          type="button"
+          class="btn-secondary btn-sm"
+          disabled={listingReview !== null}
+          onclick={refreshSafety}
+        >
+          {t("workbench.refreshSafety")}
         </button>
         <button
           type="button"
@@ -981,7 +1040,12 @@
       </div>
     </header>
 
-    <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
+    <div
+      class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3"
+      class:opacity-45={listingReview !== null}
+      data-workbench-body
+      inert={listingReview !== null}
+    >
       {#if showLegend}
         <!-- Own scroll box: the legend is a reference list, so it must not push
              the queue it explains out of the modal body. -->
@@ -1058,488 +1122,109 @@
         />
       {/if}
 
-      <div class="flex flex-wrap items-center gap-3">
-        <input
-          class="{FIELD_CLASS} w-56"
-          placeholder={t("workbench.filterPlaceholder")}
-          aria-label={t("workbench.filterPlaceholder")}
-          data-workbench-filter
-          bind:value={filter}
-        />
-        <input
-          class="{FIELD_CLASS} w-24 text-right"
-          type="number"
-          min="0"
-          placeholder={t("workbench.filter.minPlat")}
-          aria-label={t("workbench.filter.minPlat")}
-          data-workbench-min-plat
-          bind:value={minPlat}
-        />
-        <input
-          class="{FIELD_CLASS} w-24 text-right"
-          type="number"
-          min="0"
-          placeholder={t("workbench.filter.maxPlat")}
-          aria-label={t("workbench.filter.maxPlat")}
-          data-workbench-max-plat
-          bind:value={maxPlat}
-        />
-        <select
-          class="{FIELD_CLASS} w-44"
-          aria-label={t("workbench.filter.listedLabel")}
-          data-workbench-listed
-          bind:value={listedFilter}
-        >
-          <option value="all">{t("workbench.filter.listedAll")}</option>
-          <option value="unlisted">{t("workbench.filter.listedUnlisted")}</option>
-          <option value="listed">{t("workbench.filter.listedListed")}</option>
-        </select>
-        {#if noPriceHidden > 0}
-          <span class="text-xs text-warning" data-workbench-no-price-hidden={noPriceHidden}>
-            {t("workbench.filter.noPriceHidden", { count: noPriceHidden })}
-          </span>
-        {/if}
-      </div>
+      <WorkbenchPricingBar
+        {marketDone}
+        {marketTotal}
+        {marketBusy}
+        {remainingMarketCount}
+        onLoadMarket={() => void loadMarketForSelected()}
+        onStopMarket={() => (marketAbort = true)}
+        bind:strategyId
+        bind:percentOffset
+        bind:averageCount
+        bind:averageThreshold
+        bind:marginCost
+        {costNeeded}
+        bind:marginPercent
+        bind:medianOffset
+        bind:dampMinBelow
+        bind:dampMaxPercent
+        bind:dampMaxPlat
+        bind:outlierPercentInput
+        bind:salesFloorPercentInput
+      />
 
-      <div class="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          class="btn-secondary btn-sm"
-          disabled={filteredRows.length === 0}
-          data-workbench-select-all
-          onclick={() => selectFiltered(() => true)}
-        >
-          {t("common.selectMatching", { count: filteredRows.length })}
-        </button>
-        <button
-          type="button"
-          class="btn-secondary btn-sm"
-          disabled={selectedCount === 0}
-          data-workbench-select-none
-          onclick={clearSelection}
-        >
-          {t("common.selectNoneCount", { count: selectedCount })}
-        </button>
-        <button
-          type="button"
-          class="btn-secondary btn-sm"
-          disabled={filteredRows.length === 0}
-          data-workbench-select-invert
-          onclick={() => selectFiltered((row) => !row.selected)}
-        >
-          {t("common.selectInvert", { count: filteredRows.length })}
-        </button>
-      </div>
+      <WorkbenchQueueFilters
+        bind:filter
+        bind:minPlat
+        bind:maxPlat
+        bind:listedFilter
+        bind:attentionOnly={() => attentionOnly, setAttentionOnly}
+        attentionCount={attentionRows.length}
+        {t}
+        {noPriceHidden}
+        matchingCount={filteredRows.length}
+        {selectedCount}
+        {selectFiltered}
+        {clearSelection}
+      />
 
-      <div class="flex flex-wrap items-center gap-3">
-        {#if !marketBusy && remainingMarketCount > 0}
-          <button
-            type="button"
-            class="btn-secondary"
-            data-workbench-load-market
-            onclick={() => void loadMarketForSelected()}
-          >
-            {t("workbench.loadMarket", { count: remainingMarketCount })}
-          </button>
-        {/if}
-        {#if marketTotal > 0}
-          <span
-            class="text-xs text-text-muted"
-            data-workbench-price-progress="{marketDone}/{marketTotal}"
-          >
-            {t(
-              marketTotal === 1 ? "workbench.marketProgressOne" : "workbench.marketProgressOther",
-              { done: marketDone, total: marketTotal },
-            )}
-          </span>
-        {/if}
-        {#if marketBusy}
-          <button
-            type="button"
-            class="btn-secondary btn-sm"
-            data-workbench-price-stop
-            onclick={() => (marketAbort = true)}
-          >
-            {t("workbench.stopLoadingMarket")}
-          </button>
-        {/if}
-        <button type="button" class="btn-secondary" onclick={refreshSafety}>
-          {t("workbench.refreshSafety")}
-        </button>
-      </div>
-
-      <div class="grid gap-3 md:grid-cols-2" data-workbench-strategy>
-        <fieldset
-          class="flex flex-wrap content-start items-end gap-3 rounded-[var(--radius-md)] border border-border p-3"
-        >
-          <legend class="px-1 font-display text-xs uppercase tracking-[0.06em] text-text-secondary">
-            {t("workbench.section.pricing")}
-          </legend>
-          <label class={LABEL_CLASS}>
-            {t("workbench.strategyLabel")}
-            <select class="{FIELD_CLASS} w-52" bind:value={strategyId}>
-              {#each WORKBENCH_STRATEGY_IDS as id (id)}
-                <option value={id}>{t(STRATEGY_KEYS[id])}</option>
-              {/each}
-            </select>
-          </label>
-          {#if strategyId === "percent-offset"}
-            <label class={LABEL_CLASS}>
-              {t("workbench.strategy.percentLabel")}
-              <input
-                class={PRICING_FIELD_CLASS}
-                type="number"
-                aria-invalid={!Number.isFinite(percentOffset)}
-                bind:value={percentOffset}
-              />
-            </label>
-          {:else if strategyId === "bounded-cheapest-average"}
-            <label class={LABEL_CLASS}>
-              {t("workbench.strategy.countLabel")}
-              <input
-                class={PRICING_FIELD_CLASS}
-                type="number"
-                min="1"
-                aria-invalid={!Number.isFinite(averageCount)}
-                bind:value={averageCount}
-              />
-            </label>
-            <label class={LABEL_CLASS}>
-              {t("workbench.strategy.thresholdLabel")}
-              <input
-                class={PRICING_FIELD_CLASS}
-                type="number"
-                min="0"
-                aria-invalid={!Number.isFinite(averageThreshold)}
-                bind:value={averageThreshold}
-              />
-            </label>
-          {:else if strategyId === "target-margin"}
-            <label class={LABEL_CLASS}>
-              {t("workbench.strategy.costLabel")}
-              <input
-                class={PRICING_FIELD_CLASS}
-                type="number"
-                min="0"
-                aria-invalid={!Number.isFinite(marginCost)}
-                bind:value={marginCost}
-              />
-            </label>
-            <label class={LABEL_CLASS}>
-              {t("workbench.strategy.marginLabel")}
-              <input
-                class={PRICING_FIELD_CLASS}
-                type="number"
-                aria-invalid={!Number.isFinite(marginPercent)}
-                bind:value={marginPercent}
-              />
-            </label>
-          {:else if isMedianStrategy(strategyId)}
-            <label class={LABEL_CLASS}>
-              {t("workbench.strategy.medianOffsetLabel")}
-              <input
-                class={PRICING_FIELD_CLASS}
-                type="number"
-                step="1"
-                data-workbench-median-offset
-                aria-invalid={!Number.isFinite(medianOffset)}
-                bind:value={medianOffset}
-              />
-            </label>
-          {/if}
-        </fieldset>
-
-        <fieldset
-          class="flex flex-wrap content-start items-end gap-3 rounded-[var(--radius-md)] border border-border p-3"
-        >
-          <legend class="px-1 font-display text-xs uppercase tracking-[0.06em] text-text-secondary">
-            {t("workbench.damping.title")}
-          </legend>
-          <label class={LABEL_CLASS}>
-            {t("workbench.damping.minBelow")}
-            <input
-              class={PRICING_FIELD_CLASS}
-              type="number"
-              min="0"
-              aria-invalid={!Number.isFinite(dampMinBelow)}
-              bind:value={dampMinBelow}
-            />
-          </label>
-          <label class={LABEL_CLASS}>
-            {t("workbench.damping.maxDropPercent")}
-            <input
-              class={PRICING_FIELD_CLASS}
-              type="number"
-              min="1"
-              aria-invalid={!Number.isFinite(dampMaxPercent)}
-              bind:value={dampMaxPercent}
-            />
-          </label>
-          <label class={LABEL_CLASS}>
-            {t("workbench.damping.maxDropPlat")}
-            <input
-              class={PRICING_FIELD_CLASS}
-              type="number"
-              min="1"
-              aria-invalid={!Number.isFinite(dampMaxPlat)}
-              bind:value={dampMaxPlat}
-            />
-          </label>
-          <label class={LABEL_CLASS} title={t("workbench.damping.outlierPercentHint")}>
-            {t("workbench.damping.outlierPercent")}
-            <input
-              class={PRICING_FIELD_CLASS}
-              type="number"
-              min="0"
-              max="99"
-              data-workbench-outlier-percent
-              aria-invalid={!Number.isFinite(outlierPercentInput)}
-              bind:value={outlierPercentInput}
-            />
-          </label>
-          <label class={LABEL_CLASS} title={t("workbench.damping.salesFloorPercentHint")}>
-            {t("workbench.damping.salesFloorPercent")}
-            <input
-              class={PRICING_FIELD_CLASS}
-              type="number"
-              min="0"
-              max="100"
-              data-workbench-sales-floor-percent
-              aria-invalid={!Number.isFinite(salesFloorPercentInput)}
-              bind:value={salesFloorPercentInput}
-            />
-          </label>
-        </fieldset>
-      </div>
-
-      {#if rows.length === 0}
-        <p class="py-6 text-center text-sm text-text-muted" data-workbench-empty>
-          {t("workbench.queueEmpty")}
-        </p>
-      {:else}
-        <div class="text-xs text-text-muted">
-          {queueSummary}
-        </div>
-        <div class="grid gap-1" data-workbench-queue>
-          {#each visibleRows as row (row.rowId)}
-            <WorkbenchQueueRow
-              {row}
-              {ordersReady}
-              canSetKeep={row.item.inventoryGroup === "full_sets"}
-              isLocked={$inventorySafety.locks.includes(rowSafetyKey(row))}
-              isSetKept={$inventorySafety.setKeep.includes(setRootOf(row.item.internalName))}
-              spareOverride={$inventorySafety.spares[rowSafetyKey(row)] ?? null}
-              {t}
-              onToggleSelect={toggleSelect}
-              onQuantity={changeQuantity}
-              onManualPrice={changeManualPrice}
-              onOverride={acknowledgeOverride}
-              {salesFloorPercent}
-              checkingPrice={checkingPriceIds.has(row.rowId)}
-              salesLoading={salesLoading(row)}
-              onconfirmsales={confirmSalesFloor}
-              onToggleLock={changeLock}
-              onToggleSetKeep={changeSetKeep}
-              onSpare={changeSpare}
-            />
-          {/each}
-        </div>
-      {/if}
-
-      {#if rejectedRows.length > 0}
-        <div
-          class="rounded-[var(--radius-md)] border border-border bg-surface-card p-2.5 text-xs"
-          data-workbench-preview
-        >
-          {#each rejectedRows as row (row.rowId)}
-            <div class="text-danger">
-              {row.name}: {t(ROW_ERROR_KEYS[row.reason ?? "bad-quantity"])}
-            </div>
-          {/each}
-        </div>
-      {/if}
-
-      {#if run}
-        <div
-          class="rounded-[var(--radius-md)] border border-border bg-surface-card p-2.5 text-xs"
-          data-workbench-progress
-          data-workbench-run-state={runFinishedAt != null ? "finished" : "running"}
-        >
-          <div class="mb-1 font-semibold">
-            {#if runFinishedAt != null}
-              <span class="text-text-muted">
-                {t("workbench.lastRunAt", { at: runFinishedLabel })} ·
-              </span>
-            {/if}
-            {t("workbench.runProgress", {
-              done: doneCount,
-              total: run.rows.length,
-            })}
-            {#if run.stopReason}
-              · {t(STOP_REASON_KEYS[run.stopReason])}
-            {/if}
-          </div>
-          {#each run.rows as row (row.rowId)}
-            <div class="flex items-center gap-2">
-              <span class="min-w-0 flex-1 truncate">{row.itemName}</span>
-              <span
-                class={row.status === "done"
-                  ? "text-success"
-                  : row.status === "failed" || row.status === "blocked"
-                    ? "text-danger"
-                    : "text-text-muted"}
-              >
-                {t(ROW_STATUS_KEYS[row.status])}
-              </span>
-              {#if row.error}
-                <span class="truncate text-danger" title={row.error}>{row.error}</span>
-              {/if}
-            </div>
-          {/each}
-        </div>
-      {/if}
+      <WorkbenchQueueTable
+        totalCount={rows.length}
+        {queueSummary}
+        bind:this={queueTable}
+        {rows}
+        {filteredRows}
+        {selectFiltered}
+        {pricingSettled}
+        pricesStale={!pricingInputsValid}
+        runRows={activeRunRows(run, !runDismissed)}
+        {ordersReady}
+        inventorySafety={$inventorySafety}
+        {t}
+        {toggleSelect}
+        {changeQuantity}
+        {changeManualPrice}
+        {acknowledgeOverride}
+        {salesFloorPercent}
+        {checkingPriceIds}
+        {salesLoading}
+        {confirmSalesFloor}
+        {changeLock}
+        {changeSetKeep}
+        {changeSpare}
+      />
     </div>
 
-    <footer
-      class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-4 py-3 text-sm"
-      data-workbench-footer
-    >
-      {#if totals.batchRows > 0}
-        <span class="text-text-secondary" data-workbench-totals>
-          {batchParts.join(" · ")}
-          {#if totals.unchangedRows}
-            · {t("workbench.totals.unchanged", { count: totals.unchangedRows })}
-          {/if}
-          {#if remaining}
-            · {remainingLabel}
-          {/if}
-        </span>
-      {/if}
-      {#if heldCount > 0}
-        <span class="text-warning" data-workbench-held>{heldLabel}</span>
-      {/if}
-      {#if uncheckedSalesCount > 0}
-        <span class="text-text-muted">
-          {t(
-            uncheckedSalesCount === 1
-              ? "workbench.execute.uncheckedSalesRowsOne"
-              : "workbench.execute.uncheckedSalesRowsOther",
-            { count: uncheckedSalesCount },
-          )}
-        </span>
-      {/if}
-      {#if unpricedCount && !pricingPending && reason?.kind !== "unpriced"}
-        <span class="text-danger" data-workbench-unpriced>{unpricedLabel}</span>
-      {/if}
-      <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
-        {#if lastError}
-          <span
-            class="min-w-0 break-words rounded-[var(--radius-md)] border border-danger/40 bg-danger/10 px-2 py-1 text-danger"
-            data-workbench-error
-          >
-            {lastError}
-          </span>
-        {/if}
-        {#if reason}
-          <div
-            class="flex flex-wrap items-center gap-2"
-            data-workbench-blocked-reason={reason.kind}
-          >
-            {#if reason.kind === "review-required"}
-              {t("workbench.blocked.review")}
-              <button
-                type="button"
-                class="btn-secondary"
-                data-workbench-blocked-action="show"
-                onclick={() =>
-                  document
-                    .querySelector("[data-workbench-review]")
-                    ?.scrollIntoView({ block: "center" })}
-              >
-                {t("market.reprice.showLabel")}
-              </button>
-            {:else if reason.kind === "running"}
-              {t("workbench.blocked.running", { done: doneCount, total: run?.rows.length ?? 0 })}
-            {:else if reason.kind === "signed-out"}
-              <span data-workbench-signin-hint>{t("workbench.blocked.signIn")}</span>
-              <button
-                type="button"
-                class="btn-secondary"
-                data-workbench-blocked-action="signin"
-                onclick={signIn}>{t("market.signIn")}</button
-              >
-            {:else if reason.kind === "reading-orders"}
-              {t("workbench.blocked.reading")}
-            {:else if reason.kind === "orders-unreadable"}
-              {t("workbench.blocked.unreadable")}
-              <button
-                type="button"
-                class="btn-secondary"
-                data-workbench-blocked-action="retry"
-                onclick={retryOwnOrders}>{t("common.retry")}</button
-              >
-            {:else if reason.kind === "pricing"}
-              {reason.done != null && reason.total != null
-                ? t("workbench.blocked.checking", { done: reason.done, total: reason.total })
-                : t("workbench.blocked.loading")}
-            {:else if reason.kind === "pricing-inputs"}
-              <span data-workbench-pricing-invalid>{t("workbench.blocked.pricingInputs")}</span>
-            {:else if reason.kind === "unpriced"}
-              <span class="text-danger" data-workbench-unpriced>{unpricedLabel}</span>
-              <button
-                type="button"
-                class="btn-secondary"
-                data-workbench-blocked-action="show"
-                onclick={() => showItem(unpricedSelectedRows(rows)[0])}
-                >{t("market.reprice.showLabel")}</button
-              >
-              <button
-                type="button"
-                class="btn-secondary"
-                data-workbench-blocked-action="untick"
-                onclick={untickUnpriced}
-                >{t(
-                  reason.count === 1
-                    ? "workbench.blocked.untickOne"
-                    : "workbench.blocked.untickOther",
-                )}</button
-              >
-            {:else if reason.kind === "nothing-to-list"}
-              {nothingToList}
-              {#if reason.heldCount}
-                <button
-                  type="button"
-                  class="btn-secondary"
-                  data-workbench-blocked-action="show-held"
-                  onclick={() => showItem(heldSelectedRows(rows, salesFloorPercent)[0])}
-                  >{t("workbench.blocked.showHeld")}</button
-                >
-              {/if}
-            {/if}
-          </div>
-        {/if}
-        {#if running}
-          <button type="button" class="btn-danger" data-workbench-cancel onclick={cancelRun}>
-            {t(mainState?.phase === "cancelling" ? "workbench.cancelling" : "workbench.cancel")}
-          </button>
-        {/if}
-        <button
-          type="button"
-          class="btn-primary px-6 py-2.5 text-base"
-          disabled={reason !== null || marketBusy}
-          title={!loggedIn ? t("workbench.blocked.signIn") : undefined}
-          data-workbench-execute
-          onclick={() => void executePlan()}
-        >
-          {#if remaining}
-            {t("workbench.execute.first", { batch: totals.batchRows, total: totals.rows })}
-          {:else if totals.batchRows}
-            {t("workbench.execute.count", { count: totals.batchRows })}
-          {:else}
-            {t("workbench.execute")}
-          {/if}
-        </button>
-      </div>
-    </footer>
+    <WorkbenchFooter
+      {totals}
+      {batchParts}
+      {remaining}
+      {remainingLabel}
+      {heldCount}
+      {heldLabel}
+      {uncheckedSalesCount}
+      {unpricedCount}
+      {costNeeded}
+      {pricingPending}
+      {lastError}
+      {reason}
+      {nothingToList}
+      {rejectedRows}
+      {run}
+      {runSummary}
+      startedHere={run?.planId === startedRunPlanId}
+      dismissed={runDismissed}
+      onDismiss={() => (dismissedRunPlanId = run?.planId ?? null)}
+      {running}
+      cancelling={mainState?.phase === "cancelling"}
+      {loggedIn}
+      {marketBusy}
+      {t}
+      onShowReview={() =>
+        document.querySelector("[data-workbench-review]")?.scrollIntoView({ block: "center" })}
+      onSignIn={signIn}
+      onRetryOrders={retryOwnOrders}
+      onShowUnpriced={() => showItem(unpricedSelectedRows(rows)[0])}
+      onUntickUnpriced={untickUnpriced}
+      onShowHeld={() => showItem(heldSelectedRows(rows, salesFloorPercent)[0])}
+      onCancelRun={cancelRun}
+      review={listingReview}
+      {reviewClosedNotice}
+      {sending}
+      onBack={closeReview}
+      onConfirm={() => void confirmListing()}
+      onExecute={openReview}
+    />
   </div>
 </ModalShell>

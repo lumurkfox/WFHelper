@@ -57,8 +57,9 @@ test.describe("Bulk sell filters", () => {
 
   test("shows progress and a Stop button while prices load", async () => {
     if (!harness) throw new Error("Electron test harness was not initialized");
-    const progress = page.locator("[data-workbench-price-progress]");
-    const stop = page.locator("[data-workbench-price-stop]");
+    const bar = page.locator("[data-workbench-strategy]");
+    const progress = bar.locator("[data-workbench-price-progress]");
+    const stop = bar.locator("[data-workbench-price-stop]");
 
     try {
       await expect(progress).toHaveAttribute("data-workbench-price-progress", "0/1", {
@@ -88,6 +89,9 @@ test.describe("Bulk sell filters", () => {
   });
 
   test("the queue toolbar offers plat bounds, a listing filter and bulk ticks", async () => {
+    const more = page.locator("[data-workbench-more-filters]");
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    await more.click();
     const min = page.locator("[data-workbench-min-plat]");
     await expect(min).toBeVisible({ timeout: 30_000 });
     await expect(page.locator("[data-workbench-max-plat]")).toBeVisible();
@@ -114,16 +118,18 @@ test.describe("Bulk sell filters", () => {
     expect(await min.getAttribute("placeholder")).not.toContain("workbench.");
 
     await page.screenshot({ path: test.info().outputPath("bulk-sell-toolbar.png") });
+    await more.click();
   });
 
   test("offers to load missing prices after the automatic load fails", async () => {
-    const loadMarket = page.locator("[data-workbench-load-market]");
+    const bar = page.locator("[data-workbench-strategy]");
+    const loadMarket = bar.locator("[data-workbench-load-market]");
     await expect(loadMarket).toBeVisible({ timeout: 30_000 });
     await expect(loadMarket).toHaveText("Load missing prices (1)");
     await expect(page.locator("[data-workbench-price-failed]")).toContainText(
       "1 item has no market data and stays unlisted",
     );
-    await expect(page.locator("[data-workbench-price-progress]")).toHaveAttribute(
+    await expect(bar.locator("[data-workbench-price-progress]")).toHaveAttribute(
       "data-workbench-price-progress",
       "1/1",
     );
@@ -138,6 +144,7 @@ test.describe("Bulk sell filters", () => {
     await expect(rows.first()).toBeVisible({ timeout: 30_000 });
     const before = await rows.count();
 
+    await page.locator("[data-workbench-more-filters]").click();
     await page.locator("[data-workbench-min-plat]").fill("5");
     await expect(page.locator("[data-workbench-no-price-hidden]")).toBeVisible();
     await expect(rows).toHaveCount(0);

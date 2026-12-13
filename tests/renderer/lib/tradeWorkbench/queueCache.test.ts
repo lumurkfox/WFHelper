@@ -21,50 +21,15 @@ function pricedRow(): WorkbenchQueueRow {
 beforeEach(() => vi.resetModules());
 
 describe("workbench queue cache", () => {
-  it("restores the pricing strategy and all guard settings written by the modal", async () => {
-    const mod = await loadModule();
-    const settings = {
-      strategyId: "median-90d",
-      percentOffset: -7,
-      averageCount: 8,
-      averageThreshold: 12,
-      marginCost: 25,
-      marginPercent: 30,
-      medianOffset: 2,
-      dampMinBelow: 4,
-      dampMaxPercent: 20,
-      dampMaxPlat: 35,
-      outlierPercentInput: undefined,
-      salesFloorPercentInput: 0,
-    } as const;
-
-    mod.writeCachedQueuePricingSettings(settings);
-    expect(mod.readCachedQueuePricingSettings()).toEqual(settings);
-  });
-
-  it("starts with the default pricing settings after a fresh module load", async () => {
+  it("keeps the last valid margin cost only for this session", async () => {
     const first = await loadModule();
-    first.writeCachedQueuePricingSettings({
-      ...first.readCachedQueuePricingSettings(),
-      strategyId: "target-margin",
-      salesFloorPercentInput: 80,
-    });
+    first.writeCachedMarginCost(25);
+    first.writeCachedMarginCost(NaN);
+    first.writeCachedMarginCost(-1);
+    expect(first.readCachedMarginCost()).toBe(25);
 
     const second = await loadModule();
-    expect(second.readCachedQueuePricingSettings()).toEqual({
-      strategyId: "cheapest-minus-one",
-      percentOffset: -5,
-      averageCount: 5,
-      averageThreshold: 10,
-      marginCost: 0,
-      marginPercent: 20,
-      medianOffset: 0,
-      dampMinBelow: 3,
-      dampMaxPercent: 15,
-      dampMaxPlat: 30,
-      outlierPercentInput: 40,
-      salesFloorPercentInput: 60,
-    });
+    expect(second.readCachedMarginCost()).toBe(0);
   });
 
   it("starts empty and hands back exactly what was written", async () => {

@@ -1,4 +1,5 @@
 // E2E-only in-memory WFM fixture, disabled in packaged builds.
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import { app } from "electron";
 
@@ -10,6 +11,8 @@ import {
   parseUpdateOrderPayload,
 } from "./wfmValidators";
 import { withScope } from "../services/logger";
+import { sleep } from "../services/sleep";
+import { configureTradeWorkbench, type WorkbenchOrderApi } from "../services/tradeWorkbench";
 import type { WfmContract } from "../config/shared/wfmContracts";
 import {
   WFM_SIGNIN,
@@ -51,6 +54,7 @@ interface FixtureData {
   buy: FixtureOrder[];
   contracts: WfmContract[];
   session: { loggedIn: boolean };
+  workbenchDelayMs?: number;
 }
 
 const FIXTURE_SESSION = { loggedIn: true, userName: "E2E Tester", platform: "pc" };
@@ -63,6 +67,7 @@ function loadFixture(file: string): FixtureData {
     buy: Array.isArray(parsed.buy) ? parsed.buy : [],
     contracts: Array.isArray(parsed.contracts) ? parsed.contracts : [],
     session: parsed.session ?? FIXTURE_SESSION,
+    workbenchDelayMs: parsed.workbenchDelayMs ?? 0,
   };
 }
 
@@ -94,6 +99,7 @@ export function registerWfmFixtures(): boolean {
         orders.sell = reloaded.sell;
         orders.buy = reloaded.buy;
         orders.contracts = reloaded.contracts;
+        orders.workbenchDelayMs = reloaded.workbenchDelayMs;
         session = reloaded.session;
       }
       fixtureMtimeMs = mtimeMs;
@@ -102,6 +108,68 @@ export function registerWfmFixtures(): boolean {
     }
   };
   syncFixtureFromDisk();
+
+  function updateFixtureOrder(
+    orderId: string,
+    updates: Partial<
+      Pick<FixtureOrder, "platinum" | "quantity" | "visible" | "modRank" | "subtype">
+    >,
+  ) {
+    syncFixtureFromDisk();
+    const order = allOrders().find((entry) => entry.id === orderId);
+    if (!order) return null;
+    if (typeof updates.platinum === "number") order.platinum = updates.platinum;
+    if (typeof updates.quantity === "number") order.quantity = updates.quantity;
+    if (typeof updates.visible === "boolean") order.visible = updates.visible;
+    if (typeof updates.modRank === "number") order.modRank = updates.modRank;
+    if (typeof updates.subtype === "string") order.subtype = updates.subtype;
+    return { id: order.id };
+  }
+
+  const api: WorkbenchOrderApi = {
+    async lookupItemIdBySlug(slug) {
+      syncFixtureFromDisk();
+      return (
+        allOrders().find((order) => order.itemUrlName === slug && order.itemId)?.itemId ?? null
+      );
+    },
+    async updateOrder(orderId, updates) {
+      await sleep(orders.workbenchDelayMs ?? 0);
+      const result = updateFixtureOrder(orderId, updates);
+      if (!result) throw new Error("Order not found.");
+      return result;
+    },
+    async createOrder(params) {
+      await sleep(orders.workbenchDelayMs ?? 0);
+      syncFixtureFromDisk();
+      const item = allOrders().find((entry) => entry.itemId === params.itemId);
+      if (!item) throw new Error("Item not found in fixture.");
+      const id = randomBytes(12).toString("hex");
+      orders.sell.push({
+        ...params,
+        id,
+        modRank: params.modRank ?? null,
+        itemName: item.itemName,
+        itemUrlName: item.itemUrlName,
+        itemThumb: item.itemThumb,
+      });
+      return { id };
+    },
+    async getMyOrders() {
+      syncFixtureFromDisk();
+      return {
+        sell: orders.sell.map(({ id, platinum, quantity, modRank, itemUrlName, subtype }) => ({
+          id,
+          platinum,
+          quantity,
+          modRank,
+          itemUrlName,
+          subtype,
+        })),
+      };
+    },
+  };
+  configureTradeWorkbench({ api });
 
   handleAuthorized(WFM_SIGNIN, assertMainRendererSender, async () => FIXTURE_SESSION);
   handleAuthorized(WFM_SIGNOUT, assertMainRendererSender, async () => FIXTURE_SIGNED_OUT_SESSION);
@@ -132,14 +200,9 @@ export function registerWfmFixtures(): boolean {
   handleAuthorized(WFM_UPDATE_ORDER, assertMainRendererSender, async (_event, payload) => {
     const parsed = parseUpdateOrderPayload(payload);
     if (!parsed) return { error: "Invalid update-order payload." };
-    const order = allOrders().find((entry) => entry.id === parsed.orderId);
-    if (!order) return { error: "Order not found." };
-    if (typeof parsed.updates.platinum === "number") order.platinum = parsed.updates.platinum;
-    if (typeof parsed.updates.quantity === "number") order.quantity = parsed.updates.quantity;
-    if (typeof parsed.updates.visible === "boolean") order.visible = parsed.updates.visible;
-    if (typeof parsed.updates.modRank === "number") order.modRank = parsed.updates.modRank;
-    if (typeof parsed.updates.subtype === "string") order.subtype = parsed.updates.subtype;
-    return { ok: true };
+    return updateFixtureOrder(parsed.orderId, parsed.updates)
+      ? { ok: true }
+      : { error: "Order not found." };
   });
   handleAuthorized(WFM_DELETE_ORDER, assertMainRendererSender, async (_event, payload) => {
     const orderId = (payload as { orderId?: unknown } | null)?.orderId;

@@ -8,6 +8,7 @@ import {
   evaluateInMain,
   launchElectronTestHarness,
   openView,
+  restartElectronTestHarness,
   type ElectronTestHarness,
 } from "./electronTestHarness";
 
@@ -71,10 +72,20 @@ async function openQueue(page: Page) {
 async function openPricedQueue(page: Page) {
   const row = await openQueue(page);
 
-  await expect(row.getByText(/^59p \(\d+%\)/)).toBeVisible({ timeout: 30_000 });
-  await expect(row.getByText("48h avg sale 150p", { exact: true })).toBeVisible({
+  await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "59", {
     timeout: 30_000,
   });
+  await expect(row.getByRole("cell", { name: "150p", exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+}
+
+async function openGuards(page: Page) {
+  const advanced = page.locator("[data-workbench-pricing-advanced]");
+  if ((await advanced.getAttribute("aria-expanded")) === "false") await advanced.click();
+  const guards = page.getByRole("group", { name: /price guards/i });
+  await expect(guards).toBeVisible();
+  return guards;
 }
 
 test.describe("Bulk sell price guards", () => {
@@ -111,7 +122,7 @@ test.describe("Bulk sell price guards", () => {
   test("ignores the 1p listing and holds the 59p suggestion below recent sales", async () => {
     const row = page.locator("[data-workbench-row]");
     await expect(row.getByText("ignored 1 listing at 1p", { exact: true })).toBeVisible();
-    await expect(row.getByText("far below recent sales")).toBeVisible();
+    await expect(row.locator('[data-workbench-row-status="held"]')).toHaveText("Held");
     const footer = page.locator("[data-workbench-footer]");
     await expect(footer.locator("[data-workbench-held]")).toBeVisible();
     await expect(footer.locator("[data-workbench-totals]")).toHaveCount(0);
@@ -123,6 +134,65 @@ test.describe("Bulk sell price guards", () => {
     await footer.screenshot({ path: test.info().outputPath("bulk-sell-signed-out-footer.png") });
     await row.scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath("bulk-sell-held-row.png") });
+  });
+
+  test("folds price guards by default and reprices on reset without changing strategy", async () => {
+    const bar = page.locator("[data-workbench-strategy]");
+    const strategy = bar.getByRole("combobox");
+    const advanced = bar.locator("[data-workbench-pricing-advanced]");
+    const status = bar.locator("[data-workbench-guards-status]");
+    const reset = bar.locator("[data-workbench-guards-reset]");
+    const row = page.locator("[data-workbench-row]");
+    const held = page.locator("[data-workbench-held]");
+
+    await expect(advanced).toHaveAttribute("aria-expanded", "false");
+    await expect(bar.locator("fieldset")).toBeHidden();
+    await expect(status).toHaveText("Guards: default");
+    await expect(reset).toHaveCount(0);
+    await bar.screenshot({ path: test.info().outputPath("bulk-sell-pricing-bar.png") });
+
+    const guards = await openGuards(page);
+    await expect(advanced).toHaveAttribute("aria-expanded", "true");
+    await bar.screenshot({ path: test.info().outputPath("bulk-sell-pricing-advanced.png") });
+    await page.screenshot({ path: test.info().outputPath("bulk-sell-advanced-window.png") });
+    await strategy.selectOption("match-cheapest");
+    await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "60");
+    await expect(held).toBeVisible();
+    await expect(status).toHaveText("Guards: default");
+
+    const depth = guards.getByLabel("Cheaper listings needed");
+    const dropPercent = guards.getByLabel("Biggest price drop (%)");
+    const dropPlat = guards.getByLabel("Biggest price drop (p)");
+    const outlier = guards.getByLabel("Skip unusually low prices (%)");
+    const floor = guards.getByLabel("Hold if below 48h sales (%)");
+    await depth.fill("2");
+    await dropPercent.fill("10");
+    await dropPlat.fill("20");
+    await outlier.fill("0");
+    await floor.fill("0");
+    await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "1");
+    await expect(held).toHaveCount(0);
+    await advanced.click();
+    await expect(guards).toBeHidden();
+    await expect(status).toHaveText("Guards: changed");
+    await expect(reset).toHaveText("Reset guards");
+    await bar.screenshot({ path: test.info().outputPath("bulk-sell-guards-changed.png") });
+
+    await reset.click();
+    await expect(status).toHaveText("Guards: default");
+    await expect(reset).toHaveCount(0);
+    await expect(strategy).toHaveValue("match-cheapest");
+    await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "60");
+    await expect(held).toBeVisible();
+    await openGuards(page);
+    await expect(depth).toHaveValue("3");
+    await expect(dropPercent).toHaveValue("15");
+    await expect(dropPlat).toHaveValue("30");
+    await expect(outlier).toHaveValue("40");
+    await expect(floor).toHaveValue("60");
+    await advanced.click();
+    await strategy.selectOption("cheapest-minus-one");
+    await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "59");
   });
 
   test("confirming the price adds the held row to totals", async () => {
@@ -141,7 +211,7 @@ test.describe("Bulk sell price guards", () => {
     await page.locator("[data-workbench-confirm-sales]").uncheck();
     const held = page.locator("[data-workbench-held]");
     await expect(held).toBeVisible();
-    const guards = page.getByRole("group", { name: /price guards/i });
+    const guards = await openGuards(page);
     const outlier = guards.locator("[data-workbench-outlier-percent]");
     const floor = guards.locator("[data-workbench-sales-floor-percent]");
     await expect(outlier).toHaveValue("40");
@@ -153,21 +223,130 @@ test.describe("Bulk sell price guards", () => {
     await expect(page.locator("[data-workbench-totals]")).toHaveText("1 new · 1 item · 59p total");
     await outlier.fill("0");
     const row = page.locator("[data-workbench-row]");
-    await expect(row.getByText(/^1p \(\d+%\)/)).toBeVisible();
+    await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "1");
     await expect(row.getByText("ignored 1 listing at 1p")).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath("bulk-sell-live-guard.png") });
+    await page.locator("[data-workbench-guards-reset]").click();
+    await expect(held).toBeVisible();
   });
 
   test("marks an empty price guard invalid while signed out", async () => {
-    const guards = page.getByRole("group", { name: /price guards/i });
-    const minUndercutters = guards.getByLabel("Min. undercutters", { exact: true });
-    const previousValue = await minUndercutters.inputValue();
+    const bar = page.locator("[data-workbench-strategy]");
+    const advanced = bar.locator("[data-workbench-pricing-advanced]");
+    const guards = await openGuards(page);
+    const execute = page.locator("[data-workbench-execute]");
+    for (const [label, invalidValue] of [
+      ["Cheaper listings needed", ""],
+      ["Hold if below 48h sales (%)", "120"],
+    ]) {
+      const input = guards.getByLabel(label);
+      const previousValue = await input.inputValue();
+      await input.fill(invalidValue);
+      await expect(input).toHaveAttribute("aria-invalid", "true");
+      await expect(execute).toBeDisabled();
 
-    await minUndercutters.fill("");
-    await expect(minUndercutters).toHaveAttribute("aria-invalid", "true");
-    await expect(page.locator("[data-workbench-execute]")).toBeDisabled();
+      await input.fill(previousValue);
+      await expect(input).toHaveAttribute("aria-invalid", "false");
+    }
 
-    await minUndercutters.fill(previousValue);
+    const dropPercent = bar.getByLabel("Biggest price drop (%)");
+    const previousValue = await dropPercent.inputValue();
+    await dropPercent.fill("0");
+    await expect(dropPercent).toHaveAttribute("aria-invalid", "true");
+    await advanced.click();
+    await expect(advanced).toHaveAttribute("aria-expanded", "true");
+    await expect(guards).toBeVisible();
+    await expect(dropPercent).toBeVisible();
+    await expect(dropPercent).toHaveAttribute("aria-invalid", "true");
+    await expect(bar.locator("[data-workbench-guards-status]")).toHaveText("Guards: fix values");
+    await expect(execute).toBeDisabled();
+
+    await dropPercent.fill(previousValue);
+    await expect(dropPercent).toHaveAttribute("aria-invalid", "false");
+    await expect(advanced).toHaveAttribute("aria-expanded", "false");
+    await expect(guards).toBeHidden();
+  });
+
+  test("remembers strategy, offset and guard after reopening Bulk Sell and restarting Electron", async () => {
+    if (!harness) throw new Error("Electron harness is missing");
+    const dialog = page.getByRole("dialog", { name: "Bulk Sell" });
+    const bar = dialog.locator("[data-workbench-strategy]");
+    const strategy = bar.getByRole("combobox");
+    const advanced = bar.locator("[data-workbench-pricing-advanced]");
+    if ((await advanced.getAttribute("aria-expanded")) === "true") await advanced.click();
+    await expect(advanced).toHaveAttribute("aria-expanded", "false");
+
+    await strategy.selectOption("percent-offset");
+    const percentOffset = bar.getByLabel("Offset %");
+    await expect(percentOffset).toBeVisible();
+    const previousPercentOffset = await percentOffset.inputValue();
+    await percentOffset.fill("-5");
+    await bar.screenshot({ path: test.info().outputPath("bulk-sell-pricing-percent.png") });
+    await percentOffset.fill(previousPercentOffset);
+
+    await strategy.selectOption("bounded-cheapest-average");
+    await expect(bar.getByLabel("Listings", { exact: true })).toBeVisible();
+    await expect(bar.getByLabel("Within (%) of cheapest")).toBeVisible();
+    await bar.screenshot({ path: test.info().outputPath("bulk-sell-pricing-bounded.png") });
+
+    await strategy.selectOption("target-margin");
+    const cost = bar.getByLabel("Your cost (p)");
+    const prompt = bar.getByText("Enter your cost to price items");
+    const row = dialog.locator("[data-workbench-row]");
+    await expect(cost).toHaveValue("0");
+    await expect(cost).toHaveAttribute("aria-invalid", "true");
+    await expect(prompt).toBeVisible();
+    await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "");
+    await expect(row.locator('[data-workbench-row-status="no-price"]')).toHaveText("No price");
+    await expect(bar.getByLabel("Margin %")).toBeVisible();
+    await bar.screenshot({ path: test.info().outputPath("bulk-sell-pricing-margin.png") });
+    await page.screenshot({ path: test.info().outputPath("bulk-sell-cost-needed.png") });
+    await cost.fill("40");
+    await expect(prompt).toBeHidden();
+    await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "48");
+    await expect(row.locator('[data-workbench-row-status="held"]')).toHaveText("Held");
+    await cost.clear();
+    await expect(prompt).toBeVisible();
+    await expect(row.locator('[data-workbench-row-status="stale"]')).toHaveText("Not updated");
+
+    await strategy.selectOption("median-90d");
+    const medianOffset = bar.locator("[data-workbench-median-offset]");
+    await expect(medianOffset).toBeVisible();
+    await medianOffset.fill("-3");
+    await bar.screenshot({ path: test.info().outputPath("bulk-sell-pricing-median.png") });
+
+    await dialog.locator("[data-workbench-strategy] select").selectOption({
+      label: "48h average sale",
+    });
+    await dialog.locator("[data-workbench-median-offset]").fill("7");
+    const guards = await openGuards(page);
+    await guards.getByLabel("Hold if below 48h sales (%)").fill("75");
+    await expect(dialog.locator("[data-workbench-guards-status]")).toHaveText("Guards: changed");
+
+    async function expectSavedPricing(page: Page) {
+      const bar = page.locator("[data-workbench-strategy]");
+      await expect(bar.getByRole("combobox")).toHaveValue("median-48h");
+      await expect(bar.locator("[data-workbench-median-offset]")).toHaveValue("7");
+      await expect(bar.locator("[data-workbench-guards-status]")).toHaveText("Guards: changed");
+      const savedGuards = await openGuards(page);
+      await expect(savedGuards.getByLabel("Hold if below 48h sales (%)")).toHaveValue("75");
+    }
+
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await page.locator("[data-bulk-sell-open]").click();
+    await expectSavedPricing(page);
+
+    harness = await restartElectronTestHarness(harness);
+    page = harness.page;
+    await openQueue(page);
+    await expectSavedPricing(page);
+
+    await page.locator("[data-workbench-guards-reset]").click();
+    await page.locator("[data-workbench-median-offset]").fill("0");
+    await page.locator("[data-workbench-strategy] select").selectOption("cheapest-minus-one");
+    await expect(page.locator("[data-workbench-guards-status]")).toHaveText("Guards: default");
+    await expect(page.locator("[data-workbench-held]")).toBeVisible({ timeout: 30_000 });
   });
 });
 
@@ -222,7 +401,7 @@ test.describe("Bulk sell with a signed-in seller", () => {
     const price = row.locator("[data-workbench-price]");
     await price.fill("61");
     await price.blur();
-    await expect(row.locator("[data-workbench-row-change]")).toHaveText("listed 59p → 61p");
+    await expect(row.locator("[data-workbench-row-change]")).toHaveText("Update 59p → 61p");
     await expect(footer.locator("[data-workbench-totals]")).toHaveText(
       "1 update · 1 item · 61p total",
     );
@@ -277,8 +456,9 @@ test.describe("Bulk sell after signing in", () => {
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
     // Four undercutters clear the depth guard. The 15% cap allows a 16p drop from 110p.
-    await expect(row.getByText(/^94p \(\d+%\)/)).toBeVisible();
-    await expect(row.locator("[data-workbench-row-change]")).toHaveText("listed 110p → 94p");
+    const price = row.locator("[data-workbench-price]");
+    await expect(price).toHaveAttribute("placeholder", "94");
+    await expect(row.locator("[data-workbench-row-change]")).toHaveText("Update 110p → 94p");
     await expect(footer.locator("[data-workbench-totals]")).toHaveText(
       "1 update · 1 item · 94p total",
     );
@@ -292,16 +472,30 @@ test.describe("Bulk sell after signing in", () => {
       path: test.info().outputPath("bulk-sell-signed-in-update-footer.png"),
     });
 
-    const guards = page.getByRole("group", { name: /price guards/i });
-    const minUndercutters = guards.getByLabel("Min. undercutters", { exact: true });
-    const previousValue = await minUndercutters.inputValue();
-    await minUndercutters.fill("");
+    const guards = await openGuards(page);
+    const dropPercent = guards.getByLabel("Biggest price drop (%)");
+    const previousValue = await dropPercent.inputValue();
+    const damping = row.getByText("capped at max drop", { exact: true });
+    const ignored = row.getByText("ignored 1 listing at 1p", { exact: true });
+    await expect(damping).toBeVisible();
+    await expect(ignored).toBeVisible();
+    await dropPercent.fill("0");
+    const staleTitle = "Not updated: fix the pricing fields above";
+    await expect(price).toHaveAttribute("placeholder", "94");
+    await expect(price).toHaveAttribute("title", staleTitle);
+    await expect(price).toHaveClass(/placeholder:line-through/);
+    const status = row.locator("[data-workbench-row-status]");
+    await expect(status).toHaveText("Not updated");
+    await expect(status).toHaveAttribute("title", staleTitle);
+    await expect(damping).toHaveCount(0);
+    await expect(ignored).toHaveCount(0);
     const reason = footer.locator('[data-workbench-blocked-reason="pricing-inputs"]');
     const hint = reason.locator("[data-workbench-pricing-invalid]");
     await expect(reason).toBeVisible();
-    await expect(hint).toHaveText("Fill in every pricing field to update prices");
+    await expect(hint).toHaveText("Fix the highlighted pricing fields to update prices");
     await expect(execute).toBeDisabled();
-    await expect(minUndercutters).toHaveAttribute("aria-invalid", "true");
+    await expect(dropPercent).toHaveAttribute("aria-invalid", "true");
+    await page.screenshot({ path: test.info().outputPath("bulk-sell-prices-stale.png") });
     await page.screenshot({
       fullPage: true,
       path: test.info().outputPath("bulk-sell-pricing-invalid.png"),
@@ -310,8 +504,13 @@ test.describe("Bulk sell after signing in", () => {
       path: test.info().outputPath("bulk-sell-pricing-invalid-footer.png"),
     });
 
-    await minUndercutters.fill(previousValue);
+    await dropPercent.fill(previousValue);
     await expect(hint).toHaveCount(0);
+    await expect(price).not.toHaveAttribute("title", staleTitle);
+    await expect(price).not.toHaveClass(/placeholder:line-through/);
+    await expect(status).toHaveText("Update 110p → 94p");
+    await expect(damping).toBeVisible();
+    await expect(ignored).toBeVisible();
     await expect(execute).toHaveText("List 1");
     await expect(execute).toBeEnabled();
   });
@@ -345,7 +544,7 @@ test.describe("Bulk sell with unavailable recent sales", () => {
     ).toBeVisible({
       timeout: 30_000,
     });
-    await expect(row.getByText("far below recent sales")).toHaveCount(0);
+    await expect(row.locator('[data-workbench-row-status="held"]')).toHaveCount(0);
     const footer = page.locator("[data-workbench-footer]");
     await expect(
       footer.getByText("1 item not checked against recent sales", { exact: true }),
