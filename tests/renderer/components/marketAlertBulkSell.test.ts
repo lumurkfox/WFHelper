@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { get } from "svelte/store";
 
 import type { MarketAlertRule } from "../../../config/shared/marketAlertTypes.js";
+import type { WorkbenchState } from "../../../config/shared/tradeWorkbenchTypes.js";
 import type { ParsedItem } from "../../../src/types/inventory.js";
 import type { WfmItemsLookup } from "../../../src/types/ipc.js";
 
@@ -45,19 +46,44 @@ function rivenRule(): MarketAlertRule {
 }
 
 /** Both modules read storage at import, so every case needs a fresh copy. */
-async function loadModules(stored: Record<string, string> = {}) {
-  const store = new Map(Object.entries(stored));
+async function loadModules(
+  stored: Record<string, string> = {},
+  initialState: Partial<WorkbenchState> = {},
+) {
+  const store = new Map(Object.entries({ "app-language": "en", ...stored }));
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => store.get(key) ?? null,
     setItem: (key: string, value: string) => void store.set(key, value),
   });
   vi.resetModules();
+  const idle: WorkbenchState = {
+    phase: "idle",
+    reviewRequired: false,
+    journalError: null,
+    unsettledCount: 0,
+    run: null,
+  };
+  const listeners = new Set<(state: WorkbenchState) => void>();
+  vi.doMock("../../../src/lib/ipc.js", () => ({
+    invoke: async () => ({ ...idle, ...initialState }),
+    on: (channel: string, listener: (state: WorkbenchState) => void) => {
+      if (channel === "workbench-state") listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  }));
+  function pushState(changes: Partial<WorkbenchState>) {
+    for (const listener of listeners) listener({ ...idle, ...changes });
+  }
   const bulk = await import("../../../src/components/market/alerts/alertBulkSell.js");
   const selection = await import("../../../src/stores/inventorySelection.js");
-  return { bulk, selection, store };
+  const { addToast, toasts } = await import("../../../src/stores/toasts.js");
+  return { bulk, selection, store, addToast, toasts, pushState, listeners };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.doUnmock("../../../src/lib/ipc.js");
+  vi.unstubAllGlobals();
+});
 
 describe("selectionKeysForAlertRule", () => {
   it("keeps the owned rows whose queue slug is the rule's slug", async () => {
@@ -88,6 +114,94 @@ describe("selectionKeysForAlertRule", () => {
 });
 
 describe("openBulkSellForAlertRule", () => {
+  const items = [parsedItem({ inventoryKey: "a" }), parsedItem({ inventoryKey: "b" })];
+
+  it("restores the original picks and clears the toast even after another alert", async () => {
+    const { bulk, selection, toasts, listeners } = await loadModules();
+    selection.selectKeys(["prior"]);
+    bulk.openBulkSellForAlertRule(itemRule(), items, LOOKUP, []);
+    expect(get(toasts)[0]).toMatchObject({
+      level: "info",
+      message:
+        "Bulk Sell opened with 2 items for this alert. Close it without listing to get your earlier selection back.",
+    });
+    bulk.openBulkSellForAlertRule(itemRule(), items.slice(0, 1), LOOKUP, []);
+    expect(get(toasts)).toHaveLength(1);
+    expect([...get(selection.inventorySelection)]).toEqual(["a"]);
+    selection.bulkSellOpen.set(false);
+    expect([...get(selection.inventorySelection)]).toEqual(["prior"]);
+    expect(get(toasts)).toHaveLength(0);
+    expect(listeners.size).toBe(0);
+  });
+
+  it("keeps a user's changed selection and dismisses only the alert toast on close", async () => {
+    const { bulk, selection, addToast, toasts } = await loadModules();
+    const unrelatedToastId = addToast({ message: "An unrelated notification", sticky: true });
+    selection.selectKeys(["prior"]);
+    bulk.openBulkSellForAlertRule(itemRule(), items.slice(0, 1), LOOKUP, []);
+    expect(get(toasts)[0]?.message).toBe(
+      "Bulk Sell opened with 1 item for this alert. Close it without listing to get your earlier selection back.",
+    );
+    selection.selectKeys(["edited"]);
+    selection.bulkSellOpen.set(false);
+    expect([...get(selection.inventorySelection)]).toEqual(["edited"]);
+    expect(get(toasts).map((toast) => toast.id)).toEqual([unrelatedToastId]);
+  });
+
+  it("restores the prior selection when the initial idle state has a finished run", async () => {
+    const { bulk, selection } = await loadModules(
+      {},
+      { run: { planId: "old", startedAt: 1, finishedAt: 2, rows: [] } },
+    );
+    selection.selectKeys(["prior"]);
+    bulk.openBulkSellForAlertRule(itemRule(), items, LOOKUP, []);
+    await Promise.resolve();
+    selection.bulkSellOpen.set(false);
+    expect([...get(selection.inventorySelection)]).toEqual(["prior"]);
+  });
+
+  it.each([
+    { phase: "running" },
+    { phase: "cancelling" },
+    { phase: "idle", run: { planId: "new", startedAt: 1, rows: [] } },
+  ] satisfies Partial<WorkbenchState>[])(
+    "keeps the alert picks and clears the toast after a run ($phase)",
+    async (state) => {
+      const { bulk, selection, toasts, pushState, listeners } = await loadModules();
+      selection.selectKeys(["prior"]);
+      bulk.openBulkSellForAlertRule(itemRule(), items, LOOKUP, []);
+      expect(listeners.size).toBe(1);
+      await Promise.resolve();
+      pushState(state);
+      pushState({ phase: "idle" });
+      expect(get(toasts)).toHaveLength(1);
+      selection.bulkSellOpen.set(false);
+      expect([...get(selection.inventorySelection)]).toEqual(["a", "b"]);
+      expect(get(toasts)).toHaveLength(0);
+      expect(listeners.size).toBe(0);
+    },
+  );
+
+  it.each([{ prior: [] }, { prior: ["b", "a"] }])(
+    "skips the toast and restore for an empty or equal selection ($prior)",
+    async ({ prior }) => {
+      const { bulk, selection, toasts, listeners } = await loadModules();
+      selection.selectKeys(prior);
+      bulk.openBulkSellForAlertRule(itemRule(), items, LOOKUP, []);
+      expect(get(toasts)).toHaveLength(0);
+      expect(listeners.size).toBe(0);
+      selection.bulkSellOpen.set(false);
+      expect([...get(selection.inventorySelection)]).toEqual(["a", "b"]);
+
+      bulk.openBulkSellForAlertRule(itemRule(), [], LOOKUP, []);
+      expect(get(toasts)[0]?.message).toBe(
+        "Bulk Sell opened with 0 items for this alert. Close it without listing to get your earlier selection back.",
+      );
+      selection.bulkSellOpen.set(false);
+      expect([...get(selection.inventorySelection)]).toEqual(["a", "b"]);
+    },
+  );
+
   it("replaces the selection with the rule's item and opens the modal", async () => {
     const { bulk, selection } = await loadModules();
     selection.selectKeys(["stale"], "replace");

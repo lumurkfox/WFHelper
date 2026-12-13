@@ -6,16 +6,16 @@
   import { loadQueueMarketData } from "../../lib/tradeWorkbench/queueModel.js";
   import { ignoredListingsLabel, STRATEGY_KEYS } from "../../lib/tradeWorkbench/strategyLabels.js";
   import {
+    BOUNDED_AVERAGE_DEFAULTS,
     DEFAULT_DAMPING_RULE,
     isMedianStrategy,
-    WORKBENCH_STRATEGY_IDS,
     type StrategyConfig,
-    type WorkbenchStrategyId,
   } from "../../lib/tradeWorkbench/pricingStrategies.js";
   import { workbenchMedianLoader } from "../../lib/tradeWorkbench/medianReference.js";
   import {
     buildRepriceRows,
     priceRepriceRow,
+    REPRICE_STRATEGY_IDS,
     repriceRowsToSend,
     repriceTotals,
     runReprice,
@@ -58,17 +58,14 @@
     "rounded-[var(--radius-md)] border border-[color:var(--ui-control-border)] " +
     "bg-[var(--ui-control-bg)] px-2 py-1 text-sm text-text-primary";
 
-  // "manual" has no per-row price field here, so it can never decide a price.
-  const STRATEGIES = WORKBENCH_STRATEGY_IDS.filter((id) => id !== "manual");
-
   // svelte-ignore state_referenced_locally
   let rows = $state<RepriceRow[]>(
     buildRepriceRows(orders, (order) => marketItemLabel(order.itemName, $wfmItems, $itemDb)),
   );
-  let strategyId = $state<WorkbenchStrategyId>("cheapest-minus-one");
+  let strategyId = $state<(typeof REPRICE_STRATEGY_IDS)[number]>("cheapest-minus-one");
   let percentOffset = $state(-5);
-  let averageCount = $state(3);
-  let averageThreshold = $state(30);
+  let averageCount = $state(BOUNDED_AVERAGE_DEFAULTS.count);
+  let averageThreshold = $state(BOUNDED_AVERAGE_DEFAULTS.thresholdPercent);
   let medianOffset = $state(0);
   let medianLoads = $state(0);
   let loading = $state(false);
@@ -94,10 +91,8 @@
         thresholdPercent: averageThreshold,
       };
     }
-    if (strategyId === "target-margin")
-      return { id: "target-margin", costPlat: 0, marginPercent: 0 };
     if (isMedianStrategy(strategyId)) return { id: strategyId, offsetPlat: medianOffset };
-    return { id: strategyId } as StrategyConfig;
+    return { id: strategyId };
   });
 
   const totals = $derived(repriceTotals(rows));
@@ -272,7 +267,7 @@
       <label class="flex flex-col gap-1 text-xs text-text-secondary">
         {$tr("workbench.strategyLabel")}
         <select class="{FIELD} w-52" data-reprice-strategy bind:value={strategyId}>
-          {#each STRATEGIES as id (id)}
+          {#each REPRICE_STRATEGY_IDS as id (id)}
             <option value={id}>{$tr(STRATEGY_KEYS[id])}</option>
           {/each}
         </select>

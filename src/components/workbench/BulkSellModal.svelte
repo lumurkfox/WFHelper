@@ -24,6 +24,7 @@
   import { numOrUndef } from "../../lib/numberInput.js";
   import { fetchRowBook } from "../../lib/tradeWorkbench/rowBook.js";
   import {
+    BOUNDED_AVERAGE_DEFAULTS,
     DEFAULT_DAMPING_RULE,
     isMedianStrategy,
     normalizeGuardPercent,
@@ -169,8 +170,8 @@
 
   let strategyId = $state<WorkbenchStrategyId>("cheapest-minus-one");
   let percentOffset = $state(-5);
-  let averageCount = $state(5);
-  let averageThreshold = $state(10);
+  let averageCount = $state(BOUNDED_AVERAGE_DEFAULTS.count);
+  let averageThreshold = $state(BOUNDED_AVERAGE_DEFAULTS.thresholdPercent);
   let marginCost = $state(0);
   let marginPercent = $state(20);
   let medianOffset = $state(0);

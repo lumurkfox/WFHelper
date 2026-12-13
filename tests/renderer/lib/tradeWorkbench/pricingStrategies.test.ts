@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  BOUNDED_AVERAGE_DEFAULTS,
   DEFAULT_DAMPING_RULE,
   maxAllowedDrop,
   normalizeGuardPercent,
@@ -100,6 +101,10 @@ describe("workbench pricing strategies", () => {
   it("percent-offset applies the signed percentage to the cheapest", () => {
     const result = suggestPrice({ id: "percent-offset", percent: -10 }, ctx([listing(100)]));
     expect(result.price).toBe(90);
+  });
+
+  it("defaults the bounded cheapest average to 5 listings within 10%", () => {
+    expect(BOUNDED_AVERAGE_DEFAULTS).toEqual({ count: 5, thresholdPercent: 10 });
   });
 
   it("bounded cheapest-average averages only listings inside the threshold", () => {

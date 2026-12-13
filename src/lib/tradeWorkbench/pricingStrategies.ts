@@ -81,6 +81,8 @@ export type StrategyConfig =
   | { id: "target-margin"; costPlat: number; marginPercent: number }
   | { id: "manual" };
 
+export const BOUNDED_AVERAGE_DEFAULTS = { count: 5, thresholdPercent: 10 };
+
 interface PriceSuggestionInputs {
   listingsConsidered: number;
   cheapest: number | null;

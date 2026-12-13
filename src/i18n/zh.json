@@ -2215,6 +2215,8 @@
   "marketAlerts.lastHitAt": "上次命中 {time}",
   "marketAlerts.sellSelection": "批量出售选择",
   "marketAlerts.sellSelectionItem": "仅此物品",
+  "marketAlerts.sellSelectionReplaced": "已打开批量出售，选中了此警报对应的 {count} 件物品。不发布出售挂单，直接关闭窗口，就能恢复之前的选择。",
+  "marketAlerts.sellSelectionReplacedOne": "已打开批量出售，选中了此警报对应的 {count} 件物品。不发布出售挂单，直接关闭窗口，就能恢复之前的选择。",
   "marketAlerts.matchShort": "匹配",
   "analysis.title": "市场分析",
   "analysis.unavailable": "此版本不提供交易账本。",

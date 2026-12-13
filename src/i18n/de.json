@@ -2215,6 +2215,8 @@
   "marketAlerts.lastHitAt": "Letzter Treffer {time}",
   "marketAlerts.sellSelection": "Auswahl für Massenverkauf",
   "marketAlerts.sellSelectionItem": "Nur dieses Item",
+  "marketAlerts.sellSelectionReplaced": "Der Massenverkauf wurde mit {count} Gegenständen für diesen Alarm geöffnet. Schließe das Fenster, ohne Angebote zu veröffentlichen, um deine vorherige Auswahl wiederherzustellen.",
+  "marketAlerts.sellSelectionReplacedOne": "Der Massenverkauf wurde mit {count} Gegenstand für diesen Alarm geöffnet. Schließe das Fenster, ohne Angebote zu veröffentlichen, um deine vorherige Auswahl wiederherzustellen.",
   "marketAlerts.matchShort": "Übereinstimmung",
   "analysis.title": "Marktanalyse",
   "analysis.unavailable": "Das Handelsbuch ist in diesem Build nicht verfügbar.",

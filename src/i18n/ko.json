@@ -2158,6 +2158,8 @@
   "marketAlerts.lastHitAt": "마지막 알림 {time}",
   "marketAlerts.sellSelection": "일괄 판매 선택",
   "marketAlerts.sellSelectionItem": "이 아이템만",
+  "marketAlerts.sellSelectionReplaced": "이 알림에 해당하는 아이템 {count}개로 일괄 판매 창을 열었습니다. 판매 주문을 등록하지 않고 창을 닫으면 이전 선택으로 돌아갑니다.",
+  "marketAlerts.sellSelectionReplacedOne": "이 알림에 해당하는 아이템 {count}개로 일괄 판매 창을 열었습니다. 판매 주문을 등록하지 않고 창을 닫으면 이전 선택으로 돌아갑니다.",
   "marketAlerts.matchShort": "일치",
   "analysis.title": "마켓 분석",
   "analysis.unavailable": "이 빌드에서는 거래 장부를 사용할 수 없습니다.",

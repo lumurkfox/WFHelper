@@ -1,12 +1,19 @@
+import { get } from "svelte/store";
+
+import { tr } from "../../../lib/i18n.js";
 import { readStorage, writeStorage } from "../../../lib/persistence.js";
 import { toMarketSlug } from "../../../lib/marketNaming.js";
 import { resolveQueueSlug, selectionKeyFor } from "../../../lib/tradeWorkbench/queueModel.js";
+import { workbenchState } from "../../../lib/tradeWorkbench/workbenchState.js";
 import {
   bulkSellOpen,
+  inventorySelection,
   selectKeys,
   type SavedSelection,
 } from "../../../stores/inventorySelection.js";
+import { addToast, removeToast } from "../../../stores/toasts.js";
 import type { MarketAlertRule } from "../../../../config/shared/marketAlertTypes.js";
+import type { WorkbenchRunProgress } from "../../../../config/shared/tradeWorkbenchTypes.js";
 import type { ParsedItem } from "../../../types/inventory.js";
 import type { WfmItemsLookup } from "../../../types/ipc.js";
 
@@ -72,9 +79,69 @@ export function selectionKeysForAlertRule(
   return keys;
 }
 
-/** Replaces the bulk sell selection and opens the modal. A linked saved
- *  selection wins; a deleted one falls back to the rule's own item. Owning none
- *  clears the selection so the modal shows its empty-queue message. */
+function sameSelection(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  if (a.size !== b.size) return false;
+  for (const key of a) if (!b.has(key)) return false;
+  return true;
+}
+
+// A second alert changes what we expect on close, but keeps the original picks.
+let pendingAlertKeys: ReadonlySet<string> | null = null;
+
+function stashSelection(keys: ReadonlySet<string>): void {
+  if (pendingAlertKeys) {
+    pendingAlertKeys = keys;
+    return;
+  }
+  const previous = get(inventorySelection);
+  if (!previous.size || sameSelection(previous, keys)) return;
+  pendingAlertKeys = keys;
+
+  let initialRun: WorkbenchRunProgress | null | undefined;
+  let runStarted = false;
+  const stopWorkbench = workbenchState.subscribe((state) => {
+    if (state === null) return;
+    const { phase, run } = state;
+    if (initialRun === undefined) initialRun = run;
+    if (
+      phase === "running" ||
+      phase === "cancelling" ||
+      (run && (run.planId !== initialRun?.planId || run.startedAt !== initialRun?.startedAt))
+    ) {
+      runStarted = true;
+    }
+  });
+
+  const count = keys.size;
+  const toastId = addToast({
+    level: "info",
+    message: get(tr)(
+      count === 1 ? "marketAlerts.sellSelectionReplacedOne" : "marketAlerts.sellSelectionReplaced",
+      { count },
+    ),
+  });
+
+  let opened = false;
+  const stopModal = bulkSellOpen.subscribe((open) => {
+    if (open) {
+      opened = true;
+      return;
+    }
+    if (!opened || !pendingAlertKeys) return;
+    const expected = pendingAlertKeys;
+    pendingAlertKeys = null;
+    stopModal();
+    stopWorkbench();
+    if (!runStarted && sameSelection(get(inventorySelection), expected)) {
+      selectKeys(previous, "replace");
+    }
+    removeToast(toastId);
+  });
+}
+
+/** Opens Bulk Sell with the linked selection or, if missing, the rule's owned
+ *  items (possibly none). Announce displaced picks and restore them on close
+ *  only if no run started and the alert selection is still intact. */
 export function openBulkSellForAlertRule(
   rule: MarketAlertRule,
   parsedItems: readonly ParsedItem[],
@@ -84,7 +151,10 @@ export function openBulkSellForAlertRule(
   if (rule.kind !== "item") return;
   const linkName = getAlertSellLink(rule.id);
   const linked = linkName ? (saved.find((entry) => entry.name === linkName) ?? null) : null;
-  const keys = linked ? linked.keys : selectionKeysForAlertRule(rule, parsedItems, wfmItems);
+  const keys = new Set(
+    linked ? linked.keys.filter(Boolean) : selectionKeysForAlertRule(rule, parsedItems, wfmItems),
+  );
+  stashSelection(keys);
   selectKeys(keys, "replace");
   bulkSellOpen.set(true);
 }

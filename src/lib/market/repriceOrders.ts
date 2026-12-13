@@ -2,6 +2,7 @@ import { isIpcError } from "../ipcGuards.js";
 import {
   DEFAULT_DAMPING_RULE,
   suggestPrice,
+  WORKBENCH_STRATEGY_IDS,
   type DampingRule,
   type MedianReference,
   type PriceSuggestion,
@@ -9,6 +10,12 @@ import {
   type StrategyConfig,
 } from "../tradeWorkbench/pricingStrategies.js";
 import type { WfmOrder } from "../../types/market.js";
+
+// Manual needs a per-row price and target margin needs cost and margin inputs.
+// Reprice Orders provides none of these fields.
+export const REPRICE_STRATEGY_IDS = WORKBENCH_STRATEGY_IDS.filter(
+  (id) => id !== "manual" && id !== "target-margin",
+);
 
 export interface RepriceRow {
   rowId: string;
