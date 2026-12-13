@@ -1074,8 +1074,7 @@
           {steamHintParts[0]}<button
             type="button"
             class="link-btn"
-            on:click={() =>
-              send("open-external", "https://warframe.market/profile/settings#password")}
+            on:click={() => send("open-external", "https://warframe.market/settings")}
             >{$tr("market.wfmAccountSettings")}</button
           >{steamHintParts[1] ?? ""}
         </p>
