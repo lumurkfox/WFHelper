@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { MarketStatPoint } from "../../../../config/shared/marketStats.js";
+import { createApplyGeneration } from "../../../../src/lib/tradeWorkbench/liveApply.js";
 import {
   createMedianLoader,
   MIN_TRADE_DAYS,
@@ -202,6 +203,25 @@ describe("median loader", () => {
     expect(fetchHistory).not.toHaveBeenCalled();
     await loader.load("median-90d", targets, () => stopped);
     expect(fetchHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops fetching median histories when a newer apply supersedes the load", async () => {
+    const generation = createApplyGeneration();
+    const fetchHistory = vi.fn(async () => {
+      generation.start();
+      return history();
+    });
+    const loader = createMedianLoader({
+      fetch48h: vi.fn(),
+      fetchHistory,
+      now: () => NOW,
+      concurrency: 1,
+    });
+    const other = { ...TARGET, slug: "other_set" };
+
+    await loader.load("median-90d", [TARGET, other], generation.current());
+
+    expect(fetchHistory).toHaveBeenCalledExactlyOnceWith(TARGET.slug);
   });
 
   it("gives a row with a subtype no median and fetches nothing for it", async () => {

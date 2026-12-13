@@ -46,20 +46,23 @@ interface FixtureOrder {
   itemThumb: string | null;
 }
 
-interface FixtureOrders {
+interface FixtureData {
   sell: FixtureOrder[];
   buy: FixtureOrder[];
   contracts: WfmContract[];
+  session: { loggedIn: boolean };
 }
 
 const FIXTURE_SESSION = { loggedIn: true, userName: "E2E Tester", platform: "pc" };
+const FIXTURE_SIGNED_OUT_SESSION = { loggedIn: false, userName: null, platform: "pc" };
 
-function loadFixtureOrders(file: string): FixtureOrders {
-  const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<FixtureOrders>;
+function loadFixture(file: string): FixtureData {
+  const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<FixtureData>;
   return {
     sell: Array.isArray(parsed.sell) ? parsed.sell : [],
     buy: Array.isArray(parsed.buy) ? parsed.buy : [],
     contracts: Array.isArray(parsed.contracts) ? parsed.contracts : [],
+    session: parsed.session ?? FIXTURE_SESSION,
   };
 }
 
@@ -71,7 +74,8 @@ export function registerWfmFixtures(): boolean {
     return false;
   }
 
-  const orders = loadFixtureOrders(file);
+  const { session: initialSession, ...orders } = loadFixture(file);
+  let session = initialSession;
   log.warn(
     `[WFMFixtures] serving WFM IPC from fixtures (${orders.sell.length} sell / ${orders.buy.length} buy):`,
     file,
@@ -85,11 +89,12 @@ export function registerWfmFixtures(): boolean {
     try {
       const mtimeMs = fs.statSync(file).mtimeMs;
       if (mtimeMs === fixtureMtimeMs) return;
-      const reloaded = loadFixtureOrders(file);
+      const reloaded = loadFixture(file);
       if (fixtureMtimeMs !== 0) {
         orders.sell = reloaded.sell;
         orders.buy = reloaded.buy;
         orders.contracts = reloaded.contracts;
+        session = reloaded.session;
       }
       fixtureMtimeMs = mtimeMs;
     } catch (err) {
@@ -99,14 +104,14 @@ export function registerWfmFixtures(): boolean {
   syncFixtureFromDisk();
 
   handleAuthorized(WFM_SIGNIN, assertMainRendererSender, async () => FIXTURE_SESSION);
-  handleAuthorized(WFM_SIGNOUT, assertMainRendererSender, async () => ({
-    loggedIn: false,
-    userName: null,
-    platform: "pc",
-  }));
-  handleAuthorized(WFM_SESSION, assertMainRendererSender, async () => FIXTURE_SESSION);
+  handleAuthorized(WFM_SIGNOUT, assertMainRendererSender, async () => FIXTURE_SIGNED_OUT_SESSION);
+  handleAuthorized(WFM_SESSION, assertMainRendererSender, async () => {
+    syncFixtureFromDisk();
+    return session.loggedIn ? FIXTURE_SESSION : FIXTURE_SIGNED_OUT_SESSION;
+  });
   handleAuthorized(WFM_GET_ORDERS, assertMainRendererSender, async () => {
     syncFixtureFromDisk();
+    if (!session.loggedIn) return { error: "Not logged in to Warframe.market." };
     return {
       sell: orders.sell.map((entry) => ({ ...entry })),
       buy: orders.buy.map((entry) => ({ ...entry })),

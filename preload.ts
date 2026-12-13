@@ -159,7 +159,6 @@ import {
   WORKBENCH_CANCEL_RUN,
   WORKBENCH_EXECUTE_PLAN,
   WORKBENCH_GET_STATE,
-  WORKBENCH_PREVIEW_PLAN,
   WORKBENCH_RECONCILE,
   WORKBENCH_RESOLVE_REVIEW,
   WORKBENCH_STATE_EVENT,
@@ -423,7 +422,6 @@ try {
     ),
 
     workbenchGetState: inv<"workbenchGetState">(WORKBENCH_GET_STATE),
-    workbenchPreviewPlan: inv<"workbenchPreviewPlan">(WORKBENCH_PREVIEW_PLAN),
     workbenchCancelRun: inv<"workbenchCancelRun">(WORKBENCH_CANCEL_RUN),
     workbenchAcknowledgeOverride: inv<"workbenchAcknowledgeOverride">(WORKBENCH_ACK_OVERRIDE),
     workbenchReconcile: inv<"workbenchReconcile">(WORKBENCH_RECONCILE),

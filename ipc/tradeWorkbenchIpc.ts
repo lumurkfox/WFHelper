@@ -8,7 +8,6 @@ import {
   WORKBENCH_CANCEL_RUN,
   WORKBENCH_EXECUTE_PLAN,
   WORKBENCH_GET_STATE,
-  WORKBENCH_PREVIEW_PLAN,
   WORKBENCH_RECONCILE,
   WORKBENCH_RESOLVE_REVIEW,
   WORKBENCH_STATE_EVENT,
@@ -18,7 +17,6 @@ import {
   parseWorkbenchPlan,
   parseWorkbenchResolveReview,
   parseWorkbenchSafetySnapshot,
-  validateWorkbenchPlan,
   type WorkbenchState,
 } from "../config/shared/tradeWorkbenchTypes";
 
@@ -37,16 +35,6 @@ function register(): void {
   handleAuthorized(WORKBENCH_GET_STATE, assertMainRendererSender, () =>
     tradeWorkbench.getWorkbenchState(),
   );
-
-  handleAuthorized(WORKBENCH_PREVIEW_PLAN, assertMainRendererSender, (_event, plan, safety) => {
-    const parsedPlan = parseWorkbenchPlan(plan);
-    const parsedSafety = parseWorkbenchSafetySnapshot(safety);
-    if (!parsedPlan || !parsedSafety) {
-      log.warn("[Security] workbench:preview-plan blocked due to invalid payload");
-      return { error: "Invalid workbench plan payload." };
-    }
-    return validateWorkbenchPlan(parsedPlan, parsedSafety);
-  });
 
   handleAuthorized(WORKBENCH_EXECUTE_PLAN, assertMainRendererSender, (_event, plan, safety) => {
     const parsedPlan = parseWorkbenchPlan(plan);

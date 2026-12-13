@@ -14,6 +14,8 @@ export interface WfmPublicFixture {
   statistics?: unknown;
   /** Orders read as unanswered, the way main reports a failed request. */
   ordersOffline?: boolean;
+  /** Hold orders reads until released by a fixture patch. Unanswered after 60 seconds. */
+  ordersHeld?: boolean;
 }
 
 /** Replaces main's `wfm:public-get` handler. Renderer reads go through main now,
@@ -32,9 +34,16 @@ export async function stubWfmPublicGet(
         .createRequire(`${app.getAppPath()}/.electron-build/main.js`);
       const client = load("./services/wfmClient.js") as typeof import("../services/wfmClient");
       ipcMain.removeHandler(channel);
-      ipcMain.handle(channel, (_event, request: { lookup: string; slug: string }) => {
-        const current = scope.wfmPublicFixture ?? {};
+      ipcMain.handle(channel, async (_event, request: { lookup: string; slug: string }) => {
         const { lookup, slug } = request;
+        if (lookup === "orders" && scope.wfmPublicFixture?.ordersHeld) {
+          const deadline = Date.now() + 60_000;
+          while (scope.wfmPublicFixture?.ordersHeld) {
+            if (Date.now() >= deadline) return { status: null, body: null };
+            await new Promise<void>((resolve) => setTimeout(resolve, 25));
+          }
+        }
+        const current = scope.wfmPublicFixture ?? {};
         if (lookup === "orders" && current.ordersOffline) return { status: null, body: null };
         if (lookup === "orders" && current.orders !== undefined) {
           const books = current.orders;

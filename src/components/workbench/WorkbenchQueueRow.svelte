@@ -4,6 +4,7 @@
     effectivePrice,
     rowBelowSalesFloor,
     rowHeldBySalesFloor,
+    rowListedUnchanged,
     rowNeedsOverride,
     rowSalesFloorUnchecked,
     rowWarnings,
@@ -18,6 +19,7 @@
 
   interface Props {
     row: WorkbenchQueueRow;
+    ordersReady: boolean;
     /** Set-keep only applies to assembled-set rows. */
     canSetKeep: boolean;
     isLocked: boolean;
@@ -29,6 +31,7 @@
     onManualPrice: (row: WorkbenchQueueRow, price: number | null) => void;
     onOverride: (row: WorkbenchQueueRow) => void;
     salesFloorPercent: number;
+    checkingPrice: boolean;
     salesLoading: boolean;
     onconfirmsales: (row: WorkbenchQueueRow, checked: boolean) => void;
     onToggleLock: (row: WorkbenchQueueRow) => void;
@@ -38,6 +41,7 @@
 
   const {
     row,
+    ordersReady,
     canSetKeep,
     isLocked,
     isSetKept,
@@ -48,6 +52,7 @@
     onManualPrice,
     onOverride,
     salesFloorPercent,
+    checkingPrice,
     salesLoading,
     onconfirmsales,
     onToggleLock,
@@ -69,9 +74,33 @@
     "max-drop": "workbench.damping.max-drop",
   };
 
-  const warnings = $derived(rowWarnings(row, salesFloorPercent));
+  const warnings = $derived.by(() => {
+    const all = rowWarnings(row, salesFloorPercent);
+    return checkingPrice
+      ? all.filter((warning) => warning !== "no-listing-data" && warning !== "no-price")
+      : all;
+  });
   const needsOverride = $derived(rowNeedsOverride(row));
   const price = $derived(effectivePrice(row));
+  const listedChange = $derived.by(() => {
+    const order = row.existingOrder;
+    if (!order) return "";
+    const priceChanged = price != null && order.platinum !== price;
+    const quantityChanged = order.quantity !== row.quantity;
+    if (!priceChanged && !quantityChanged) return "";
+
+    const parts = [
+      priceChanged
+        ? t("workbench.row.listedPriceChange", { from: order.platinum, to: price })
+        : t("workbench.row.listed", { price: order.platinum }),
+    ];
+    if (quantityChanged) {
+      parts.push(
+        t("workbench.row.listedQuantityChange", { from: order.quantity, to: row.quantity }),
+      );
+    }
+    return parts.join(" · ");
+  });
   const median = $derived(row.salesMedian48h == null ? null : Math.round(row.salesMedian48h));
   const ignored = $derived(row.suggestion && ignoredListingsLabel(row.suggestion.inputs, t));
 
@@ -116,8 +145,17 @@
     {/if}
     {#if row.existingOrder}
       <span class="ml-2 text-xs opacity-70">
-        {t("workbench.row.listed", { price: row.existingOrder.platinum })}
+        {#if rowListedUnchanged(row, ordersReady)}
+          <span data-workbench-row-unchanged>{t("workbench.row.listedUnchanged")}</span>
+        {:else if listedChange}
+          <span data-workbench-row-change>{listedChange}</span>
+        {:else}
+          {t("workbench.row.listed", { price: row.existingOrder.platinum })}
+        {/if}
       </span>
+    {/if}
+    {#if checkingPrice}
+      <div class="text-xs text-text-muted">{t("workbench.row.checkingPrice")}</div>
     {/if}
     {#if warnings.length > 0}
       <div class="text-xs text-warning">
@@ -181,7 +219,7 @@
         {/if}
       </div>
     {:else}
-      <span class="opacity-50">{t("workbench.row.noMarketData")}</span>
+      <span class="opacity-50">{checkingPrice ? "…" : t("workbench.row.noMarketData")}</span>
     {/if}
     {#if median != null}
       <div>{t("workbench.row.median48h", { price: median })}</div>

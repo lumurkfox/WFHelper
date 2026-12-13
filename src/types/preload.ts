@@ -318,10 +318,6 @@ export interface PreloadAPI {
     callback: (payload: IpcEventMap["mission-rewards-updated"]) => void,
   ) => () => void;
   workbenchGetState: () => Promise<IpcInvokeMap["workbenchGetState"]["return"]>;
-  workbenchPreviewPlan: (
-    plan: IpcInvokeMap["workbenchPreviewPlan"]["args"][0],
-    safety: IpcInvokeMap["workbenchPreviewPlan"]["args"][1],
-  ) => Promise<IpcInvokeMap["workbenchPreviewPlan"]["return"]>;
   workbenchCancelRun: () => Promise<IpcInvokeMap["workbenchCancelRun"]["return"]>;
   workbenchAcknowledgeOverride: (
     ack: IpcInvokeMap["workbenchAcknowledgeOverride"]["args"][0],

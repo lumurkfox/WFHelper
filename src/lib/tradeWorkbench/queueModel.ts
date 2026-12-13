@@ -44,8 +44,22 @@ import type { WfmOrder } from "../../types/market.js";
 
 export const DEFAULT_SALES_FLOOR_PERCENT = 60;
 
-export function pricingLoadsPending(medianLoads: number, salesLoads: number): boolean {
-  return medianLoads > 0 || salesLoads > 0;
+export function pricingLoadsPending(loads: {
+  medianLoads: number;
+  salesLoads: number;
+  awaitingSales: number;
+  applyPending: boolean;
+  marketLoading: boolean;
+  inputsInvalid: boolean;
+}): boolean {
+  return (
+    loads.medianLoads > 0 ||
+    loads.salesLoads > 0 ||
+    loads.awaitingSales > 0 ||
+    loads.applyPending ||
+    loads.marketLoading ||
+    loads.inputsInvalid
+  );
 }
 
 export type WorkbenchQueueWarning =
@@ -376,7 +390,7 @@ export function attachMarketData(
 }
 
 export function rowsNeedingMarketData(rows: readonly WorkbenchQueueRow[]): WorkbenchQueueRow[] {
-  return rows.filter((row) => row.selected && !row.sellBook);
+  return rows.filter((row) => row.selected && row.quantity > 0 && !row.sellBook);
 }
 
 export function rowsMissingSalesReference(
@@ -384,6 +398,53 @@ export function rowsMissingSalesReference(
   isLoading: (row: WorkbenchQueueRow) => boolean,
 ): WorkbenchQueueRow[] {
   return rows.filter((row) => row.sellBook && row.salesMedian48h == null && !isLoading(row));
+}
+
+export function salesMedianWriteIds(
+  loadedIds: Iterable<string>,
+  loadTokens: ReadonlyMap<string, Promise<void>>,
+  settledToken: Promise<void>,
+  closed: boolean,
+): ReadonlySet<string> {
+  return new Set(closed ? [] : [...loadedIds].filter((id) => loadTokens.get(id) === settledToken));
+}
+
+export function rowsNeedingSalesMedianReload(
+  rows: readonly WorkbenchQueueRow[],
+  settledIds: ReadonlySet<string>,
+  isLoading: (row: WorkbenchQueueRow) => boolean,
+  stopped: boolean,
+  closed: boolean,
+): WorkbenchQueueRow[] {
+  if (closed || !stopped) return [];
+  return rowsMissingSalesReference(
+    rows.filter((row) => settledIds.has(row.rowId)),
+    isLoading,
+  );
+}
+
+export async function loadSalesReferencesForApply(
+  targets: readonly WorkbenchQueueRow[],
+  {
+    getCurrentTargets,
+    loadTokens,
+    load,
+    isCancelled,
+  }: {
+    getCurrentTargets: () => readonly WorkbenchQueueRow[];
+    loadTokens: ReadonlyMap<string, Promise<void>>;
+    load: (rows: WorkbenchQueueRow[]) => Promise<void>;
+    isCancelled: () => boolean;
+  },
+): Promise<void> {
+  const isLoading = (row: WorkbenchQueueRow) => loadTokens.has(row.rowId);
+  const pending = new Set(targets.map((row) => loadTokens.get(row.rowId)));
+  await Promise.all([...pending, load(targets.filter((row) => !isLoading(row)))]);
+  if (isCancelled()) return;
+  // A superseded load can start a retry as its tokens clear.
+  const currentTargets = getCurrentTargets();
+  const retrying = new Set(currentTargets.map((row) => loadTokens.get(row.rowId)));
+  await Promise.all([...retrying, load(rowsMissingSalesReference(currentTargets, isLoading))]);
 }
 
 interface QueueMarketBook {
@@ -400,6 +461,8 @@ interface QueueMarketLoadOptions<T extends MarketLoadRow> {
   onRow: (row: T, book: QueueMarketBook | null) => void;
   minIntervalMs?: number;
   isCancelled?: () => boolean;
+  /** Discard an in-flight result if the modal closed before it arrived. */
+  isClosed?: () => boolean;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
 }
@@ -442,6 +505,10 @@ export async function loadQueueMarketData<T extends MarketLoadRow>(
     }
     lastStartedAt = now();
     const book = await options.fetchBook(target);
+    if (options.isClosed?.()) {
+      summary.cancelled = true;
+      break;
+    }
     if (book?.sell) summary.loaded += 1;
     else summary.failedRowIds.push(target.rowId);
     options.onRow(target, book);
@@ -472,6 +539,12 @@ export function applyStrategy(
   return next.salesFloorAcknowledgedPrice === effectivePrice(next)
     ? next
     : clearSalesFloorAcknowledgement(next);
+}
+
+export function setRowManualPrice(row: WorkbenchQueueRow, price: number | null): WorkbenchQueueRow {
+  const manualPrice = price != null && price >= 1 ? Math.round(price) : null;
+  const next = { ...row, manualPrice };
+  return effectivePrice(next) === effectivePrice(row) ? next : clearSalesFloorAcknowledgement(next);
 }
 
 /** Crossing the safe count clears any previous acknowledgement, so protection has
@@ -636,23 +709,47 @@ export function heldSelectedRows(
   );
 }
 
-function executableRows(
+export function overrideNeededCount(rows: readonly WorkbenchQueueRow[]): number {
+  return rows.filter(
+    (row) => row.selected && row.quantity > 0 && rowNeedsOverride(row) && !row.overrideAcknowledged,
+  ).length;
+}
+
+export function rowListedUnchanged(row: WorkbenchQueueRow, ordersReady: boolean): boolean {
+  return (
+    ordersReady &&
+    row.existingOrder != null &&
+    row.existingOrder.quantity === row.quantity &&
+    row.existingOrder.platinum === effectivePrice(row)
+  );
+}
+
+function planBatch(
   rows: readonly WorkbenchQueueRow[],
   salesFloorPercent: number,
-): WorkbenchQueueRow[] {
-  return rows.filter(
-    (row) =>
-      row.selected &&
-      row.quantity > 0 &&
-      effectivePrice(row) != null &&
-      !rowHeldBySalesFloor(row, salesFloorPercent) &&
-      (!rowNeedsOverride(row) || row.overrideAcknowledged),
-  );
+  ordersReady: boolean,
+) {
+  const batch: WorkbenchQueueRow[] = [];
+  let eligibleCount = 0;
+  let unchangedRows = 0;
+  for (const row of rows) {
+    if (!row.selected || !(row.quantity > 0) || effectivePrice(row) == null) continue;
+    if (rowHeldBySalesFloor(row, salesFloorPercent)) continue;
+    if (rowNeedsOverride(row) && !row.overrideAcknowledged) continue;
+    if (rowListedUnchanged(row, ordersReady)) {
+      unchangedRows++;
+      continue;
+    }
+    eligibleCount++;
+    if (batch.length < WORKBENCH_MAX_ROWS_PER_RUN) batch.push(row);
+  }
+  return { batch, eligibleCount, unchangedRows };
 }
 
 interface WorkbenchPlanBuild {
   plan: WorkbenchPlan;
-  overCap: boolean;
+  eligibleCount: number;
+  remaining: number;
 }
 
 /** The journal keys preexisting order ids and intents by planId, so two plans
@@ -664,9 +761,10 @@ export function buildPlanFromRows(
   now: number,
   myOrders: readonly WfmOrder[] = [],
   salesFloorPercent = DEFAULT_SALES_FLOOR_PERCENT,
+  ordersReady = false,
 ): WorkbenchPlanBuild {
-  const eligible = executableRows(rows, salesFloorPercent);
-  const planRows: WorkbenchPlanRow[] = eligible.map((row) => {
+  const { batch, eligibleCount } = planBatch(rows, salesFloorPercent, ordersReady);
+  const planRows: WorkbenchPlanRow[] = batch.map((row) => {
     const price = effectivePrice(row) as number;
     const planRow: WorkbenchPlanRow = {
       rowId: row.rowId,
@@ -696,7 +794,7 @@ export function buildPlanFromRows(
   // one that was already on the account.
   const knownOrderIds = myOrders.map((order) => order.id).filter((id) => Boolean(id));
   if (knownOrderIds.length > 0) plan.knownOrderIds = knownOrderIds;
-  return { plan, overCap: planRows.length > WORKBENCH_MAX_ROWS_PER_RUN };
+  return { plan, eligibleCount, remaining: eligibleCount - planRows.length };
 }
 
 /** Fresh snapshot at confirm time: verdicts are recomputed from the live
@@ -718,8 +816,13 @@ export function rowSafetyKey(row: WorkbenchQueueRow): string {
   return safetyKeyFor(row.item);
 }
 
+/** rows and unchangedRows cover the selection. All other totals cover the first batch. */
 interface WorkbenchTotals {
   rows: number;
+  unchangedRows: number;
+  batchRows: number;
+  newRows: number;
+  updateRows: number;
   units: number;
   platinum: number;
 }
@@ -727,11 +830,74 @@ interface WorkbenchTotals {
 export function planTotals(
   rows: readonly WorkbenchQueueRow[],
   salesFloorPercent = DEFAULT_SALES_FLOOR_PERCENT,
+  ordersReady = false,
 ): WorkbenchTotals {
-  const eligible = executableRows(rows, salesFloorPercent);
+  const { batch, eligibleCount, unchangedRows } = planBatch(rows, salesFloorPercent, ordersReady);
+  const updateRows = batch.filter((row) => row.existingOrder != null).length;
   return {
-    rows: eligible.length,
-    units: eligible.reduce((sum, row) => sum + row.quantity, 0),
-    platinum: eligible.reduce((sum, row) => sum + row.quantity * (effectivePrice(row) ?? 0), 0),
+    rows: eligibleCount,
+    unchangedRows,
+    batchRows: batch.length,
+    newRows: batch.length - updateRows,
+    updateRows,
+    units: batch.reduce((sum, row) => sum + row.quantity, 0),
+    platinum: batch.reduce((sum, row) => sum + row.quantity * (effectivePrice(row) ?? 0), 0),
+  };
+}
+
+interface ListBlockedInput {
+  reviewRequired: boolean;
+  running: boolean;
+  loggedIn: boolean;
+  ordersBusy: boolean;
+  ordersReady: boolean;
+  marketBusy: boolean;
+  marketDone: number;
+  marketTotal: number;
+  pricingInputsInvalid: boolean;
+  pricingPending: boolean;
+  unpricedCount: number;
+  eligibleCount: number;
+  selectedCount: number;
+  heldCount: number;
+  overrideNeededCount: number;
+  unchangedCount: number;
+}
+
+type ListBlockedReason =
+  | { kind: "review-required" }
+  | { kind: "running" }
+  | { kind: "signed-out" }
+  | { kind: "reading-orders" }
+  | { kind: "orders-unreadable" }
+  | { kind: "pricing-inputs" }
+  | { kind: "pricing"; done?: number; total?: number }
+  | { kind: "unpriced"; count: number }
+  | {
+      kind: "nothing-to-list";
+      selectedCount: number;
+      heldCount: number;
+      overrideNeededCount: number;
+      unchangedCount: number;
+    };
+
+export function resolveListBlockedReason(input: ListBlockedInput): ListBlockedReason | null {
+  if (input.reviewRequired) return { kind: "review-required" };
+  if (input.running) return { kind: "running" };
+  if (!input.loggedIn) return { kind: "signed-out" };
+  if (input.ordersBusy) return { kind: "reading-orders" };
+  if (!input.ordersReady) return { kind: "orders-unreadable" };
+  if (input.marketBusy)
+    return { kind: "pricing", done: input.marketDone, total: input.marketTotal };
+  if (input.pricingInputsInvalid) return { kind: "pricing-inputs" };
+  if (input.pricingPending) return { kind: "pricing" };
+  if (input.unpricedCount > 0) return { kind: "unpriced", count: input.unpricedCount };
+  if (input.eligibleCount > 0) return null;
+  return {
+    kind: "nothing-to-list",
+    selectedCount: input.selectedCount,
+    heldCount: input.heldCount,
+    overrideNeededCount: input.overrideNeededCount,
+    unchangedCount: input.unchangedCount,
   };
 }

@@ -27,7 +27,6 @@ import type {
   WorkbenchExecuteResult,
   WorkbenchOverrideAck,
   WorkbenchPlan,
-  WorkbenchPlanValidation,
   WorkbenchResolveReviewPayload,
   WorkbenchReviewReport,
   WorkbenchSafetySnapshot,
@@ -795,10 +794,6 @@ export interface IpcInvokeMap {
   workbenchGetState: {
     args: [];
     return: WorkbenchState;
-  };
-  workbenchPreviewPlan: {
-    args: [plan: WorkbenchPlan, safety: WorkbenchSafetySnapshot];
-    return: WorkbenchPlanValidation | WfmMutationError;
   };
   workbenchExecutePlan: {
     args: [plan: WorkbenchPlan, safety: WorkbenchSafetySnapshot];
