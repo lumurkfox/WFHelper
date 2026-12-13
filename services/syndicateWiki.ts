@@ -80,11 +80,32 @@ sources.sort((a, b) => groups.indexOf(a.kind) - groups.indexOf(b.kind));
 
 function categoryFor(category: string | undefined, path: string): SyndicateOfferingCategory {
   if (category === "Recipe" || path.endsWith("Blueprint")) return "blueprints";
-  if (category === "Cosmetic" || /\/(ShipDecos|Skins|Titles)\/|SyndicateArmorPack/.test(path))
+  if (
+    category === "Arcane" ||
+    category === "Arcanes" ||
+    path.includes("/Upgrades/CosmeticEnhancers/")
+  )
+    return "arcanes";
+  if (
+    category === "Cosmetic" ||
+    path.startsWith("/Lotus/Types/Items/MiscItems/PhotoboothTile") ||
+    /\/(ShipDecos|Skins|Titles|Dyes)\/|SyndicateArmorPack|\/Colou?r(Picker|Palette)/.test(path)
+  )
     return "cosmetics";
-  if (category === "Mod") return "mods";
-  if (category === "Weapon") return "weapons";
-  if (category === "Resource") return "resources";
+  if (
+    category === "Gear" ||
+    /\/(Restoratives|Consumables|FishBait|Lures)\/|\/Types\/Gameplay\/.*Fishing|LureGearItem$/.test(
+      path,
+    )
+  )
+    return "gear";
+  if (category === "Mod" || category === "Mods") return "mods";
+  if (
+    category &&
+    ["Weapon", "Primary", "Secondary", "Melee", "Arch-Gun", "Arch-Melee"].includes(category)
+  )
+    return "weapons";
+  if (category === "Resource" || category === "Resources") return "resources";
   return "other";
 }
 

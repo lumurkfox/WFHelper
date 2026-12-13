@@ -54,3 +54,32 @@ it("can still navigate without session storage", async () => {
   route.showSyndicate(null);
   expect(get(route.openSyndicate)).toBeNull();
 });
+
+it("remembers one section across navigation and falls back without replacing it", async () => {
+  const values = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  });
+  const route = await reload();
+  expect(get(route.syndicateSection)).toBe("overview");
+  route.showSection("vendor");
+  route.showSyndicate(null);
+  expect(values.get("syndicates-section")).toBe("vendor");
+  const restored = await reload();
+  expect(restored.resolveSection(["overview", "ranks"])).toBe("overview");
+  expect(restored.resolveSection(["overview", "ranks", "vendor"])).toBe("vendor");
+  restored.showSection("offerings");
+  expect(restored.resolveSection(["overview", "ranks"])).toBe("overview");
+  expect(get((await reload()).syndicateSection)).toBe("offerings");
+});
+
+it("ignores invalid saved sections and handles unavailable storage", async () => {
+  vi.stubGlobal("sessionStorage", { getItem: () => "bad" });
+  expect(get((await reload()).syndicateSection)).toBe("overview");
+  vi.stubGlobal("sessionStorage", undefined);
+  const route = await reload();
+  route.showSection("ranks");
+  expect(route.resolveSection(["overview", "ranks"], get(route.syndicateSection))).toBe("ranks");
+});

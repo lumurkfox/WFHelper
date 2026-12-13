@@ -2,6 +2,10 @@
   export let options: Array<{ key: string; label: string }> = [];
   export let activeKey = "";
   export let onSelect: (key: string) => void;
+  export let tabAttribute: `data-${string}` | undefined = undefined;
+  export let idPrefix: string | undefined = undefined;
+  export let controls: string | undefined = undefined;
+  export let tabRole = false;
 </script>
 
 <div class="flex flex-wrap">
@@ -10,6 +14,12 @@
       class="flex items-center whitespace-nowrap border-0 border-b-[3px] border-b-transparent bg-transparent px-4 py-2 -mb-px font-display text-base text-text-secondary transition-[border-color,color] duration-150 hover:text-text-body data-[active]:border-b-text-heading data-[active]:text-text-heading"
       data-active={activeKey === option.key || undefined}
       data-tour-tab={option.key}
+      {...tabAttribute ? { [tabAttribute]: option.key } : {}}
+      id={idPrefix ? idPrefix + option.key : undefined}
+      role={tabRole ? "tab" : undefined}
+      aria-selected={tabRole ? activeKey === option.key : undefined}
+      aria-controls={tabRole ? controls : undefined}
+      tabindex={tabRole ? (activeKey === option.key ? 0 : -1) : undefined}
       on:click={() => onSelect(option.key)}
     >
       {option.label}

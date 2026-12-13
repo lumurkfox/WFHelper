@@ -122,7 +122,7 @@
 
 <section class="view active" data-syndicates-view>
   {#if selected}
-    <SyndicateDetail card={cards[0]} {resetIn} onBack={back} />
+    <SyndicateDetail entry={selected} card={cards[0]} {today} {resetIn} onBack={back} />
   {:else}
     <div class="view-header">
       <div>

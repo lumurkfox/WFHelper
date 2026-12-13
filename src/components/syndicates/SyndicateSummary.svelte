@@ -9,11 +9,13 @@
     card,
     resetIn,
     size,
+    detail = false,
     children,
   }: {
     card: SyndicateCard;
     resetIn: string;
     size: number;
+    detail?: boolean;
     children: Snippet;
   } = $props();
 
@@ -37,6 +39,17 @@
   });
   const daily = $derived(card.daily);
 </script>
+
+{#snippet dailyStatus()}
+  {#if daily}
+    <span class="text-right text-xs" class:text-text-muted={daily.spent} data-syndicate-daily>
+      {$tr(detail || daily.spent ? "syndicates.dailySpent" : "syndicates.dailyLeft", {
+        amount: daily.remaining.toLocaleString($locale),
+        time: resetIn,
+      })}
+    </span>
+  {/if}
+{/snippet}
 
 <div class="flex items-center gap-3">
   <SyndicateSigil {card} {size} />
@@ -99,19 +112,26 @@
     <div class="standing-track h-1.5 rounded-full">
       <div class="standing-fill h-full rounded-full" style:width="{card.fraction * 100}%"></div>
     </div>
-    {#if card.kind === "ranked"}
-      <span class="text-xs">
-        {#if card.nextLevel === null}
-          {$tr("syndicates.highestRank")}
-        {:else if card.standingToNext === 0}
-          {$tr("syndicates.readyToRankUp", { level: formatNumber(card.nextLevel, $locale) })}
-        {:else}
-          {$tr("syndicates.toNextRank", {
-            amount: card.standingToNext.toLocaleString($locale),
-            level: formatNumber(card.nextLevel, $locale),
-          })}
+    {#if card.kind === "ranked" || (detail && daily)}
+      <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs">
+        {#if card.kind === "ranked"}
+          <span class="text-xs">
+            {#if card.nextLevel === null}
+              {$tr("syndicates.highestRank")}
+            {:else if card.standingToNext === 0}
+              {$tr("syndicates.readyToRankUp", { level: formatNumber(card.nextLevel, $locale) })}
+            {:else}
+              {$tr("syndicates.toNextRank", {
+                amount: card.standingToNext.toLocaleString($locale),
+                level: formatNumber(card.nextLevel, $locale),
+              })}
+            {/if}
+          </span>
         {/if}
-      </span>
+        {#if detail && daily}
+          <span class="ml-auto text-right">{@render dailyStatus()}</span>
+        {/if}
+      </div>
     {/if}
   </div>
   {#if card.kind === "rankless"}
@@ -125,13 +145,8 @@
     </div>
   {/if}
 {/if}
-{#if daily}
-  <span class="mt-auto text-right text-xs" class:text-text-muted={daily.spent} data-syndicate-daily>
-    {$tr(daily.spent ? "syndicates.dailySpent" : "syndicates.dailyLeft", {
-      amount: daily.remaining.toLocaleString($locale),
-      time: resetIn,
-    })}
-  </span>
+{#if daily && (!detail || (card.kind !== "ranked" && card.kind !== "rankless"))}
+  <div class="mt-auto text-right text-xs">{@render dailyStatus()}</div>
 {/if}
 
 <style>

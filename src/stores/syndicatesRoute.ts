@@ -1,8 +1,40 @@
-import { readonly, writable } from "svelte/store";
+import { get, readonly, writable } from "svelte/store";
 import type { SyndicateWikiEntry } from "../../config/shared/syndicateWikiTypes.js";
+import type { DetailSection } from "../lib/syndicates/detail.js";
 
 const routeKey = "syndicates-open";
 const returnKey = "syndicates-return";
+const sectionKey = "syndicates-section";
+
+function readSection(): DetailSection {
+  try {
+    const value = sessionStorage.getItem(sectionKey);
+    if (value === "ranks" || value === "offerings" || value === "vendor") return value;
+  } catch {
+    // Storage can be unavailable.
+  }
+  return "overview";
+}
+
+const section = writable<DetailSection>(readSection());
+export const syndicateSection = readonly(section);
+
+export function showSection(value: DetailSection) {
+  try {
+    sessionStorage.setItem(sectionKey, value);
+  } catch {
+    // Keep the selection in memory.
+  }
+  section.set(value);
+}
+
+/** Pass $syndicateSection in reactive callers. A fallback preserves the saved choice. */
+export function resolveSection(
+  available: readonly DetailSection[],
+  value = get(syndicateSection),
+): DetailSection {
+  return available.includes(value) ? value : "overview";
+}
 
 function readRoute() {
   let tag: string | null = null;

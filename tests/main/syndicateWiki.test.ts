@@ -357,3 +357,46 @@ it("keeps planner ranks available when the export cannot be read", () => {
     read.mockRestore();
   }
 });
+
+it("classifies Ostron offerings, leaving only the relic pack in Other", () => {
+  const items = entry("CetusSyndicate").offerings;
+  const counts: Record<string, number> = { weapons: 0, resources: 0 };
+  for (const { category } of items) counts[category] = (counts[category] ?? 0) + 1;
+  expect(counts).toEqual({
+    mods: 6,
+    arcanes: 6,
+    weapons: 0,
+    blueprints: 57,
+    cosmetics: 25,
+    gear: 23,
+    resources: 0,
+    other: 1,
+  });
+  expect(items.filter((item) => item.category === "other").map((item) => item.itemType)).toEqual([
+    "/Lotus/Types/BoosterPacks/RandomSyndicateProjectionPack",
+  ]);
+});
+
+it("classifies Simaris Captura scenes as cosmetics", () => {
+  const items = entry("LibrarySyndicate").offerings;
+  const counts: Record<string, number> = {};
+  for (const { category } of items) counts[category] = (counts[category] ?? 0) + 1;
+  expect(counts).toEqual({
+    blueprints: 56,
+    cosmetics: 12,
+    gear: 2,
+    mods: 18,
+    other: 1,
+    resources: 11,
+    weapons: 3,
+  });
+  const misc = "/Lotus/Types/Items/MiscItems/";
+  for (const scene of [
+    "PhotoboothTileWhiteBox",
+    "PhotoboothTileSyndicateSimarisDerelictHub",
+    "PhotoboothTileSyndicateSimarisOnslaught",
+  ]) {
+    expect(offering("LibrarySyndicate", misc + scene)?.category).toBe("cosmetics");
+  }
+  expect(offering("LibrarySyndicate", misc + "DangerRoomKey")?.category).toBe("resources");
+});

@@ -29,9 +29,6 @@ const ALLOWLIST = new Set([
   // Production implementations exported for the RivenParser.js parity cases.
   "unparseBuff",
   "unparseCurse",
-  // Remove when the syndicate wiki renderer consumes vendor countdowns.
-  "nextRotationAt",
-  "currentRotationIndex",
   // Only the sigil lookup in assetUrls.ts consumes the bundled URL map.
   "SYNDICATE_SIGIL_URLS",
 ]);

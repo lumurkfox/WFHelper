@@ -1,4 +1,4 @@
-﻿import { test, expect, type Page } from "@playwright/test";
+﻿import { test, expect, type Locator, type Page } from "@playwright/test";
 
 import {
   closeElectronTestHarness,
@@ -7,9 +7,18 @@ import {
   setWindowSize,
   type ElectronTestHarness,
 } from "./electronTestHarness";
+import { createOfflineScenario } from "./offlineScenario";
 
 const GALLIUM = "/Lotus/Types/Items/MiscItems/Gallium";
 const FORMA = "/Lotus/Types/Items/MiscItems/Forma";
+const LANZO = "/Lotus/Types/Restoratives/Consumable/SpearFishingSpear";
+
+async function selectSection(detail: Locator, key: "ranks" | "offerings" | "vendor") {
+  await detail.locator(`[data-syndicate-section-tab="${key}"]`).click();
+  const panel = detail.locator(`[data-syndicate-section="${key}"]`);
+  await expect(panel).toBeVisible();
+  return panel;
+}
 
 // Each test is self-contained: a failed test restarts the worker, which re-runs
 // beforeAll with a fresh sandbox and empty localStorage.
@@ -17,10 +26,13 @@ test.describe("Syndicates", () => {
   test.setTimeout(180_000);
 
   let harness: ElectronTestHarness;
+  let scenario: ReturnType<typeof createOfflineScenario>;
   let page: Page;
 
   test.beforeAll(async () => {
+    scenario = createOfflineScenario("world-darvo");
     harness = await launchElectronTestHarness("wfh-syndicates-e2e-", {
+      ...scenario,
       inventory: {
         PlayerLevel: 20,
         DailyAffiliationLibrary: 6000,
@@ -41,7 +53,10 @@ test.describe("Syndicates", () => {
           { Tag: "ArbitersSyndicate", Standing: 10000, Title: 1, Initiated: true },
           { Tag: "TauFornaxSyndicate", Standing: 28500, Title: 2 },
         ],
-        MiscItems: [{ ItemType: GALLIUM, ItemCount: 1 }],
+        MiscItems: [
+          { ItemType: GALLIUM, ItemCount: 1 },
+          { ItemType: LANZO, ItemCount: 1 },
+        ],
         Suits: [],
       },
     });
@@ -49,7 +64,7 @@ test.describe("Syndicates", () => {
   });
 
   test.afterAll(async () => {
-    await closeElectronTestHarness(harness);
+    await closeElectronTestHarness(harness).finally(() => scenario.dispose());
   });
 
   const view = () => page.locator("[data-syndicates-view]");
@@ -65,9 +80,15 @@ test.describe("Syndicates", () => {
 
   async function openPlanner(tag = "ArbitersSyndicate") {
     const detail = await openDetail(tag);
+    await selectSection(detail, "ranks");
     const planner = detail.locator(`[data-syndicate-planner="${tag}"]`);
     await expect(planner).toBeVisible();
     return { detail, planner };
+  }
+
+  async function openOstronOfferings() {
+    await tab("openWorlds").click();
+    return selectSection(await openDetail("CetusSyndicate"), "offerings");
   }
 
   async function reloadView() {
@@ -85,6 +106,106 @@ test.describe("Syndicates", () => {
     await tab("aligned").click({ timeout: 30_000 });
     const clear = view().getByRole("button", { name: "Clear all targets" });
     if (await clear.isVisible()) await clear.click();
+  });
+
+  test("Ostron starts on Overview and remembers the selected section across Back", async () => {
+    await tab("openWorlds").click();
+    const detail = await openDetail("CetusSyndicate");
+    await expect(detail.locator('[data-syndicate-section="overview"]')).toBeVisible();
+    await expect(detail.locator('[data-syndicate-section-tab="vendor"]')).toHaveCount(0);
+    await selectSection(detail, "offerings");
+    const ranks = await selectSection(detail, "ranks");
+    await expect(ranks.locator("[data-syndicate-ladder]")).toBeVisible();
+    await backButton().click();
+    expect(await page.evaluate(() => sessionStorage.getItem("syndicates-section"))).toBe("ranks");
+    await openDetail("CetusSyndicate");
+    await expect(ranks).toBeVisible();
+  });
+
+  test("Ostron offerings support search, Clear, rank filters and Hide owned", async () => {
+    const panel = await openOstronOfferings();
+    const rows = panel.locator("[data-offering]");
+    const spear = panel.locator(`[data-offering="${LANZO}"]`);
+    await expect(spear.locator("[data-owned]")).toHaveText("Owned");
+    const total = await rows.count();
+    expect(total).toBeGreaterThan(1);
+    const search = panel.locator("[data-offerings-search]");
+    await search.fill("lanzo");
+    await expect(rows).toHaveCount(1);
+    await expect(spear).toContainText("Lanzo Fishing Spear");
+    await search.fill("xyzzy-404");
+    await expect(rows).toHaveCount(0);
+    await expect(panel.locator("[data-offerings-empty]")).toContainText("No offerings match");
+    await panel.locator("[data-offerings-clear]").click();
+    await expect(search).toHaveValue("");
+    await expect(rows).toHaveCount(total);
+
+    const groups = panel.locator("[data-offerings-group]");
+    await expect(groups.nth(1)).toBeVisible();
+    await panel.locator('[data-offerings-rank="1"]').click();
+    await expect(groups).toHaveCount(1);
+    await expect(groups).toHaveAttribute("data-offerings-group", "1");
+    await panel.locator('[data-offerings-rank="all"]').click();
+    await expect(spear).toBeVisible();
+    await panel.locator("[data-offerings-hide-owned]").check();
+    await expect(spear).toHaveCount(0);
+    await expect(rows).toHaveCount(total - 1);
+  });
+
+  test("Escape closes the offering's item modal and keeps Ostron offerings open", async () => {
+    const panel = await openOstronOfferings();
+    const spear = panel.locator(`[data-offering="${LANZO}"]`);
+    // A wiki fallback has a title and would open an external browser.
+    await expect(spear).toContainText("Lanzo Fishing Spear");
+    await expect(spear).not.toHaveAttribute("title");
+    await spear.click();
+    const modal = page.getByRole("dialog").locator(".detail-panel");
+    await expect(modal).toBeVisible();
+    await expect(modal).toContainText("Lanzo Fishing Spear");
+    await page.keyboard.press("Escape");
+    await expect(modal).toHaveCount(0);
+    await expect(spear).toBeVisible();
+  });
+
+  test("Holdfasts show a weekly countdown and untimed eight-hour commissions", async () => {
+    await tab("openWorlds").click();
+    const panel = await selectSection(await openDetail("ZarimanSyndicate"), "vendor");
+    await expect(panel.locator("[data-syndicate-vendor] h3")).toHaveText("Archimedean Yonta");
+    const weekly = panel.locator('[data-vendor-group="weeklyLimits"]');
+    await expect(weekly.locator("[data-vendor-cadence]")).toHaveText(
+      "Rotates weekly, Monday 00:00 UTC",
+    );
+    await expect(weekly.locator("[data-vendor-countdown]")).toHaveText("Next rotation in 12h 0m");
+    const commissions = panel.locator('[data-vendor-group="commissions"]');
+    await expect(commissions.locator("[data-vendor-cadence]")).toHaveText("Rotates every 8 hours");
+    await expect(commissions.locator("[data-vendor-countdown]")).toHaveCount(0);
+    await expect(panel.locator("[data-vendor-possible]")).toHaveText([
+      "Possible stock",
+      "Possible stock",
+      "Possible stock",
+    ]);
+    await expect(panel).not.toContainText(/\blive\b/i);
+  });
+
+  test("Kahl's vendor Chipper has static possible stock", async () => {
+    await tab("other").click();
+    const panel = await selectSection(await openDetail("KahlSyndicate"), "vendor");
+    await expect(panel.locator("[data-syndicate-vendor] h3")).toHaveText("Chipper");
+    await expect(panel.locator("[data-vendor-cadence]")).toHaveText("Always available");
+    await expect(panel.locator("[data-vendor-countdown]")).toHaveCount(0);
+    await expect(panel.locator("[data-vendor-possible]")).toHaveText("Possible stock");
+    await expect(panel).not.toContainText(/\blive\b/i);
+  });
+
+  test("Simaris explains the absence of ranks and offers no rank filters", async () => {
+    await tab("other").click();
+    const detail = await openDetail("LibrarySyndicate");
+    const ranks = await selectSection(detail, "ranks");
+    await expect(ranks.locator("[data-syndicate-rankless]")).toContainText("Simaris has no ranks");
+    await expect(ranks.locator("[data-syndicate-ladder]")).toHaveCount(0);
+    const offerings = await selectSection(detail, "offerings");
+    await expect(offerings.locator("[data-offering]").first()).toBeVisible();
+    await expect(offerings.locator("[data-offerings-rank]")).toHaveCount(0);
   });
 
   test("the sidebar opens the overview and the selected tab survives reload", async () => {
@@ -164,6 +285,14 @@ test.describe("Syndicates", () => {
     const { detail, planner } = await openPlanner();
     await expect(planner.locator("[data-item-tile-missing]")).toHaveCount(0);
 
+    const reached = planner.locator('[data-syndicate-rank="1"][data-current]');
+    await expect(reached.locator('[data-syndicate-paid="1"]')).toContainText("Paid:");
+    await expect(reached.locator("[data-item-tile]")).toHaveCount(0);
+    await expect(reached).not.toContainText(/\bhave /);
+    await expect(
+      planner.locator('[data-syndicate-rank="2"] [data-item-tile="credits"]'),
+    ).toBeVisible();
+
     await planner.locator('[data-syndicate-goal="3"]').click();
 
     await expect(planner.locator('[data-syndicate-step="2"]')).toBeVisible();
@@ -189,7 +318,7 @@ test.describe("Syndicates", () => {
     const step3 = fornax.locator('[data-syndicate-step="3"]');
     const bits = step3.locator('[data-item-tile="bits"]');
     await expect(bits).toContainText("Bits");
-    await expect(bits).toContainText("5,000 of 50K");
+    await expect(bits).toContainText("50K have 5,000");
     await expect(step3.locator('[data-item-tile="credits"]')).toHaveCount(0);
 
     const totals = detail.locator("[data-syndicates-totals]");
@@ -235,10 +364,12 @@ test.describe("Syndicates", () => {
   });
 });
 
-test("wiki mode shows syndicate cards without standing or daily pools", async () => {
+test("wiki mode omits standing, daily pools and offering ownership", async () => {
   test.setTimeout(180_000);
-  const harness = await launchElectronTestHarness("wfh-syndicates-wiki-");
+  const scenario = createOfflineScenario("world-darvo");
+  let harness: ElectronTestHarness | undefined;
   try {
+    harness = await launchElectronTestHarness("wfh-syndicates-wiki-", scenario);
     const { page } = harness;
     // The harness always seeds a file. Choose the setup wizard's no-inventory source.
     await page.evaluate(() => window.api.setInventorySource("none"));
@@ -252,7 +383,14 @@ test("wiki mode shows syndicate cards without standing or daily pools", async ()
     await expect(cards.locator("[data-syndicate-daily], strong, .standing-track")).toHaveCount(0);
     await expect(cards.filter({ hasText: /[\d,]+\s*\/\s*[\d,]+/ })).toHaveCount(0);
     await expect(page.locator("[data-syndicates-empty]")).toHaveCount(0);
+    await view.locator('[data-syndicate-card="CetusSyndicate"]').getByRole("button").click();
+    const panel = await selectSection(
+      view.locator('[data-syndicate-detail="CetusSyndicate"]'),
+      "offerings",
+    );
+    await expect(panel.locator(`[data-offering="${LANZO}"]`)).toBeVisible();
+    await expect(panel.locator("[data-owned], [data-offerings-hide-owned]")).toHaveCount(0);
   } finally {
-    await closeElectronTestHarness(harness);
+    await closeElectronTestHarness(harness).finally(() => scenario.dispose());
   }
 });

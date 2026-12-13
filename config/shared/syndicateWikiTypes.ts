@@ -32,9 +32,11 @@ export interface SyndicateTradeIn {
 
 export type SyndicateOfferingCategory =
   | "mods"
+  | "arcanes"
   | "weapons"
   | "blueprints"
   | "cosmetics"
+  | "gear"
   | "resources"
   | "other";
 

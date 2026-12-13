@@ -23,7 +23,7 @@ export const inventoryModifiedAt = writable<number | null>(null);
 
 /** What the account can actually use: blueprints handed to the foundry are gone
  *  from the in-game inventory but stay in Recipes until the build is claimed. */
-const usableInventory = derived(
+export const usableInventory = derived(
   [inventoryData, hideFoundryClaims, itemDb],
   ([$inv, $hide, $db]): RawInventoryData | null =>
     $inv && $hide
