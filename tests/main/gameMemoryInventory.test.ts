@@ -12,6 +12,7 @@ import { spanAround, type ProcessMemoryReader } from "../../services/gameMemoryA
 import {
   createInventoryCollector,
   inventorySyncId,
+  readGameInventory,
   syncIdTime,
 } from "../../services/gameMemoryInventory";
 import { isPrivateReadWriteRegion, scanGameMemoryWin } from "../../services/gameMemoryWin";
@@ -296,4 +297,28 @@ describe("spanAround", () => {
     expect(spanAround(regions, 0x4800, 0x10000)).toBeNull();
     expect(spanAround(regions, 0x7000, 0x10000)).toBeNull();
   });
+});
+
+it("skips the inventory walk when game memory is disabled", async () => {
+  const windows = await import("../../services/gameMemoryWin");
+  const linux = await import("../../services/gameMemoryAuthz");
+  const winScan = vi
+    .spyOn(windows, "scanGameMemoryWin")
+    .mockRejectedValue(new Error("unexpected scan"));
+  const linuxScan = vi
+    .spyOn(linux, "scanGameMemoryLinux")
+    .mockRejectedValue(new Error("unexpected scan"));
+  vi.stubEnv("WFHELPER_DISABLE_GAME_MEMORY", "1");
+  try {
+    await expect(readGameInventory()).resolves.toMatchObject({
+      status: "process-not-found",
+      newest: null,
+      regions: 0,
+    });
+    expect(winScan).not.toHaveBeenCalled();
+    expect(linuxScan).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  }
 });

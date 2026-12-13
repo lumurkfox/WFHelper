@@ -5,7 +5,7 @@ import {
   type ProcessMemoryReader,
   type ScannableRegion,
 } from "./gameMemoryAuthz";
-import { isPrivateReadWriteRegion, scanGameMemoryWin } from "./gameMemoryWin";
+import { gameMemoryDisabled, isPrivateReadWriteRegion, scanGameMemoryWin } from "./gameMemoryWin";
 
 const ANCHOR = Buffer.from('"LastInventorySync"');
 const SYNC_ID_AFTER_ANCHOR = /^\s*:\s*\{\s*"\$oid"\s*:\s*"([0-9a-f]{24})"/;
@@ -296,7 +296,9 @@ export async function readGameInventory(): Promise<GameInventoryRead> {
   let bytes = 0;
   let skippedBytes = 0;
   let regions = 0;
-  if (process.platform === "win32") {
+  if (gameMemoryDisabled()) {
+    failure = "process-not-found";
+  } else if (process.platform === "win32") {
     const scan = await scanGameMemoryWin(collector, isPrivateReadWriteRegion, undefined, true);
     ({ failure, bytes, skippedBytes, regions } = scan);
   } else if (process.platform === "linux") {
@@ -308,7 +310,7 @@ export async function readGameInventory(): Promise<GameInventoryRead> {
   const { newest, stats } = collector.result();
   return {
     status: failure ? statusFromFailure(failure) : newest ? "ok" : "not-found",
-    newest,
+    newest: failure ? null : newest,
     ...stats,
     scanMs: Date.now() - started,
     scannedMb: Math.round(bytes / (1024 * 1024)),

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 
 import {
   bestAuthz,
@@ -358,4 +358,30 @@ describe("createAuthzCollector", () => {
     const { counts } = await collect(memory);
     expect([...counts]).toEqual([[LOGIN_AUTHZ, 2]]);
   });
+});
+
+it("skips process enumeration and reads when game memory is disabled", async () => {
+  const { createWin32Fake, win32ProcessMock } = await import("./win32MemoryFake");
+  vi.doMock("../../services/win32Process", () => win32ProcessMock);
+  const enumerate = vi.spyOn(win32ProcessMock, "enumProcessIds");
+  try {
+    const { readGameAuthzWin } = await import("../../services/gameMemoryWin");
+    const { api } = createWin32Fake([
+      { pid: 42, regions: [{ base: 0n, contents: Buffer.from(VALID + " ") }] },
+    ]);
+    vi.stubEnv("WFHELPER_DISABLE_GAME_MEMORY", "1");
+    await expect(readGameAuthzWin(api as never)).resolves.toEqual({
+      authz: null,
+      reason: "process-not-found",
+    });
+    expect(enumerate).not.toHaveBeenCalled();
+    expect(api.ReadProcessMemory.async).not.toHaveBeenCalled();
+    vi.stubEnv("WFHELPER_DISABLE_GAME_MEMORY", undefined);
+    await expect(readGameAuthzWin(api as never)).resolves.toMatchObject({ authz: VALID });
+    expect(enumerate).toHaveBeenCalledOnce();
+  } finally {
+    enumerate.mockRestore();
+    vi.doUnmock("../../services/win32Process");
+    vi.unstubAllEnvs();
+  }
 });

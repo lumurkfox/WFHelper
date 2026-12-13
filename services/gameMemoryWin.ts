@@ -130,7 +130,27 @@ interface MemoryReadResult {
   failed: boolean;
 }
 
-function readMemory(
+let stopping = false;
+let loggedDisabled = false;
+const pendingReads = new Set<Promise<MemoryReadResult>>();
+const scanAborted = Symbol("scan aborted");
+
+export function gameMemoryDisabled(): boolean {
+  if (process.env.WFHELPER_DISABLE_GAME_MEMORY !== "1") return false;
+  if (!loggedDisabled) {
+    loggedDisabled = true;
+    log.info("Game memory disabled by WFHELPER_DISABLE_GAME_MEMORY");
+  }
+  return true;
+}
+
+/** Stop permanently before Node tears down the native callback environment. */
+export async function stopGameMemoryScans(): Promise<void> {
+  stopping = true;
+  await Promise.allSettled(pendingReads);
+}
+
+async function readMemory(
   api: Win32,
   hProc: unknown,
   addr: bigint,
@@ -138,7 +158,9 @@ function readMemory(
   len: number,
   bytesReadBuf: Buffer,
 ): Promise<MemoryReadResult> {
-  return new Promise((resolve) => {
+  // Also covers the collector's follow-up reads during finish().
+  if (stopping) throw scanAborted;
+  const pending = new Promise<MemoryReadResult>((resolve) => {
     bytesReadBuf.fill(0);
     api.ReadProcessMemory.async(
       hProc,
@@ -153,6 +175,14 @@ function readMemory(
       },
     );
   });
+  pendingReads.add(pending);
+  try {
+    const result = await pending;
+    if (stopping) throw scanAborted;
+    return result;
+  } finally {
+    pendingReads.delete(pending);
+  }
 }
 
 interface WinMemoryScan {
@@ -187,7 +217,7 @@ function* queryRegions(
 ): Generator<RegionInfo> {
   const mbi = Buffer.alloc(MBI_SIZE);
   let addr = from;
-  while (addr < to) {
+  while (!stopping && addr < to) {
     const written = api.VirtualQueryEx(hProc, addr, mbi, MBI_SIZE) as number;
     if (written === 0) return;
     const base = mbi.readBigUInt64LE(0);
@@ -270,6 +300,8 @@ export async function scanGameMemoryWin(
     failedReads: 0,
     partialReads: 0,
   };
+  const aborted = { ...result, failure: "process-not-found" };
+  if (stopping || gameMemoryDisabled()) return aborted;
   const api = apiOverride ?? loadApi();
   if (!api) return { ...result, failure: "mem-open-noapi" };
 
@@ -327,7 +359,7 @@ export async function scanGameMemoryWin(
           result.regions += 1;
           const region = { start: Number(base), end: Number(base + regionSize) };
           let off = 0n;
-          while (off < regionSize) {
+          while (!stopping && off < regionSize) {
             const remaining = regionSize - off;
             const len = remaining < BigInt(CHUNK) ? Number(remaining) : CHUNK;
             const runs = residentOnly ? residentRuns(api, hProc, base + off, len, ws) : null;
@@ -347,7 +379,12 @@ export async function scanGameMemoryWin(
           }
         }
       }
+      if (stopping) return aborted;
       await visitor.finish?.(reader);
+      if (stopping) return aborted;
+    } catch (err) {
+      if (err === scanAborted) return aborted;
+      throw err;
     } finally {
       api.CloseHandle(hProc);
     }

@@ -734,3 +734,13 @@ describe("wfmPresence pushError", () => {
     expect(presence.getState().pushError).toBeNull();
   });
 });
+
+it("keeps a distant server deadline across the timer limit", async () => {
+  const presence = await freshPresence();
+  const deadline = Date.now() + 2_147_483_647 + 1000;
+  presence.applyServerStatus({ status: "ingame", statusUntil: new Date(deadline).toISOString() });
+  await vi.advanceTimersByTimeAsync(2_147_483_647);
+  expect(presence.getState().expiresAt).toBe(deadline);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(presence.getState().expiresAt).toBeNull();
+});

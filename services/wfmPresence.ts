@@ -145,15 +145,18 @@ function _trackDeadline(statusUntil: string | null): void {
   }
 
   _expiresAt = deadline;
+  const remaining = Math.max(0, deadline - Date.now());
+  const maxDelay = 2_147_483_647;
   _holdTimer = setTimeout(
     () => {
       _holdTimer = null;
+      if (remaining > maxDelay) return _trackDeadline(statusUntil);
       _expiresAt = null;
       _status = "invisible";
       log.info("[WFMPresence] Hold elapsed - WFM dropped the status");
       _emit();
     },
-    Math.max(0, deadline - Date.now()),
+    Math.min(remaining, maxDelay),
   );
   const timerRef = _holdTimer as { unref?: () => void };
   if (typeof timerRef.unref === "function") timerRef.unref();

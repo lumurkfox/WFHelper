@@ -76,3 +76,34 @@ describe("Windows game-memory scan", () => {
     });
   });
 });
+
+it("drains every pending read and refuses further scans after stop", async () => {
+  vi.resetModules();
+  const scans = await import("../../services/gameMemoryWin");
+  const { api } = createWin32Fake([
+    {
+      pid: 42,
+      regions: [
+        { base: 0n, contents: region(AUTHZ) },
+        { base: 128n, contents: region() },
+      ],
+    },
+  ]);
+  const read = api.ReadProcessMemory.async;
+  const complete = read.getMockImplementation()!;
+  read.mockImplementation(() => {});
+  const pending = [scans.readGameAuthzWin(api as never), scans.readGameAuthzWin(api as never)];
+  expect(read).toHaveBeenCalledTimes(2);
+  const drained = vi.fn();
+  const stop = scans.stopGameMemoryScans().then(drained);
+  complete(...read.mock.calls[0]);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(drained).not.toHaveBeenCalled();
+  complete(...read.mock.calls[1]);
+  await stop;
+  const miss = { authz: null, reason: "process-not-found" };
+  await expect(Promise.all(pending)).resolves.toEqual([miss, miss]);
+  await expect(scans.readGameAuthzWin(api as never)).resolves.toEqual(miss);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(api.CloseHandle).toHaveBeenCalledTimes(2);
+});

@@ -4,7 +4,7 @@ import path from "node:path";
 
 import type { HelperRunReason, HelperStatus } from "../config/shared/apiHelperTypes";
 import { readGameAuthz } from "./gameMemoryAuthz";
-import { readGameAuthzWin } from "./gameMemoryWin";
+import { gameMemoryDisabled, readGameAuthzWin } from "./gameMemoryWin";
 import * as codexProfile from "./codexProfile";
 import { resolveEeLogPath } from "./eeLogPath";
 import { withScope } from "./logger";
@@ -25,7 +25,10 @@ let _pollTimer: ReturnType<typeof setTimeout> | null = null;
 let _startupTimer: ReturnType<typeof setTimeout> | null = null;
 let _loginRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let _pollingActive = false;
+let pollSession = 0;
+let generation = 0;
 let _running = false;
+let _inFlight: Promise<boolean> | null = null;
 let _lastRunAt: number | null = null;
 let _lastRunOk: boolean | null = null;
 let _lastRunReason: HelperRunReason | null = null;
@@ -45,6 +48,11 @@ function settleRun(ok: boolean, reason: HelperRunReason | null = null): boolean 
   return ok;
 }
 
+/** A future mtime counts as fresh. Node turns overflowing delays into 1 ms. */
+export function initialHelperPollDelayMs(intervalMs: number, ageMs: number): number {
+  return Math.min(2_147_483_647, Math.max(0, intervalMs - Math.max(0, ageMs)));
+}
+
 /** Fast retry only for failures that resolve on their own within minutes;
  *  token-not-found is persistent and a rescan hits gigabytes of game memory. */
 export function nextHelperPollDelayMs(
@@ -52,10 +60,11 @@ export function nextHelperPollDelayMs(
   reason: HelperRunReason | null,
   intervalMs: number,
 ): number {
+  const delay = initialHelperPollDelayMs(intervalMs, 0);
   if (reason === "game-not-running" || reason === "access-denied" || reason === "not-logged-in") {
-    return Math.min(LOCAL_FAILURE_RETRY_MS, intervalMs);
+    return Math.min(LOCAL_FAILURE_RETRY_MS, delay);
   }
-  return intervalMs;
+  return delay;
 }
 
 export function shouldRetryAfterGameLogin(
@@ -183,15 +192,18 @@ export function getStatus(): HelperStatus {
 
 // Linux reads the auth query from game memory and reuses the same inventory
 // fetch as Windows.
-async function runOnceLinux(): Promise<boolean> {
+async function runOnceLinux(started: number): Promise<boolean> {
   _running = true;
   log.info("Reading inventory auth from game memory...");
 
+  if (gameMemoryDisabled()) return settleRun(false, "game-not-running");
   const result = await readGameAuthz().catch((err) => {
+    if (started !== generation) return null;
     log.error("Game memory read failed:", err instanceof Error ? err.message : String(err));
     return null;
   });
 
+  if (started !== generation) return false;
   if (!result?.authz) {
     if (result?.reason === "process-not-found") {
       log.warn("Warframe is not running - start the game and log in first.");
@@ -205,7 +217,8 @@ async function runOnceLinux(): Promise<boolean> {
       return settleRun(false, "access-denied");
     }
     log.warn("Auth params not in game memory - are you logged in and in your Orbiter?");
-    return settleRun(false, await classifyNotLoggedIn());
+    const reason = await classifyNotLoggedIn();
+    return started === generation && settleRun(false, reason);
   }
 
   log.info(`Auth acquired from game memory (${result.reason})`);
@@ -216,24 +229,29 @@ async function runOnceLinux(): Promise<boolean> {
     // dir already exists or cannot be created - fetch will surface any write error
   }
   try {
-    await fetchInventoryWithAuthz(result.authz, dest);
-    return settleRun(true);
+    await fetchInventoryWithAuthz(result.authz, dest, started);
+    return started === generation && settleRun(true);
   } catch (err) {
+    if (started !== generation) return false;
     log.error("Inventory fetch failed:", err instanceof Error ? err.message : String(err));
     return settleRun(false);
   }
 }
 
 export function runOnce(): Promise<boolean> {
-  if (_running) return Promise.resolve(false);
-  if (!IS_WINDOWS) return runOnceLinux();
-  return runOnceWindows();
+  if (_inFlight) return _inFlight;
+
+  const run = (IS_WINDOWS ? runOnceWindows(generation) : runOnceLinux(generation)).finally(() => {
+    if (_inFlight === run) _inFlight = null;
+  });
+  _inFlight = run;
+  return run;
 }
 
 // The external warframe-api-helper exe is no longer used: since build 2026.12.08.23.26
 // the game keeps fewer than the three copies of the auth string it waits for. Our
 // scan also reads login.php's response.
-async function runOnceWindows(): Promise<boolean> {
+async function runOnceWindows(started: number): Promise<boolean> {
   _running = true;
 
   // The cache exists so low-CPU machines skip the expensive game-memory scan.
@@ -242,7 +260,8 @@ async function runOnceWindows(): Promise<boolean> {
   let reason = cached.reason;
   let fromCache = Boolean(authz);
   if (!authz) {
-    const scanned = await scanAuthzWindows();
+    const scanned = await scanAuthzWindows(started);
+    if (started !== generation) return false;
     if ("failure" in scanned) return settleRun(false, scanned.failure);
     ({ authz, reason } = scanned);
   }
@@ -252,16 +271,18 @@ async function runOnceWindows(): Promise<boolean> {
     try {
       const dest = getInventoryTargetPath();
       fs.mkdirSync(path.dirname(dest), { recursive: true });
-      await fetchInventoryWithAuthz(authz, dest);
-      return settleRun(true);
+      await fetchInventoryWithAuthz(authz, dest, started);
+      return started === generation && settleRun(true);
     } catch (err) {
+      if (started !== generation) return false;
       codexProfile.invalidateCachedAuthz();
       log.error("Inventory fetch failed:", err instanceof Error ? err.message : String(err));
       if (!fromCache) return settleRun(false, "api-failed");
     }
     // A cached token goes stale when the game restarts; rescan once before giving up.
     log.warn("Cached auth rejected - rescanning game memory.");
-    const scanned = await scanAuthzWindows();
+    const scanned = await scanAuthzWindows(started);
+    if (started !== generation) return false;
     if ("failure" in scanned) return settleRun(false, scanned.failure);
     ({ authz, reason } = scanned);
     fromCache = false;
@@ -269,21 +290,24 @@ async function runOnceWindows(): Promise<boolean> {
 }
 
 /** Scan game memory, cache a found token, and classify a miss into a run reason. */
-async function scanAuthzWindows(): Promise<
-  { authz: string; reason: string } | { failure: HelperRunReason }
-> {
+async function scanAuthzWindows(
+  started: number,
+): Promise<{ authz: string; reason: string } | { failure: HelperRunReason }> {
   log.info("Reading inventory auth from game memory...");
   const native = await readGameAuthzWin().catch((err) => {
+    if (started !== generation) return null;
     log.warn("Native game-memory scan failed:", err instanceof Error ? err.message : String(err));
     return null;
   });
 
+  if (started !== generation) return { failure: "game-not-running" };
   if (native?.authz) {
     // Write-through only: the caller uses the scanned token, not a disk re-read.
     codexProfile.cacheAuthz(native);
     return { authz: native.authz, reason: native.reason };
   }
   const failure = native ? await nativeAuthzReason(native.reason) : "error";
+  if (started !== generation) return { failure };
   if (failure === "access-denied") {
     log.error(
       "Warframe is likely running as administrator - WFHelper cannot read an " +
@@ -311,7 +335,11 @@ async function nativeAuthzReason(reason: string): Promise<HelperRunReason> {
 }
 
 /** GET inventory.php with the authz read from game memory. Tries api.warframe.com first. */
-async function fetchInventoryWithAuthz(authz: string, destPath: string): Promise<void> {
+async function fetchInventoryWithAuthz(
+  authz: string,
+  destPath: string,
+  started: number,
+): Promise<void> {
   codexProfile.noteAuthz(authz);
   const hosts = ["api.warframe.com", "mobile.warframe.com"];
   const headers: Record<string, string> = {
@@ -323,6 +351,7 @@ async function fetchInventoryWithAuthz(authz: string, destPath: string): Promise
     const url = `https://${host}/api/inventory.php${authz}`;
     try {
       const res = await httpsGetBuffer(url, headers, MAX_INVENTORY_RESPONSE_BYTES);
+      if (started !== generation) return;
       if (res.statusCode === 200 && res.body.length > 0) {
         codexProfile.noteInventorySnapshot(authz, res.body);
         fs.writeFileSync(destPath, res.body);
@@ -332,6 +361,7 @@ async function fetchInventoryWithAuthz(authz: string, destPath: string): Promise
       lastErr = new Error(`${host} returned HTTP ${res.statusCode} (${res.body.length} bytes)`);
       log.warn(String(lastErr));
     } catch (err) {
+      if (started !== generation) return;
       lastErr = err;
       log.warn(`${host} request error:`, err instanceof Error ? err.message : String(err));
     }
@@ -351,15 +381,16 @@ export function startPolling(
 
   log.info("Inventory auth is read directly from game memory (no external helper).");
   _pollingActive = true;
+  const session = pollSession;
 
   log.info(`Starting helper polling every ${(intervalMs / 60_000).toFixed(0)} min`);
 
   const mtime = getInventoryMtime();
   const ageMs = mtime !== null ? Date.now() - mtime : Infinity;
-  const initialDelay = ageMs >= intervalMs ? 0 : intervalMs - ageMs;
+  const initialDelay = initialHelperPollDelayMs(intervalMs, ageMs);
 
   const scheduleNext = () => {
-    if (!_pollingActive || _pollTimer) return;
+    if (session !== pollSession || !_pollingActive || _pollTimer) return;
     const delay = nextHelperPollDelayMs(_lastRunOk === true, _lastRunReason, intervalMs);
     if (delay < intervalMs && !_waitingForGame) {
       log.info(
@@ -376,6 +407,7 @@ export function startPolling(
   const runAndNotify = () => {
     _waitingForGame = false;
     void runOnce().then((ok) => {
+      if (session !== pollSession) return;
       try {
         onRunComplete?.(ok);
       } catch (err) {
@@ -449,6 +481,7 @@ export function runAfterGameLogin(): void {
 }
 
 export function stopPolling(): void {
+  pollSession += 1;
   _pollingActive = false;
   _runAndNotify = null;
   _waitingForGame = false;
@@ -464,6 +497,14 @@ export function stopPolling(): void {
     clearTimeout(_loginRetryTimer);
     _loginRetryTimer = null;
   }
+}
+
+/** Stop polling and discard late helper results during app quit. */
+export function cancelForQuit(): void {
+  stopPolling();
+  generation += 1;
+  _running = false;
+  _inFlight = null;
 }
 
 function assertHttps(url: string): void {

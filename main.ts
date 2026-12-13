@@ -166,6 +166,7 @@ import {
   markStartupSurvived,
 } from "./services/sessionHealth";
 import { summarizeCrashDump } from "./services/minidumpSummary";
+import { stopGameMemoryScans } from "./services/gameMemoryWin";
 import { drainNativeOcr } from "./services/ocrServer";
 
 // Keep native crash dumps local under userData\Crashes.
@@ -938,13 +939,29 @@ function stopOverlayHotkeyGate(): void {
   _idlePollTimer = null;
 }
 
-let _dbwinQuitDone = false;
+let nativeQuitDone = false;
+let nativeQuitPending = false;
+
+async function drainGameMemory(): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      stopGameMemoryScans(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, 3000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 app.on("before-quit", (event) => {
   // Ahead of every teardown step: the close handler below must not read this
   // quit as a request to hide the window.
   markQuitting();
   inventoryIpc.stopInventoryWatcher();
-  apiHelperRunner.stopPolling();
+  apiHelperRunner.cancelForQuit();
   eeLogMonitor.stopWatching();
   missionRewardsIpc.stop();
   stopArbiVitusLink();
@@ -958,13 +975,15 @@ app.on("before-quit", (event) => {
   overlayIpc.disposeOverlayHotkeys();
   arbiScheduleIpc.shutdown();
   disposeLinuxStreamCapture();
-  // Exiting while the DBWIN worker sits in a koffi wait is a fatal napi error;
-  // hold quit until the thread has exited (bounded).
-  if (!_dbwinQuitDone) {
+  // Both native paths must finish before Node teardown. DBWIN already
+  // bounds its own worker wait at two seconds.
+  if (!nativeQuitDone) {
     event.preventDefault();
+    if (nativeQuitPending) return;
+    nativeQuitPending = true;
     void drainNativeOcr();
-    void eeLogMonitor.dbwinWorkerStopped().finally(() => {
-      _dbwinQuitDone = true;
+    void Promise.allSettled([eeLogMonitor.dbwinWorkerStopped(), drainGameMemory()]).then(() => {
+      nativeQuitDone = true;
       app.quit();
     });
   }
