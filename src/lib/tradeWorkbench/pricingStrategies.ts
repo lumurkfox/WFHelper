@@ -31,13 +31,19 @@ export interface DampingRule {
   minListingsBelow: number;
   maxDropPercent: number;
   maxDropPlat: number;
+  outlierPercent: number;
 }
 
 export const DEFAULT_DAMPING_RULE: DampingRule = {
   minListingsBelow: 3,
   maxDropPercent: 15,
   maxDropPlat: 30,
+  outlierPercent: 40,
 };
+
+export function normalizeGuardPercent(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
 
 export type WorkbenchStrategyId =
   | "match-cheapest"
@@ -52,12 +58,12 @@ export type WorkbenchStrategyId =
 export type MedianStrategyId = "median-48h" | "median-90d";
 
 export const WORKBENCH_STRATEGY_IDS: readonly WorkbenchStrategyId[] = [
+  "median-48h",
+  "median-90d",
   "match-cheapest",
   "cheapest-minus-one",
   "percent-offset",
   "bounded-cheapest-average",
-  "median-48h",
-  "median-90d",
   "target-margin",
   "manual",
 ];
@@ -78,6 +84,8 @@ export type StrategyConfig =
 interface PriceSuggestionInputs {
   listingsConsidered: number;
   cheapest: number | null;
+  outliersIgnored?: number;
+  lowestIgnored?: number;
   average?: number;
   median?: number;
   medianDays?: number;
@@ -114,6 +122,20 @@ function clampPrice(value: number): number | null {
   if (!Number.isFinite(value)) return null;
   const rounded = Math.round(value);
   return rounded >= 1 ? rounded : null;
+}
+
+function countLowOutliers(book: readonly PricingListing[], percent: number): number {
+  // Start at two listings because overpricing only costs time while underpricing loses plat.
+  // Two trolls in a book of three control the median, so the sales check handles that case.
+  if (book.length < 2 || !Number.isFinite(percent) || percent <= 0) return 0;
+
+  const size = Math.min(10, book.length);
+  const middle = Math.floor(size / 2);
+  const upper = listingUnitPrice(book[middle]);
+  const median = size % 2 === 0 ? (listingUnitPrice(book[middle - 1]) + upper) / 2 : upper;
+  const floor = median * (1 - Math.min(percent, 99) / 100);
+  const firstKept = book.findIndex((listing) => listingUnitPrice(listing) >= floor);
+  return firstKept < 0 ? 0 : firstKept;
 }
 
 function round2(value: number): number {
@@ -183,17 +205,24 @@ export function suggestPrice(
   ctx: PricingContext,
   rule: DampingRule = DEFAULT_DAMPING_RULE,
 ): PriceSuggestion {
-  const book = competition(ctx);
+  const sorted = competition(ctx);
+  const ignored = countLowOutliers(sorted, rule.outlierPercent);
+  const book = ignored ? sorted.slice(ignored) : sorted;
   const perTrade = normalizePerTrade(ctx.ownPerTrade);
   const listPrice = (unitValue: number): number | null => clampPrice(unitValue * perTrade);
   const cheapest = book.length > 0 ? listingUnitPrice(book[0]) : null;
+  const inputs: PriceSuggestionInputs = { listingsConsidered: book.length, cheapest };
+  if (ignored) {
+    inputs.outliersIgnored = ignored;
+    inputs.lowestIgnored = listingUnitPrice(sorted[0]);
+  }
 
   if (config.id === "manual") {
     return {
       strategyId: "manual",
       price: null,
       confidence: 0,
-      inputs: { listingsConsidered: book.length, cheapest },
+      inputs,
     };
   }
 
@@ -205,14 +234,13 @@ export function suggestPrice(
       strategyId: "target-margin",
       price,
       confidence: price == null ? 0 : overpriced ? 0.3 : 0.6,
-      inputs: { listingsConsidered: book.length, cheapest, costPlat: config.costPlat },
+      inputs: { ...inputs, costPlat: config.costPlat },
     };
   }
 
   if (config.id === "median-48h" || config.id === "median-90d") {
     const reference = ctx.median ?? null;
     const offset = Number.isFinite(config.offsetPlat) ? Math.round(config.offsetPlat) : 0;
-    const inputs: PriceSuggestionInputs = { listingsConsidered: book.length, cheapest };
     if (!reference) return { strategyId: config.id, price: null, confidence: 0, inputs };
     inputs.median = round2(reference.median);
     if (reference.days != null) inputs.medianDays = reference.days;
@@ -232,7 +260,7 @@ export function suggestPrice(
       strategyId: config.id,
       price: null,
       confidence: 0,
-      inputs: { listingsConsidered: 0, cheapest: null },
+      inputs,
     };
   }
 
@@ -243,7 +271,7 @@ export function suggestPrice(
         strategyId: config.id,
         price: listPrice(cheapest),
         confidence: marketConfidence(book.length),
-        inputs: { listingsConsidered: book.length, cheapest },
+        inputs,
       };
       break;
     case "cheapest-minus-one":
@@ -251,7 +279,7 @@ export function suggestPrice(
         strategyId: config.id,
         price: listPrice(Math.max(1, cheapest - 1)),
         confidence: marketConfidence(book.length),
-        inputs: { listingsConsidered: book.length, cheapest },
+        inputs,
       };
       break;
     case "percent-offset":
@@ -259,7 +287,7 @@ export function suggestPrice(
         strategyId: config.id,
         price: listPrice(cheapest * (1 + config.percent / 100)),
         confidence: marketConfidence(book.length),
-        inputs: { listingsConsidered: book.length, cheapest },
+        inputs,
       };
       break;
     case "bounded-cheapest-average": {
@@ -272,7 +300,7 @@ export function suggestPrice(
         strategyId: config.id,
         price: listPrice(average),
         confidence: round2(Math.min(1, pool.length / count)),
-        inputs: { listingsConsidered: pool.length, cheapest, average: round2(average) },
+        inputs: { ...inputs, listingsConsidered: pool.length, average: round2(average) },
       };
       break;
     }

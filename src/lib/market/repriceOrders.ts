@@ -4,6 +4,7 @@ import {
   suggestPrice,
   type DampingRule,
   type MedianReference,
+  type PriceSuggestion,
   type PricingListing,
   type StrategyConfig,
 } from "../tradeWorkbench/pricingStrategies.js";
@@ -19,6 +20,7 @@ export interface RepriceRow {
   currentPrice: number;
   sellBook: readonly PricingListing[] | null;
   nextPrice: number | null;
+  suggestionInputs: PriceSuggestion["inputs"] | null;
   skipReason: RepriceSkipReason | null;
   selected: boolean;
 }
@@ -43,6 +45,7 @@ export function buildRepriceRows(
       currentPrice: order.platinum,
       sellBook: null,
       nextPrice: null,
+      suggestionInputs: null,
       skipReason: null,
       selected: true,
     });
@@ -58,9 +61,11 @@ export function priceRepriceRow(
   median: MedianReference | null = null,
 ): RepriceRow {
   if (row.order.orderType !== "sell") {
-    return { ...row, nextPrice: null, skipReason: "not-sell" };
+    return { ...row, nextPrice: null, suggestionInputs: null, skipReason: "not-sell" };
   }
-  if (!row.sellBook) return { ...row, nextPrice: null, skipReason: "no-book" };
+  if (!row.sellBook) {
+    return { ...row, nextPrice: null, suggestionInputs: null, skipReason: "no-book" };
+  }
 
   const suggestion = suggestPrice(
     config,
@@ -73,11 +78,13 @@ export function priceRepriceRow(
     },
     rule,
   );
-  if (suggestion.price === null) return { ...row, nextPrice: null, skipReason: "no-price" };
-  if (suggestion.price === row.currentPrice) {
-    return { ...row, nextPrice: suggestion.price, skipReason: "unchanged" };
-  }
-  return { ...row, nextPrice: suggestion.price, skipReason: null };
+  const priced = {
+    ...row,
+    nextPrice: suggestion.price,
+    suggestionInputs: suggestion.inputs,
+  };
+  if (priced.nextPrice === null) return { ...priced, skipReason: "no-price" };
+  return { ...priced, skipReason: priced.nextPrice === row.currentPrice ? "unchanged" : null };
 }
 
 export function repriceRowsToSend(rows: readonly RepriceRow[]): RepriceRow[] {

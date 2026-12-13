@@ -19,7 +19,7 @@ import {
   launchElectronTestHarness,
   type ElectronTestHarness,
 } from "./electronTestHarness";
-import { stubWfmPublicGet } from "./wfmPublicStub";
+import { patchWfmPublicFixture, stubWfmPublicGet } from "./wfmPublicStub";
 
 // Ids must satisfy the IPC validator's 24-hex WFM ObjectId shape.
 function fixtureId(index: number): string {
@@ -392,6 +392,26 @@ test.describe("Market reprice through production IPC", () => {
       await expect(row.locator('input[type="number"]').nth(1)).toHaveValue(String(price));
     }
   }
+
+  test("shows the ignored low listing alongside the next price", async () => {
+    await patchWfmPublicFixture(harness.app, {
+      orders: [1, 50, 52, 55, 60].map((platinum) => ({
+        type: "sell",
+        platinum,
+        quantity: 10,
+        user: { ingameName: `Fixture Rival ${platinum}`, status: "ingame" },
+      })),
+    });
+
+    const page = harness.page;
+    const modal = await openPricedModal();
+    const row = modal.locator(`[data-reprice-row="${fixtureId(0)}"]`);
+    await expect(row.getByText("ignored 1 listing at 1p", { exact: true })).toBeVisible();
+    await expect(row.locator(":scope > :nth-child(4)")).toHaveText("50");
+    await expect(row.locator(":scope > :nth-child(5)")).toHaveText("ignored 1 listing at 1p");
+    await row.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath("reprice-ignored-row.png") });
+  });
 
   test("Apply reconciles partial success and retries only the failed listing when selected", async () => {
     await setMode("partial");

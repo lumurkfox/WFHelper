@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildSafetyContext, safeToList } from "../../../../src/lib/inventory/safetyRules.js";
 import {
   acknowledgeRowOverride,
+  acknowledgeSalesFloor,
   applyStrategy,
   attachExistingOrders,
   attachMarketData,
@@ -12,18 +13,26 @@ import {
   buildSelectedQueueRows,
   buildSelectionSafetyContext,
   captureSafetySnapshot,
+  clearSalesFloorAcknowledgement,
+  DEFAULT_SALES_FLOOR_PERCENT,
   dropStaleMarketData,
   mergeQueueRows,
   effectivePrice,
   eligibleSelectionKeys,
   filterQueueRows,
+  heldSelectedRows,
   loadQueueMarketData,
   planTotals,
+  pricingLoadsPending,
   relicSubtypeFor,
   resolveQueueSlug,
+  rowBelowSalesFloor,
+  rowHeldBySalesFloor,
   rowNeedsOverride,
   rowSafetyKey,
+  rowSalesFloorUnchecked,
   rowWarnings,
+  rowsMissingSalesReference,
   rowsNeedingMarketData,
   selectionKeyFor,
   setRowQuantity,
@@ -549,6 +558,123 @@ describe("workbench queue merge across a reopen", () => {
   });
 });
 
+describe("sales floor", () => {
+  function suggested(price: number, row = pricedRows(1)[0]): WorkbenchQueueRow {
+    const withBook = attachMarketData(row, sellBook(price), null, []);
+    return applyStrategy(
+      { ...withBook, manualPrice: null, salesMedian48h: 100 },
+      { id: "match-cheapest" },
+      null,
+    );
+  }
+
+  it("waits for sales prices even when no median strategy is loading", () => {
+    expect(pricingLoadsPending(0, 2)).toBe(true);
+    expect(pricingLoadsPending(0, 1)).toBe(true);
+    expect(pricingLoadsPending(1, 0)).toBe(true);
+    expect(pricingLoadsPending(0, 0)).toBe(false);
+  });
+
+  it("flags a finished sales check without a reference and keeps the row executable", () => {
+    const row = suggested(20);
+    const missing = { ...row, salesMedian48h: null };
+    expect(rowSalesFloorUnchecked(missing, DEFAULT_SALES_FLOOR_PERCENT, false)).toBe(true);
+    expect(rowSalesFloorUnchecked(missing, DEFAULT_SALES_FLOOR_PERCENT, true)).toBe(false);
+    expect(rowSalesFloorUnchecked(row, DEFAULT_SALES_FLOOR_PERCENT, false)).toBe(false);
+    expect(rowSalesFloorUnchecked(missing, 0, false)).toBe(false);
+    expect(
+      rowSalesFloorUnchecked({ ...missing, manualPrice: 20 }, DEFAULT_SALES_FLOOR_PERCENT, false),
+    ).toBe(false);
+    expect(
+      rowSalesFloorUnchecked({ ...missing, suggestion: null }, DEFAULT_SALES_FLOOR_PERCENT, false),
+    ).toBe(false);
+    expect(heldSelectedRows([missing])).toEqual([]);
+    expect(buildPlanFromRows([missing], 1).plan.rows).toHaveLength(1);
+  });
+
+  it("holds only the cheap suggestion and leaves the rest of the run executable", () => {
+    const [first, second] = pricedRows(2);
+    const cheap = suggested(20, first);
+    const normal = suggested(80, second);
+    const rows = [cheap, normal];
+    expect(rowWarnings(cheap)).toContain("below-sales");
+    expect(heldSelectedRows(rows)).toEqual([cheap]);
+    expect(unpricedSelectedRows(rows)).toEqual([]);
+    expect(buildPlanFromRows(rows, 1).plan.rows).toMatchObject([{ rowId: "r1", platinum: 80 }]);
+    expect(planTotals(rows)).toEqual({
+      rows: 1,
+      units: normal.quantity,
+      platinum: 80 * normal.quantity,
+    });
+
+    const confirmed = acknowledgeSalesFloor(cheap);
+    expect(confirmed.salesFloorAcknowledgedPrice).toBe(20);
+    expect(rowBelowSalesFloor(confirmed)).toBe(true);
+    expect(rowWarnings(confirmed)).not.toContain("below-sales");
+    expect(buildPlanFromRows([confirmed, normal], 1).plan.rows).toHaveLength(2);
+    expect(planTotals([confirmed, normal]).rows).toBe(2);
+    expect(rowHeldBySalesFloor(clearSalesFloorAcknowledgement(confirmed))).toBe(true);
+  });
+
+  it("keeps confirmation across a merge but requires it again after repricing", () => {
+    const confirmed = acknowledgeSalesFloor(suggested(20));
+    const [merged] = mergeQueueRows([confirmed], pricedRows(1));
+    expect(merged.salesMedian48h).toBe(100);
+    expect(merged.salesFloorAcknowledgedPrice).toBe(20);
+    const repriced = applyStrategy(merged, { id: "cheapest-minus-one" }, null);
+    expect(repriced.salesFloorAcknowledgedPrice).toBeNull();
+    expect(rowHeldBySalesFloor(repriced)).toBe(true);
+    const changed = { ...merged, suggestion: repriced.suggestion };
+    expect(rowHeldBySalesFloor(changed)).toBe(true);
+    expect(mergeQueueRows([changed], pricedRows(1))[0].salesFloorAcknowledgedPrice).toBeNull();
+    const [stale] = dropStaleMarketData([merged]);
+    expect(stale.salesMedian48h).toBeNull();
+    expect(stale.salesFloorAcknowledgedPrice).toBeNull();
+  });
+
+  it("exempts manual prices and existing order fallbacks", () => {
+    const row = suggested(20);
+    const manual = { ...row, manualPrice: 20 };
+    expect(rowHeldBySalesFloor(manual)).toBe(false);
+    expect(acknowledgeSalesFloor(manual)).toBe(manual);
+    const [fallback] = attachExistingOrders(
+      [{ ...row, suggestion: null }],
+      [makeOrder({ itemUrlName: row.slug })],
+    );
+    expect(effectivePrice(fallback)).toBe(30);
+    expect(rowHeldBySalesFloor(fallback)).toBe(false);
+  });
+
+  it("compares unit prices strictly below the configured percentage", () => {
+    const row = suggested(60);
+    expect(DEFAULT_SALES_FLOOR_PERCENT).toBe(60);
+    expect(rowHeldBySalesFloor(row)).toBe(false);
+    expect(rowHeldBySalesFloor(row, 70)).toBe(true);
+    expect(rowHeldBySalesFloor(acknowledgeSalesFloor(row, 70), 70)).toBe(false);
+    const [bundle] = attachExistingOrders(
+      [row],
+      [makeOrder({ itemUrlName: row.slug, perTrade: 3 })],
+    );
+    expect(rowHeldBySalesFloor(bundle)).toBe(true);
+    expect(heldSelectedRows([{ ...bundle, selected: false }, setRowQuantity(bundle, 0)])).toEqual(
+      [],
+    );
+  });
+
+  it("ignores missing or invalid medians and allows disabling the floor", () => {
+    const row = suggested(20);
+    for (const salesMedian48h of [null, 0, -1, NaN, Infinity]) {
+      expect(rowHeldBySalesFloor({ ...row, salesMedian48h })).toBe(false);
+    }
+    for (const percent of [0, -1, NaN, Infinity]) {
+      expect(heldSelectedRows([row], percent)).toEqual([]);
+      expect(rowWarnings(row, percent)).not.toContain("below-sales");
+      expect(buildPlanFromRows([row], 1, [], percent).plan.rows).toHaveLength(1);
+      expect(planTotals([row], percent).rows).toBe(1);
+    }
+  });
+});
+
 describe("pricing gate and own-order join", () => {
   function priced(strategy: Parameters<typeof applyStrategy>[1]): WorkbenchQueueRow {
     const rows = buildQueueRows(
@@ -897,6 +1023,22 @@ describe("workbench queue filtering", () => {
 });
 
 describe("workbench market loading", () => {
+  it("retries only supplied rows with a book, no sales reference, and no pending load", () => {
+    const [missing, loading, priced, noBook, unselected] = pricedRows(5);
+    const book = sellBook(10);
+    const targets = rowsMissingSalesReference(
+      [
+        { ...missing, sellBook: book },
+        { ...loading, sellBook: book },
+        { ...priced, sellBook: book, salesMedian48h: 12 },
+        noBook,
+        { ...unselected, sellBook: book, selected: false },
+      ],
+      (row) => row.rowId === loading.rowId,
+    );
+    expect(targets.map((row) => row.rowId)).toEqual([missing.rowId, unselected.rowId]);
+  });
+
   it("targets every selected row that has no order book, with no slice", () => {
     const rows = pricedRows(134);
     const targets = rowsNeedingMarketData([

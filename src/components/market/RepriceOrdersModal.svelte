@@ -4,7 +4,7 @@
   import { invoke, tradeInvoke } from "../../lib/ipc.js";
   import { fetchRowBook } from "../../lib/tradeWorkbench/rowBook.js";
   import { loadQueueMarketData } from "../../lib/tradeWorkbench/queueModel.js";
-  import { STRATEGY_KEYS } from "../../lib/tradeWorkbench/strategyLabels.js";
+  import { ignoredListingsLabel, STRATEGY_KEYS } from "../../lib/tradeWorkbench/strategyLabels.js";
   import {
     DEFAULT_DAMPING_RULE,
     isMedianStrategy,
@@ -402,6 +402,7 @@
           <span>{$tr("common.details")}</span>
         </div>
         {#each shownRows as row (row.rowId)}
+          {@const ignored = row.suggestionInputs && ignoredListingsLabel(row.suggestionInputs, $tr)}
           <div
             class="grid grid-cols-[1.5rem_1fr_5rem_5rem_12rem] items-center gap-2 border-t
                    border-border py-1"
@@ -419,9 +420,14 @@
             <span class="text-right tabular-nums">
               {row.nextPrice === null ? "-" : row.nextPrice}
             </span>
-            <span class="text-xs text-text-muted">
-              {row.skipReason ? $tr(SKIP_KEYS[row.skipReason]) : ""}
-            </span>
+            <div class="text-xs text-text-muted">
+              {#if row.skipReason}
+                <div>{$tr(SKIP_KEYS[row.skipReason])}</div>
+              {/if}
+              {#if ignored}
+                <div>{ignored}</div>
+              {/if}
+            </div>
           </div>
         {/each}
       </div>

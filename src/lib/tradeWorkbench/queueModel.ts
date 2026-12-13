@@ -42,10 +42,17 @@ import type { ItemDbEntry, MasteryData, ParsedItem } from "../../types/inventory
 import type { WfmItemsLookup } from "../../types/ipc.js";
 import type { WfmOrder } from "../../types/market.js";
 
+export const DEFAULT_SALES_FLOOR_PERCENT = 60;
+
+export function pricingLoadsPending(medianLoads: number, salesLoads: number): boolean {
+  return medianLoads > 0 || salesLoads > 0;
+}
+
 export type WorkbenchQueueWarning =
   | "no-listing-data"
   | "low-liquidity"
   | "no-price"
+  | "below-sales"
   | "override-needed"
   | "fully-protected";
 
@@ -72,6 +79,9 @@ export interface WorkbenchQueueRow {
   existingOrder: { id: string; platinum: number; quantity: number; perTrade: number } | null;
   market: WorkbenchMarketInfo | null;
   sellBook: readonly PricingListing[] | null;
+  /** 48h volume-weighted average sale price per unit; the price source calls it median. */
+  salesMedian48h: number | null;
+  salesFloorAcknowledgedPrice: number | null;
   suggestion: PriceSuggestion | null;
   manualPrice: number | null;
 }
@@ -202,6 +212,8 @@ export function buildQueueRows(
       existingOrder: null,
       market: null,
       sellBook: null,
+      salesMedian48h: null,
+      salesFloorAcknowledgedPrice: null,
       suggestion: null,
       manualPrice: null,
     });
@@ -253,6 +265,11 @@ function carryQueueRow(prior: WorkbenchQueueRow, fresh: WorkbenchQueueRow): Work
       selected: prior.selected,
       market: prior.market,
       sellBook: prior.sellBook,
+      salesMedian48h: prior.salesMedian48h,
+      salesFloorAcknowledgedPrice:
+        prior.salesFloorAcknowledgedPrice === effectivePrice(prior)
+          ? prior.salesFloorAcknowledgedPrice
+          : null,
       suggestion: prior.suggestion,
       manualPrice: prior.manualPrice,
       overrideAcknowledged: false,
@@ -290,7 +307,14 @@ export function mergeQueueRows(
 export function dropStaleMarketData(
   rows: readonly WorkbenchQueueRow[],
 ): readonly WorkbenchQueueRow[] {
-  return rows.map((row) => ({ ...row, sellBook: null, market: null, suggestion: null }));
+  return rows.map((row) => ({
+    ...row,
+    sellBook: null,
+    market: null,
+    salesMedian48h: null,
+    salesFloorAcknowledgedPrice: null,
+    suggestion: null,
+  }));
 }
 
 /** Relic refinements share one slug and carry no rank, so without the subtype
@@ -353,6 +377,13 @@ export function attachMarketData(
 
 export function rowsNeedingMarketData(rows: readonly WorkbenchQueueRow[]): WorkbenchQueueRow[] {
   return rows.filter((row) => row.selected && !row.sellBook);
+}
+
+export function rowsMissingSalesReference(
+  rows: readonly WorkbenchQueueRow[],
+  isLoading: (row: WorkbenchQueueRow) => boolean,
+): WorkbenchQueueRow[] {
+  return rows.filter((row) => row.sellBook && row.salesMedian48h == null && !isLoading(row));
 }
 
 interface QueueMarketBook {
@@ -425,7 +456,7 @@ export function applyStrategy(
   damping?: DampingRule,
   median: MedianReference | null = null,
 ): WorkbenchQueueRow {
-  if (!row.sellBook) return { ...row, suggestion: null };
+  if (!row.sellBook) return { ...clearSalesFloorAcknowledgement(row), suggestion: null };
   const suggestion = suggestPrice(
     config,
     {
@@ -437,7 +468,10 @@ export function applyStrategy(
     },
     damping,
   );
-  return { ...row, suggestion };
+  const next = { ...row, suggestion };
+  return next.salesFloorAcknowledgedPrice === effectivePrice(next)
+    ? next
+    : clearSalesFloorAcknowledgement(next);
 }
 
 /** Crossing the safe count clears any previous acknowledgement, so protection has
@@ -466,6 +500,56 @@ export function effectivePrice(row: WorkbenchQueueRow): number | null {
   if (row.manualPrice != null) return row.manualPrice;
   if (row.suggestion?.price != null) return row.suggestion.price;
   return row.existingOrder?.platinum ?? null;
+}
+
+export function rowBelowSalesFloor(
+  row: WorkbenchQueueRow,
+  floorPercent = DEFAULT_SALES_FLOOR_PERCENT,
+): boolean {
+  const price = row.suggestion?.price;
+  const median = row.salesMedian48h;
+  if (row.manualPrice != null || price == null || median == null) return false;
+  if (!Number.isFinite(median) || median <= 0) return false;
+  if (!Number.isFinite(floorPercent) || floorPercent <= 0) return false;
+  const perTrade = normalizePerTrade(row.existingOrder?.perTrade ?? 1);
+  return price / perTrade < (median * floorPercent) / 100;
+}
+
+export function rowHeldBySalesFloor(
+  row: WorkbenchQueueRow,
+  floorPercent = DEFAULT_SALES_FLOOR_PERCENT,
+): boolean {
+  return (
+    rowBelowSalesFloor(row, floorPercent) && row.salesFloorAcknowledgedPrice !== effectivePrice(row)
+  );
+}
+
+export function rowSalesFloorUnchecked(
+  row: WorkbenchQueueRow,
+  floorPercent: number,
+  salesLoading: boolean,
+): boolean {
+  return (
+    Number.isFinite(floorPercent) &&
+    floorPercent > 0 &&
+    row.manualPrice == null &&
+    row.suggestion?.price != null &&
+    row.salesMedian48h == null &&
+    !salesLoading
+  );
+}
+
+export function acknowledgeSalesFloor(
+  row: WorkbenchQueueRow,
+  floorPercent = DEFAULT_SALES_FLOOR_PERCENT,
+): WorkbenchQueueRow {
+  if (!rowBelowSalesFloor(row, floorPercent)) return row;
+  return { ...row, salesFloorAcknowledgedPrice: effectivePrice(row) };
+}
+
+export function clearSalesFloorAcknowledgement(row: WorkbenchQueueRow): WorkbenchQueueRow {
+  if (row.salesFloorAcknowledgedPrice == null) return row;
+  return { ...row, salesFloorAcknowledgedPrice: null };
 }
 
 export type QueueListedFilter = "all" | "unlisted" | "listed";
@@ -517,12 +601,16 @@ export function unpricedHiddenCount(
   ).length;
 }
 
-export function rowWarnings(row: WorkbenchQueueRow): WorkbenchQueueWarning[] {
+export function rowWarnings(
+  row: WorkbenchQueueRow,
+  salesFloorPercent = DEFAULT_SALES_FLOOR_PERCENT,
+): WorkbenchQueueWarning[] {
   const warnings: WorkbenchQueueWarning[] = [];
   if (row.verdict.safe === 0 && !row.overrideAcknowledged) warnings.push("fully-protected");
   if (!row.sellBook) warnings.push("no-listing-data");
   else if ((row.market?.activeSellers ?? 0) < 3) warnings.push("low-liquidity");
   if (effectivePrice(row) == null) warnings.push("no-price");
+  if (rowHeldBySalesFloor(row, salesFloorPercent)) warnings.push("below-sales");
   if (rowNeedsOverride(row) && !row.overrideAcknowledged) warnings.push("override-needed");
   return warnings;
 }
@@ -539,12 +627,25 @@ export function unpricedSelectedRows(rows: readonly WorkbenchQueueRow[]): Workbe
   return rows.filter((row) => row.selected && row.quantity > 0 && effectivePrice(row) == null);
 }
 
-function executableRows(rows: readonly WorkbenchQueueRow[]): WorkbenchQueueRow[] {
+export function heldSelectedRows(
+  rows: readonly WorkbenchQueueRow[],
+  salesFloorPercent = DEFAULT_SALES_FLOOR_PERCENT,
+): WorkbenchQueueRow[] {
+  return rows.filter(
+    (row) => row.selected && row.quantity > 0 && rowHeldBySalesFloor(row, salesFloorPercent),
+  );
+}
+
+function executableRows(
+  rows: readonly WorkbenchQueueRow[],
+  salesFloorPercent: number,
+): WorkbenchQueueRow[] {
   return rows.filter(
     (row) =>
       row.selected &&
       row.quantity > 0 &&
       effectivePrice(row) != null &&
+      !rowHeldBySalesFloor(row, salesFloorPercent) &&
       (!rowNeedsOverride(row) || row.overrideAcknowledged),
   );
 }
@@ -562,8 +663,9 @@ export function buildPlanFromRows(
   rows: readonly WorkbenchQueueRow[],
   now: number,
   myOrders: readonly WfmOrder[] = [],
+  salesFloorPercent = DEFAULT_SALES_FLOOR_PERCENT,
 ): WorkbenchPlanBuild {
-  const eligible = executableRows(rows);
+  const eligible = executableRows(rows, salesFloorPercent);
   const planRows: WorkbenchPlanRow[] = eligible.map((row) => {
     const price = effectivePrice(row) as number;
     const planRow: WorkbenchPlanRow = {
@@ -622,8 +724,11 @@ interface WorkbenchTotals {
   platinum: number;
 }
 
-export function planTotals(rows: readonly WorkbenchQueueRow[]): WorkbenchTotals {
-  const eligible = executableRows(rows);
+export function planTotals(
+  rows: readonly WorkbenchQueueRow[],
+  salesFloorPercent = DEFAULT_SALES_FLOOR_PERCENT,
+): WorkbenchTotals {
+  const eligible = executableRows(rows, salesFloorPercent);
   return {
     rows: eligible.length,
     units: eligible.reduce((sum, row) => sum + row.quantity, 0),
