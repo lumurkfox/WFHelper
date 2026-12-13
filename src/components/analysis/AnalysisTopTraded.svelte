@@ -11,6 +11,8 @@
   import { formatPlat } from "../../lib/stats/tradeAnalytics.js";
   import { formatWfmAssetUrl, titleFromSlug } from "../../../config/shared/wfm.js";
   import type { AnalyticsItemLink } from "../../lib/stats/analyticsItemLink.js";
+  import { topTradedIconFallback } from "../../lib/stats/topTradedIcon.js";
+  import { itemDb } from "../../stores/data.js";
 
   interface Props {
     itemLink: AnalyticsItemLink;
@@ -148,6 +150,7 @@
             >
               <ItemImage
                 src={formatWfmAssetUrl(row.thumb)}
+                fallbackSrc={topTradedIconFallback(link, $itemDb)}
                 alt={label}
                 cls="max-h-6 max-w-6 object-contain"
               />

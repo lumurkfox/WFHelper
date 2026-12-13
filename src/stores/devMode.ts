@@ -1,4 +1,4 @@
-import { readable, writable } from "svelte/store";
+import { get, readable, writable } from "svelte/store";
 
 import { invoke } from "../lib/ipc.js";
 
@@ -20,4 +20,13 @@ export const placeholderIcons = writable<ReadonlySet<string>>(new Set());
 export function reportPlaceholderIcon(name: string): void {
   if (!devModeActive) return;
   placeholderIcons.update((set) => (set.has(name) ? set : new Set(set).add(name)));
+}
+
+export function clearPlaceholderIcon(name: string): void {
+  const current = get(placeholderIcons);
+  if (!current.has(name)) return;
+
+  const next = new Set(current);
+  next.delete(name);
+  placeholderIcons.set(next);
 }

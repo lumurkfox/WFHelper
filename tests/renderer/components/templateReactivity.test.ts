@@ -158,3 +158,49 @@ describe("template expressions keep their state dependency textual", () => {
     }
   });
 });
+
+describe("ItemImage fallback wiring", () => {
+  it("tracks late fallbacks and stops trying a fallback once its error handler records it", () => {
+    const generated = compileComponent("src/components/ItemImage.svelte");
+    expect(reactiveDependenciesFor(generated, "shouldRetryItemImageFallback")).toEqual([
+      expect.arrayContaining(["failed", "src", "secondSrc", "lastFailedFallback"]),
+    ]);
+    expect(generated).toMatch(
+      /shouldRetryItemImageFallback\(\$\.get\(failed\), src\(\), \$\.get\(secondSrc\), \$\.get\(lastFailedFallback\)\)\) \{\s*\$\.set\(useFallbackSrc, true\);\s*\$\.set\(failed, false\);/,
+    );
+    expect(generated).toMatch(/\$\.event\(['"]error['"], \w+, onError\)/);
+    expect(generated).toMatch(
+      /if \(\$\.get\(useFallbackSrc\)\) \$\.set\(lastFailedFallback, \$\.get\(secondSrc\)\);\s*\$\.set\(failed, true\);/,
+    );
+    expect(generated).toMatch(
+      /if \(\$\.get\(effectiveSrc\) && !\$\.get\(failed\)\) \$\$render\(consequent\);\s*else \$\$render\(alternate, -1\);/,
+    );
+  });
+
+  it("resets the failed URL and image state when src changes", () => {
+    const generated = compileComponent("src/components/ItemImage.svelte");
+    expect(reactiveDependenciesFor(generated, "lastSrc")).toEqual([
+      expect.arrayContaining(["src", "lastSrc"]),
+    ]);
+    const reset = generated.match(/if \(src\(\) !== \$\.get\(lastSrc\)\) \{([^}]+)\}/)?.[1];
+    expect(reset).toContain("$.set(lastSrc, src());");
+    expect(reset).toContain("$.set(lastFailedFallback, null);");
+    expect(reset).toContain("$.set(failed, false);");
+    expect(reset).toContain("$.set(useFallbackSrc, false);");
+  });
+
+  it("selects the fallback for the image when there is no first source", () => {
+    const generated = compileComponent("src/components/ItemImage.svelte");
+    expect(reactiveDependenciesFor(generated, "shouldStartWithItemImageFallback")).toEqual([
+      expect.arrayContaining(["firstSrc", "secondSrc", "failed", "useFallbackSrc"]),
+    ]);
+    expect(generated).toContain("$.set(firstSrc, itemImageFirstSource(src(), alt()));");
+    expect(generated).toMatch(
+      /if \(shouldStartWithItemImageFallback\(\$\.get\(firstSrc\), \$\.get\(secondSrc\), \$\.get\(failed\), \$\.get\(useFallbackSrc\)\) \|\| shouldRetryItemImageFallback/,
+    );
+    expect(generated).toMatch(
+      /\$\.set\(effectiveSrc, \$\.get\(useFallbackSrc\)\s*\? \$\.get\(secondSrc\)/,
+    );
+    expect(generated).toMatch(/\$\.set_attribute\(\w+, ['"]src['"], \$\.get\(effectiveSrc\)\)/);
+  });
+});

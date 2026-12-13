@@ -75,8 +75,15 @@ describe("inventoryCardShowsPlaceholder", () => {
     expect(inventoryCardShowsPlaceholder(item, new Set())).toBe(false);
   });
 
-  it("flags an item without art", () => {
+  it("accepts DE art as a fallback when the display image URL is null", () => {
+    const item = { ...makeItem(), displayImageUrl: null };
+    expect(inventoryCardImage(item).fallbackSrc).toBe(item.imageUrl);
+    expect(inventoryCardShowsPlaceholder(item, new Set())).toBe(false);
+  });
+
+  it("flags a non-Forma item when both image URLs are null", () => {
     const item = makeItem({ marketThumb: null, imageUrl: null });
+    expect(item.displayImageUrl).toBeNull();
     expect(inventoryCardShowsPlaceholder(item, new Set())).toBe(true);
   });
 
