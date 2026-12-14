@@ -2815,5 +2815,16 @@
   "missions.comparedWith": "{time} 인벤토리와 비교",
   "missions.column.plat": "플",
   "missions.platValueHint": "받은 모든 아이템의 warframe.market 가격 합계",
-  "missions.ducatValueHint": "받은 모든 아이템의 두캇 가치 합계"
+  "missions.ducatValueHint": "받은 모든 아이템의 두캇 가치 합계",
+  "world.bountyAlertOn": "이 의뢰가 나오면 알림 받기",
+  "world.bountyAlertOff": "이 의뢰 알림 끄기",
+  "world.bountyWatchedUp": "{count}개 관심",
+  "world.bountyAlertHint": "의뢰 옆의 종을 누르면 로테이션에 다시 나올 때마다 알림을 받습니다.",
+  "settings.bountyAlertsTitle": "의뢰 알림",
+  "settings.bountyAlertsDesc": "관심 의뢰가 로테이션에 나오면 데스크톱 알림을 받습니다. 월드 > 의뢰에서 의뢰 옆의 종으로 추가하세요.",
+  "settings.bountyNoRules": "관심 의뢰가 아직 없습니다.",
+  "settings.bountyRemoveAlert": "이 의뢰 관심 해제",
+  "settings.bountyAlertsMuted": "월드 상태 데스크톱 알림이 꺼져 있어 의뢰 알림이 표시되지 않습니다.",
+  "settings.bountyAlertsWebhookOnly": "월드 상태 데스크톱 알림이 꺼져 있어 의뢰 알림은 웹훅으로만 전송됩니다.",
+  "world.bountyAlertSaveFailed": "의뢰 알림을 저장하지 못했습니다. 다시 시도하세요."
 }

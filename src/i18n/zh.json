@@ -3034,5 +3034,16 @@
   "missions.comparedWith": "对比的是 {time} 的库存",
   "missions.column.plat": "白金",
   "missions.platValueHint": "所有获得物品的 warframe.market 价格总和",
-  "missions.ducatValueHint": "所有获得物品的杜卡德金币价值总和"
+  "missions.ducatValueHint": "所有获得物品的杜卡德金币价值总和",
+  "world.bountyAlertOn": "此赏金出现时通知我",
+  "world.bountyAlertOff": "不再通知此赏金",
+  "world.bountyWatchedUp": "关注中 {count}",
+  "world.bountyAlertHint": "点击赏金旁的铃铛，轮换再次出现该赏金时会通知你。",
+  "settings.bountyAlertsTitle": "赏金提醒",
+  "settings.bountyAlertsDesc": "关注的赏金出现在轮换中时发送桌面通知。在 世界 > 赏金 中点击赏金旁的铃铛即可关注。",
+  "settings.bountyNoRules": "尚未关注任何赏金。",
+  "settings.bountyRemoveAlert": "取消关注此赏金",
+  "settings.bountyAlertsMuted": "世界状态的桌面通知已关闭，赏金提醒不会显示。",
+  "settings.bountyAlertsWebhookOnly": "世界状态的桌面通知已关闭，赏金提醒只会发送到你的 Webhook。",
+  "world.bountyAlertSaveFailed": "无法保存赏金提醒，请重试。"
 }

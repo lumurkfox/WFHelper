@@ -734,7 +734,7 @@ function resolveChallengeInfo(
   challengePath: string,
   allyName?: string,
   dictValue: (key: string) => string | null | undefined = (key) => REGION_TRANSLATION.dict[key],
-): { desc?: string } | null {
+): { desc?: string; name?: string } | null {
   if (!challengePath) return null;
 
   const slug = challengePath.split("/").pop() || "";
@@ -770,8 +770,11 @@ function resolveChallengeInfo(
       const descKey = prefix + candidate + "_Desc";
       const desc = dictValue(descKey);
       if (desc) {
+        // Two challenges can share a description; the name tells them apart.
+        const name = dictValue(prefix + candidate + "_Name");
         return {
           desc: cleanChallengeText(desc, allyName, count),
+          ...(name ? { name: cleanChallengeText(name, allyName, count) } : {}),
         };
       }
     }
@@ -839,10 +842,12 @@ export function parseBountyCycleBounties(data: BountyCycleResponse): unknown[] {
         tierIndex: index,
         standingStages: stages,
         minMR: 0,
+        // The challenge path is the bounty's identity for alerts, text or not.
+        ...(job.challenge ? { challenge: job.challenge } : {}),
         ...(challengeInfo?.desc
           ? {
               challengeDesc: challengeInfo.desc,
-              challenge: job.challenge,
+              ...(challengeInfo.name ? { challengeName: challengeInfo.name } : {}),
               ...(job.ally ? { ally: job.ally } : {}),
             }
           : {}),

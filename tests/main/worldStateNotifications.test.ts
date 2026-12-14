@@ -115,6 +115,7 @@ describe("world state desktop notifications", () => {
     ctx.overlaySettings = {
       ...OVERLAY_SETTINGS_DEFAULTS,
       cycleAlertMinutesBefore: 0,
+      bountyAlerts: [],
       fissureAlerts: [
         {
           id: "axi-capture",
@@ -155,10 +156,133 @@ describe("world state desktop notifications", () => {
     expect(sent[0]?.body).toContain("Marduk (Void)");
   });
 
+  it("rings a watched bounty once when a rotation brings it back", async () => {
+    ctx.overlaySettings = {
+      ...OVERLAY_SETTINGS_DEFAULTS,
+      cycleAlertMinutesBefore: 0,
+      fissureAlerts: [],
+      bountyAlerts: [
+        {
+          id: "safe",
+          syndicateKey: "HexSyndicate",
+          jobKey: "challenge:VaniaSafeCracker",
+          missionType: "Survival",
+        },
+      ],
+    };
+    const sent: Array<{ title: string; body: string }> = [];
+    worldStateIpc.__test__.setDesktopNotificationSender((title, body) => {
+      sent.push({ title, body });
+    });
+    const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+    const board = (expiry: string, challenge: string) => ({
+      fissures: [],
+      bounties: [
+        {
+          syndicate: "The Hex",
+          syndicateKey: "HexSyndicate",
+          expiry,
+          jobs: [
+            {
+              type: "Survival",
+              challenge: `/Lotus/Types/Challenges/Vania/${challenge}`,
+              challengeDesc: "Crack 3 safes",
+              enemyLevels: [95, 100],
+            },
+          ],
+        },
+      ],
+    });
+    vi.spyOn(worldStateParser, "fetchAndParse")
+      // Up at startup: primes only, so opening the app does not ring.
+      .mockResolvedValueOnce(board(at(60), "VaniaSafeCracker"))
+      .mockResolvedValueOnce(board(at(210), "VaniaHighKillHard"))
+      .mockResolvedValueOnce(board(at(360), "VaniaSafeCrackerHard"))
+      // The same rotation polled again rings nothing new.
+      .mockResolvedValueOnce(board(at(360), "VaniaSafeCrackerHard"));
+
+    const handler = registerWorldStateHandler();
+    for (let poll = 0; poll < 4; poll++) {
+      if (poll > 0) worldStateIpc.__test__.expireCache();
+      await handler(makeAuthorizedEvent());
+    }
+
+    expect(sent).toEqual([
+      { title: "Bounty Alert", body: "The Hex: Survival 95-100 - Crack 3 safes" },
+    ]);
+  });
+
+  it("sends a watched bounty to the webhook where native toasts are unsupported", async () => {
+    setPlatform("linux");
+    channels.routes = { native: false, webhook: true };
+    ctx.overlaySettings = {
+      ...OVERLAY_SETTINGS_DEFAULTS,
+      cycleAlertMinutesBefore: 0,
+      fissureAlerts: [],
+      bountyAlerts: [
+        {
+          id: "safe",
+          syndicateKey: "HexSyndicate",
+          jobKey: "challenge:VaniaSafeCracker",
+          missionType: "Survival",
+        },
+      ],
+    };
+    const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+    const board = (expiry: string, challenge: string) => ({
+      fissures: [],
+      bounties: [
+        {
+          syndicate: "The Hex",
+          syndicateKey: "HexSyndicate",
+          expiry,
+          jobs: [
+            {
+              type: "Survival",
+              challenge: `/Lotus/Types/Challenges/Vania/${challenge}`,
+              challengeDesc: "Crack 3 safes",
+              enemyLevels: [95, 100],
+            },
+          ],
+        },
+      ],
+    });
+    vi.spyOn(worldStateParser, "fetchAndParse")
+      .mockResolvedValueOnce(board(at(60), "VaniaHighKillHard"))
+      .mockResolvedValueOnce(board(at(210), "VaniaSafeCracker"));
+    class Unsupported {
+      static isSupported() {
+        return false;
+      }
+    }
+    const handlers = new Map<string, IpcHandler>();
+    worldStateIpc.register({
+      ipcMain: { handle: (channel: string, handler: IpcHandler) => handlers.set(channel, handler) },
+      Notification: Unsupported,
+    });
+    const handler = handlers.get(DB_GET_WORLD_STATE) as IpcHandler;
+    try {
+      await handler(makeAuthorizedEvent());
+      worldStateIpc.__test__.expireCache();
+      await handler(makeAuthorizedEvent());
+    } finally {
+      setPlatform(ORIGINAL_PLATFORM);
+    }
+
+    expect(channels.webhookSends).toEqual([
+      {
+        source: "worldState",
+        title: "Bounty Alert",
+        body: "The Hex: Survival 95-100 - Crack 3 safes",
+      },
+    ]);
+  });
+
   it("alerts a Perita rule once when Coral opens before live node names load", async () => {
     ctx.overlaySettings = {
       ...OVERLAY_SETTINGS_DEFAULTS,
       cycleAlertMinutesBefore: 0,
+      bountyAlerts: [],
       fissureAlerts: [
         { id: "harvest", tier: "any", missionType: "Harvest", steelPath: "any", planet: "Perita" },
       ],
@@ -196,6 +320,7 @@ describe("world state desktop notifications", () => {
     ctx.overlaySettings = {
       ...OVERLAY_SETTINGS_DEFAULTS,
       cycleAlertMinutesBefore: 0,
+      bountyAlerts: [],
       fissureAlerts: [
         { id: "perita", tier: "any", missionType: "any", steelPath: "any", planet: "Perita" },
         { id: "void", tier: "any", missionType: "any", steelPath: "any", planet: "Void" },
@@ -240,6 +365,7 @@ describe("world state desktop notifications", () => {
     ctx.overlaySettings = {
       ...OVERLAY_SETTINGS_DEFAULTS,
       cycleAlertMinutesBefore: 0,
+      bountyAlerts: [],
       fissureAlerts: [
         { id: "any", tier: "any", missionType: "any", steelPath: "any", planet: "any" },
       ],
@@ -288,6 +414,7 @@ describe("world state desktop notifications", () => {
     ctx.overlaySettings = {
       ...OVERLAY_SETTINGS_DEFAULTS,
       cycleAlertMinutesBefore: 0,
+      bountyAlerts: [],
       fissureAlerts: [
         {
           id: "legacy-exterminate",

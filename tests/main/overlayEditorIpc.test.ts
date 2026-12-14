@@ -85,6 +85,7 @@ beforeEach(() => {
   ctx.tradeNotificationWindow = null;
   ctx.overlaySettings = {
     ...OVERLAY_SETTINGS_DEFAULTS,
+    bountyAlerts: [],
     fissureAlerts: [],
     overlayLayouts: {
       planner: {

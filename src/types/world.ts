@@ -80,6 +80,8 @@ interface BountyJob {
   standingStages: number[];
   minMR?: number;
   challengeDesc?: string;
+  /** The challenge's own name, when its description is shared with another. */
+  challengeName?: string;
 }
 
 export interface SyndicateBounty {

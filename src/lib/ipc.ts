@@ -109,6 +109,8 @@ const eventApiMap: Record<
     window.api.onMissionRewardsUpdated(
       cb as (payload: IpcEventMap["mission-rewards-updated"]) => void,
     ),
+  "bounty-alerts-updated": (cb) =>
+    window.api.onBountyAlertsUpdated(cb as (alerts: IpcEventMap["bounty-alerts-updated"]) => void),
   "warframe-ui-scale-updated": (cb) =>
     window.api.onWarframeUiScaleUpdated(
       cb as (scale: IpcEventMap["warframe-ui-scale-updated"]) => void,

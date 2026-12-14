@@ -2933,5 +2933,16 @@
   "missions.comparedWith": "Comparado con tu inventario de {time}",
   "missions.column.plat": "Platino",
   "missions.platValueHint": "La suma de los precios de warframe.market de todo lo recibido",
-  "missions.ducatValueHint": "La suma de los valores en ducados de todo lo recibido"
+  "missions.ducatValueHint": "La suma de los valores en ducados de todo lo recibido",
+  "world.bountyAlertOn": "Avisarme cuando aparezca este contrato",
+  "world.bountyAlertOff": "Dejar de avisarme de este contrato",
+  "world.bountyWatchedUp": "{count} vigilado(s)",
+  "world.bountyAlertHint": "Pulsa la campana de un contrato para recibir un aviso cada vez que una rotación lo traiga de vuelta.",
+  "settings.bountyAlertsTitle": "Alertas de contratos",
+  "settings.bountyAlertsDesc": "Recibe una notificación de escritorio cuando un contrato vigilado entre en rotación. Vigílalo con la campana junto a él en Mundo > Contratos.",
+  "settings.bountyNoRules": "Aún no vigilas ningún contrato.",
+  "settings.bountyRemoveAlert": "Dejar de vigilar este contrato",
+  "settings.bountyAlertsMuted": "Las notificaciones de escritorio del estado del mundo están desactivadas, así que las alertas de contratos no se mostrarán.",
+  "settings.bountyAlertsWebhookOnly": "Las notificaciones de escritorio del estado del mundo están desactivadas, así que las alertas de contratos solo irán a tu webhook.",
+  "world.bountyAlertSaveFailed": "No se pudo guardar la alerta del contrato. Inténtalo de nuevo."
 }

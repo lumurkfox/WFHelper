@@ -41,6 +41,7 @@ vi.mock("../../../src/lib/ipc.js", () => ({
         return Promise.resolve(null);
     }
   },
+  on: () => () => {},
 }));
 
 vi.mock("../../../src/stores/data.js", async () => {

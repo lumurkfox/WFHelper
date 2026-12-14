@@ -145,6 +145,8 @@
   import { relicGroupForUniqueName } from "../lib/relic.js";
   import type { Invasion, SteelPathHonors } from "../types/world.js";
   import FissureAlerts from "../components/settings/FissureAlerts.svelte";
+  import BountyAlertBell from "../components/world/BountyAlertBell.svelte";
+  import { findBountyAlert, watchedBountyCount } from "../lib/world/bountyAlerts.js";
   import CollapsibleSection from "../components/CollapsibleSection.svelte";
   import HeaderTabs from "../components/HeaderTabs.svelte";
   import ArbiSchedule from "../components/world/ArbiSchedule.svelte";
@@ -329,6 +331,7 @@
   $: steelPathHonors = hasSteelPathReward(wd?.steelPath) ? wd.steelPath : null;
 
   $: bounties = buildBountyGroups(wd?.bounties);
+  $: bountyAlerts = $overlaySettings.bountyAlerts ?? [];
   $: bountyColumns = [
     bounties.filter((_, index) => index % 2 === 0),
     bounties.filter((_, index) => index % 2 === 1),
@@ -914,13 +917,18 @@
               collapsed={collapsed.bounties}
               onToggle={() => toggleSection("bounties")}
             >
+              {#if bountyAlerts.length === 0}
+                <p class="m-0 mb-1 text-xs text-text-secondary" data-bounty-alert-hint>
+                  {$tr("world.bountyAlertHint")}
+                </p>
+              {/if}
               <div class="grid grid-cols-1 gap-x-5 gap-y-1 lg:grid-cols-2">
                 {#each bountyColumns as column}
                   <div class="flex min-w-0 flex-col">
                     {#each column as group}
                       <div class="border-b border-border py-1">
                         <button
-                          class="flex w-full items-center gap-1 border-0 bg-transparent py-1 text-left text-inherit cursor-pointer"
+                          class="flex w-full flex-wrap items-center gap-x-1 gap-y-0.5 border-0 bg-transparent py-1 text-left text-inherit cursor-pointer"
                           on:click={() => toggleSection(`bounty-${group.syndicateKey}`)}
                           aria-expanded={!collapsed[`bounty-${group.syndicateKey}`]}
                         >
@@ -935,39 +943,68 @@
                               >{bountyTimers[group.syndicateKey].timeStr}</span
                             >
                           {/if}
-                          <span class="ml-auto text-xs text-text-secondary"
+                          {#if watchedBountyCount(bountyAlerts, group) > 0}
+                            <span
+                              class="ml-auto inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-accent/40 bg-accent/10 px-2 py-px text-xs font-semibold text-accent"
+                              data-bounty-watched-badge
+                              >{$tr("world.bountyWatchedUp", {
+                                count: watchedBountyCount(bountyAlerts, group),
+                              })}</span
+                            >
+                          {/if}
+                          <span
+                            class="text-xs text-text-secondary"
+                            class:ml-auto={watchedBountyCount(bountyAlerts, group) === 0}
                             >{$tr("world.bountiesCount", { count: group.jobs.length })}</span
                           >
                         </button>
                         {#if !collapsed[`bounty-${group.syndicateKey}`]}
                           <div class="flex flex-col pl-4">
                             {#each group.jobs as job, ji}
-                              <button
-                                class="flex w-full items-center gap-2 border-0 bg-transparent px-0 py-1 text-left text-sm text-inherit cursor-pointer hover:bg-surface-hover"
-                                on:click={() => toggleSection(`bounty-${group.syndicateKey}-${ji}`)}
+                              {@const jobLabel = worldLabel(
+                                $worldLabels,
+                                titleCase(job.type),
+                                job.jobType ?? job.type,
+                              )}
+                              <div
+                                class="bounty-row flex w-full items-center gap-1 hover:bg-surface-hover"
+                                class:bounty-row-watched={!!findBountyAlert(
+                                  bountyAlerts,
+                                  group,
+                                  job,
+                                )}
+                                data-bounty-row
                               >
-                                <span
-                                  class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-text-primary"
+                                <button
+                                  class="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent px-0 py-1 text-left text-sm text-inherit cursor-pointer"
+                                  aria-expanded={!!collapsed[`bounty-${group.syndicateKey}-${ji}`]}
+                                  on:click={() =>
+                                    toggleSection(`bounty-${group.syndicateKey}-${ji}`)}
                                 >
-                                  {worldLabel(
-                                    $worldLabels,
-                                    titleCase(job.type),
-                                    job.jobType ?? job.type,
-                                  )}
-                                  {#if job.challengeDesc}
-                                    <span class="text-text-secondary text-[0.92em]">
-                                      - {worldLabel($worldLabels, job.challengeDesc)}</span
-                                    >
-                                  {/if}
-                                </span>
-                                <span
-                                  class="shrink-0 font-display whitespace-nowrap text-accent text-base"
-                                  >{job.enemyLevels[0]}-{job.enemyLevels[1]}</span
-                                >
-                                <WorldToggleIcon
-                                  collapsed={!collapsed[`bounty-${group.syndicateKey}-${ji}`]}
+                                  <span
+                                    class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-text-primary"
+                                  >
+                                    {jobLabel}
+                                    {#if job.challengeDesc}
+                                      <span class="text-text-secondary text-[0.92em]">
+                                        - {worldLabel($worldLabels, job.challengeDesc)}</span
+                                      >
+                                    {/if}
+                                  </span>
+                                  <span
+                                    class="shrink-0 font-display whitespace-nowrap text-accent text-base"
+                                    >{job.enemyLevels[0]}-{job.enemyLevels[1]}</span
+                                  >
+                                  <WorldToggleIcon
+                                    collapsed={!collapsed[`bounty-${group.syndicateKey}-${ji}`]}
+                                  />
+                                </button>
+                                <BountyAlertBell
+                                  {group}
+                                  {job}
+                                  label={`${worldLabel($worldLabels, group.syndicate)} ${jobLabel} ${job.enemyLevels[0]}-${job.enemyLevels[1]}${job.challengeName ? ` ${job.challengeName}` : ""}`}
                                 />
-                              </button>
+                              </div>
                               {#if collapsed[`bounty-${group.syndicateKey}-${ji}`]}
                                 <div class="mb-1 ml-1 border-l-2 border-accent py-1 pl-5">
                                   {#await getBountyRewards(group.syndicateKey, job.enemyLevels, job.standingStages.length, bountyRotation, job.tierIndex)}
@@ -1063,6 +1100,11 @@
 </section>
 
 <style>
+  /* A watched bounty that is up now: an accent edge marks it without a new row. */
+  .bounty-row-watched {
+    box-shadow: inset 2px 0 0 var(--accent);
+    padding-left: 0.4rem;
+  }
   .world-section {
     padding: 0.85rem 0;
     border-top: 1px solid var(--border);

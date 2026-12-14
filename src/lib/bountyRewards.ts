@@ -3,6 +3,7 @@ import { BOUNTY_FALLBACK_ICON_URLS } from "./assetUrls.js";
 import { fetchWithTimeout } from "../../config/shared/fetchWithTimeout.js";
 import { stripQuantityPrefix } from "../../config/shared/quantityPrefix.js";
 import type { ItemDbEntry } from "../types/inventory.js";
+import { canonicalSyndicateKey } from "../../config/shared/bountyAlerts.js";
 
 const DROPS_BASE_URL = "https://drops.warframestat.us/data";
 const BOUNTY_FETCH_TIMEOUT_MS = 15_000;
@@ -63,22 +64,6 @@ const SYNDICATE_FILE: Record<string, string> = {
   HexSyndicate: "hexRewards",
   EntratiLabSyndicate: "entratiLabRewards",
 };
-
-/** Display-name aliases that map to the same internal key */
-const SYNDICATE_ALIASES: Record<string, string> = {
-  Ostrons: "CetusSyndicate",
-  "Solaris United": "SolarisSyndicate",
-  Entrati: "EntratiSyndicate",
-  "The Holdfasts": "ZarimanSyndicate",
-  "The Hex": "HexSyndicate",
-  Cavia: "EntratiLabSyndicate",
-};
-
-/** World-state groups name a syndicate by tag or by display name, and both spell
- *  the same bounty; callers key their own tables off the tag this returns. */
-export function canonicalSyndicateKey(syndicate: string): string {
-  return SYNDICATE_ALIASES[syndicate] ?? syndicate;
-}
 
 function resolveDropsFile(syndicateKey: string): string | undefined {
   return SYNDICATE_FILE[canonicalSyndicateKey(syndicateKey)];

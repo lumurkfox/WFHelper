@@ -1,6 +1,6 @@
 import { get, writable } from "svelte/store";
 import { OVERLAY_SETTINGS_DEFAULTS } from "../../config/runtime/overlaySettings.js";
-import { invoke } from "../lib/ipc.js";
+import { invoke, on } from "../lib/ipc.js";
 import { log } from "../lib/log.js";
 import type { OverlaySettings } from "../types/ipc.js";
 
@@ -8,6 +8,7 @@ export const OVERLAY_DEFAULTS: OverlaySettings = {
   ...OVERLAY_SETTINGS_DEFAULTS,
   cycleAlerts: { ...OVERLAY_SETTINGS_DEFAULTS.cycleAlerts },
   fissureAlerts: [...OVERLAY_SETTINGS_DEFAULTS.fissureAlerts],
+  bountyAlerts: [...OVERLAY_SETTINGS_DEFAULTS.bountyAlerts],
   overlayWindowBounds: { ...OVERLAY_SETTINGS_DEFAULTS.overlayWindowBounds },
 };
 
@@ -35,10 +36,22 @@ export function applyOverlaySettingsResponse(saved: OverlaySettings): void {
 }
 
 let _hydration: Promise<void> | null = null;
+let _bountyAlertsSubscribed = false;
+
+/** Main sends the saved watch list after any window changes it, so a bell in a
+ *  popout and the list in Settings never disagree. Subscribed once per window. */
+function followBountyAlerts(): void {
+  if (_bountyAlertsSubscribed) return;
+  _bountyAlertsSubscribed = true;
+  on("bounty-alerts-updated", (alerts) => {
+    if (Array.isArray(alerts)) overlaySettings.update((s) => ({ ...s, bountyAlerts: alerts }));
+  });
+}
 
 /** Pull the saved settings in once per window. Views mount lazily, so whichever
  *  one opens first would otherwise render defaults over what the user saved. */
 export function ensureOverlaySettingsLoaded(): Promise<void> {
+  followBountyAlerts();
   if (get(overlaySettingsLoaded)) return Promise.resolve();
   _hydration ??= invoke("getOverlaySettings")
     .then((loaded) => {

@@ -886,6 +886,27 @@ describe("worldStateParser.parseBountyCycleBounties", () => {
     ]);
   });
 
+  it("names challenges that share a description so watches can tell them apart", () => {
+    const [zariman] = parser.parseBountyCycleBounties({
+      bounties: {
+        ZarimanSyndicate: [
+          {
+            node: "FakeNode0",
+            challenge: "/Lotus/Types/Challenges/Zariman/ZarimanKillCorpusChallenge",
+          },
+          {
+            node: "FakeNode1",
+            challenge: "/Lotus/Types/Challenges/Zariman/ZarimanKillGrineerChallenge",
+          },
+        ],
+      },
+    }) as Array<{ jobs: Array<{ challengeDesc?: string; challengeName?: string }> }>;
+    const [corpus, grineer] = zariman.jobs;
+    expect(corpus.challengeDesc).toBe(grineer.challengeDesc);
+    expect(corpus.challengeName).toBe("Repel the Corpus");
+    expect(grineer.challengeName).toBe("Assault the Grineer");
+  });
+
   it("skips unknown syndicates and falls back to region levels past the tier table", () => {
     expect(cycle({ MadeUpSyndicate: nodes(1) })).toHaveLength(0);
 

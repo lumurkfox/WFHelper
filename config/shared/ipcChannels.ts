@@ -256,3 +256,4 @@ export const INVENTORY_SELECTION_COMPLETE = "inventory-selection-complete";
 export const MISSION_REWARDS_GET = "mission-rewards:get";
 export const MISSION_REWARDS_PAGE = "mission-rewards:page";
 export const MISSION_REWARDS_UPDATED = "mission-rewards-updated";
+export const BOUNTY_ALERTS_UPDATED = "bounty-alerts-updated";

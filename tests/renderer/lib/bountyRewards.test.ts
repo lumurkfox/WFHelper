@@ -16,7 +16,7 @@ const hexDrops = {
 
 describe("canonicalSyndicateKey", () => {
   it("folds every display name onto its syndicate tag", async () => {
-    const { canonicalSyndicateKey } = await import("../../../src/lib/bountyRewards.js");
+    const { canonicalSyndicateKey } = await import("../../../config/shared/bountyAlerts.js");
     expect(canonicalSyndicateKey("Ostrons")).toBe("CetusSyndicate");
     expect(canonicalSyndicateKey("Solaris United")).toBe("SolarisSyndicate");
     expect(canonicalSyndicateKey("Entrati")).toBe("EntratiSyndicate");
@@ -26,7 +26,7 @@ describe("canonicalSyndicateKey", () => {
   });
 
   it("passes a tag and an unknown name through unchanged", async () => {
-    const { canonicalSyndicateKey } = await import("../../../src/lib/bountyRewards.js");
+    const { canonicalSyndicateKey } = await import("../../../config/shared/bountyAlerts.js");
     expect(canonicalSyndicateKey("CetusSyndicate")).toBe("CetusSyndicate");
     expect(canonicalSyndicateKey("Steel Meridian")).toBe("Steel Meridian");
   });

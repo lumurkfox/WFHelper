@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  BOUNTY_ALERTS_UPDATED,
   OVERLAY_SET_SETTINGS,
   RIVEN_SET_SIMILAR_AUCTIONS,
   RIVEN_SIMILAR_AUCTIONS,
@@ -93,6 +94,7 @@ vi.mock("../../ipc/overlay/settings", () => ({
 }));
 vi.mock("../../ipc/overlay/windows", () => ({ moveOverlayWindowBy: vi.fn() }));
 vi.mock("../../ipc/popoutIpc", () => ({ broadcastToRenderers: state.broadcast }));
+vi.mock("../../services/worldLabels", () => ({ bountyJobTitle: () => null }));
 vi.mock("../../ipc/overlay/zOrder", () => ({ returnFocusToWarframe: state.returnFocus }));
 vi.mock("../../ipc/tradeNotificationIpc", () => ({
   getTradeNotificationPlacementRect: vi.fn(),
@@ -378,5 +380,35 @@ describe("riven similar auctions setting", () => {
     await saveSettings({}, { rivenSimilarAuctionsShown: true });
     expect(state.rivenPanelSend).toHaveBeenCalledExactlyOnceWith(RIVEN_SIMILAR_AUCTIONS, true);
     expect(state.broadcast).toHaveBeenCalledExactlyOnceWith(RIVEN_SIMILAR_AUCTIONS, true);
+  });
+});
+
+describe("bounty watch saves", () => {
+  let saveSettings: SettingsHandler;
+
+  beforeAll(() => {
+    if (!state.handlers.has(OVERLAY_SET_SETTINGS)) register();
+    saveSettings = state.handlers.get(OVERLAY_SET_SETTINGS) as SettingsHandler;
+  });
+
+  beforeEach(() => {
+    ctx.overlaySettings = { bountyAlerts: [] } as unknown as typeof ctx.overlaySettings;
+    state.broadcast.mockClear();
+  });
+
+  it("sends the saved watch list to every window after a bell press", async () => {
+    const saved = [
+      { id: "a", syndicateKey: "HexSyndicate", jobKey: "challenge:X", missionType: "Survival" },
+    ];
+    // The mocked controller merges what it is given; the real one applies the change.
+    await saveSettings({}, { bountyAlertChange: { watch: true }, bountyAlerts: saved });
+
+    expect(state.broadcast).toHaveBeenCalledWith(BOUNTY_ALERTS_UPDATED, saved);
+  });
+
+  it("does not send the list for a save that is not a bell press", async () => {
+    await saveSettings({}, { overlayScale: 1 });
+
+    expect(state.broadcast).not.toHaveBeenCalledWith(BOUNTY_ALERTS_UPDATED, expect.anything());
   });
 });

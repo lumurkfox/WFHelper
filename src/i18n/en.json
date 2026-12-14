@@ -3055,5 +3055,16 @@
   "missions.comparedWith": "Compared with your inventory from {time}",
   "missions.column.plat": "Plat",
   "missions.platValueHint": "The warframe.market prices of everything received, added up",
-  "missions.ducatValueHint": "The ducat values of everything received, added up"
+  "missions.ducatValueHint": "The ducat values of everything received, added up",
+  "world.bountyAlertOn": "Notify me when this bounty is up",
+  "world.bountyAlertOff": "Stop notifying me about this bounty",
+  "world.bountyWatchedUp": "{count} watched",
+  "world.bountyAlertHint": "Press the bell on a bounty to get a notification whenever a rotation brings it back.",
+  "settings.bountyAlertsTitle": "Bounty Alerts",
+  "settings.bountyAlertsDesc": "Get a desktop notification when a watched bounty rotates in. Watch one with the bell next to it in World > Bounties.",
+  "settings.bountyNoRules": "No watched bounties yet.",
+  "settings.bountyRemoveAlert": "Stop watching this bounty",
+  "settings.bountyAlertsMuted": "World state desktop notifications are turned off, so bounty alerts will not show.",
+  "settings.bountyAlertsWebhookOnly": "World state desktop notifications are turned off, so bounty alerts only go to your webhook.",
+  "world.bountyAlertSaveFailed": "Could not save the bounty alert. Try again."
 }

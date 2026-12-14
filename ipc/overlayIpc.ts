@@ -14,6 +14,7 @@ import { disposeAppHotkeys, overlayHotkeyBackend } from "./hotkeyRegistry";
 import { createOverlaySettingsController } from "./overlay/settings";
 import { moveOverlayWindowBy } from "./overlay/windows";
 import { broadcastToRenderers } from "./popoutIpc";
+import { bountyJobTitle } from "../services/worldLabels";
 import { returnFocusToWarframe } from "./overlay/zOrder";
 import { getTradeNotificationPlacementRect, hideTradeNotification } from "./tradeNotificationIpc";
 import { writeFileAtomicSync } from "../services/atomicFile";
@@ -59,6 +60,7 @@ import {
   OVERLAY_LOCALE_UPDATED,
   OVERLAY_MESSAGES,
   OVERLAY_SET_SETTINGS,
+  BOUNTY_ALERTS_UPDATED,
   OVERLAY_THEME_UPDATED,
   OVERLAY_DRAG_MOVE,
   OVERLAY_READY,
@@ -295,6 +297,7 @@ const settingsController = createOverlaySettingsController({
   onToggleOverlayInteractionMode: toggleOverlayInteractionMode,
   onRivenRescanTrigger: rivenOverlayIpc.onRivenManualRescan,
   configureWarframeLifecycle,
+  bountyJobTitle,
 });
 
 rewardOverlayIpc.configureOverlaySettingsPersistence(settingsController.saveOverlaySettings);
@@ -504,6 +507,10 @@ function register(): void {
         shareRivenSimilarAuctions();
       }
       if (importsLayouts) overlayEditor.refresh();
+      // Every open window shows the watch list, so each gets the saved one.
+      if (incoming && "bountyAlertChange" in incoming) {
+        broadcastToRenderers(BOUNTY_ALERTS_UPDATED, settings.bountyAlerts);
+      }
       return settings;
     },
   );

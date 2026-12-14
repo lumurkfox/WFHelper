@@ -1,4 +1,5 @@
 import { WFM_AWAY_IDLE_MINUTES_DEFAULT } from "../shared/wfm";
+import type { BountyAlert } from "../shared/bountyAlerts";
 
 import type { RewardOverlayLayout } from "../shared/rewardOverlayLayout";
 import type { OverlayLayout, OverlayLayoutKind } from "../shared/overlayLayout";
@@ -58,6 +59,7 @@ export interface OverlaySettings {
   cycleAlerts: CycleAlerts;
   cycleAlertMinutesBefore: number;
   fissureAlerts: FissureAlert[];
+  bountyAlerts: BountyAlert[];
   notificationSoundEnabled: boolean;
   notificationSoundVolume: number;
   /** Play the Windows notification sound instead of the app's own clip. The
@@ -152,6 +154,7 @@ export const OVERLAY_SETTINGS_DEFAULTS = Object.freeze({
   }),
   cycleAlertMinutesBefore: 3,
   fissureAlerts: Object.freeze([] as FissureAlert[]),
+  bountyAlerts: Object.freeze([] as BountyAlert[]),
   notificationSoundEnabled: true,
   notificationSoundVolume: 1,
   notificationSoundUsesSystem: false,

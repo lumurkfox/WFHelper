@@ -9,11 +9,16 @@ import type { NotificationKind } from "../config/shared/notifications";
 import { withScope } from "../services/logger";
 import { dispatch } from "../services/notificationChannels";
 import * as worldStateParser from "../services/worldStateParser";
-import { withWorldLabels } from "../services/worldLabels";
+import { bountyJobTitle, withWorldLabels } from "../services/worldLabels";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { durationMsFromSeconds } from "../config/shared/numeric";
 import { missionTypeMatches } from "../config/shared/missionTypes";
 import { fissureIsOnPlanet } from "../config/shared/fissurePlanets";
+import {
+  collectBountyAlertHits,
+  createBountyAlertMemory,
+  formatBountyAlertBody,
+} from "../config/shared/bountyAlerts";
 import {
   DB_GET_WORLD_STATE,
   NOTIFICATION_SOUND_PLAY,
@@ -42,6 +47,9 @@ let _registered = false;
 let _startupSeedTimer: ReturnType<typeof setTimeout> | null = null;
 let _preCycleInterval: ReturnType<typeof setInterval> | null = null;
 let _refreshInterval: ReturnType<typeof setInterval> | null = null;
+// Boards seen this session and the bounties already shown, kept until their
+// rotation ends; see collectBountyAlertHits.
+let _bountyAlertMemory = createBountyAlertMemory();
 let _worldNotificationSnapshot: {
   baroActive: boolean;
   baroExpiry: string | null;
@@ -595,8 +603,22 @@ export function sendDesktopNotificationRaw(
   }
 }
 
+function newBountyAlertBodies(state: unknown): string[] {
+  const alerts = ctx.overlaySettings?.bountyAlerts;
+  const hits = collectBountyAlertHits(
+    asRecord(state)?.bounties,
+    Array.isArray(alerts) ? alerts : [],
+    _bountyAlertMemory,
+    Date.now(),
+  );
+  return hits.map((hit) => formatBountyAlertBody(hit, bountyJobTitle));
+}
+
 function maybeNotifyWorldEvents(state: unknown): void {
   const next = buildNotificationSnapshot(state);
+  // Track bounties on every poll, even the first, so startup never rings for
+  // what is already up and a board that drops out and back does not ring twice.
+  const bountyBodies = newBountyAlertBodies(state);
 
   if (_worldNotificationSnapshot == null) {
     _worldNotificationSnapshot = next;
@@ -606,8 +628,8 @@ function maybeNotifyWorldEvents(state: unknown): void {
   const prev = _worldNotificationSnapshot;
   _worldNotificationSnapshot = next;
 
-  if (!canSendNotifications()) return;
-
+  // No platform gate here: a webhook route still delivers where native toasts
+  // are unsupported, and sendDesktopNotificationRaw checks the native side.
   const stateRecord = asRecord(state) ?? {};
   const voidTrader = asRecord(stateRecord.voidTrader) ?? {};
 
@@ -724,6 +746,8 @@ function maybeNotifyWorldEvents(state: unknown): void {
       }
     }
   }
+
+  for (const body of bountyBodies) sendDesktopNotification("Bounty Alert", body);
 }
 
 // Check cached polls for lead-time alerts; transitions remain limited to fresh data.
@@ -838,6 +862,7 @@ function resetForTest(): void {
   _worldStateCacheTime = 0;
   _worldStateFetch = null;
   _worldNotificationSnapshot = null;
+  _bountyAlertMemory = createBountyAlertMemory();
   _cyclePreNotified.clear();
   _outstandingToastTags.clear();
   _toastChildren.clear();

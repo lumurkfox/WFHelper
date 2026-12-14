@@ -6,6 +6,7 @@ import { normalizeRewardOverlayLayout } from "../../config/shared/rewardOverlayL
 import { normalizeWfmAwayIdleMinutes, normalizeWfmHoldMinutes } from "../../config/shared/wfm";
 import { asRecord } from "../../config/shared/objectValidation";
 import { migrateFissureRuleMission } from "../../config/shared/missionTypes";
+import { applyBountyAlertChange, normaliseBountyAlerts } from "../../config/shared/bountyAlerts";
 import {
   isScalableOverlayWindow,
   LEGACY_INTERACTION_HOTKEY,
@@ -55,6 +56,8 @@ type OverlaySettingsControllerOptions = {
   onToggleOverlayInteractionMode: (source?: string) => void;
   onRivenRescanTrigger: (source?: string) => void;
   configureWarframeLifecycle: (enabled: boolean) => Promise<void>;
+  /** A free-roam job's English title from its path, kept on a new watch. */
+  bountyJobTitle?: (jobType: string) => string | null;
 };
 
 function normalizeHotkey(value: unknown, fallbackHotkey: string): string {
@@ -238,6 +241,7 @@ export function createOverlaySettingsController(options: OverlaySettingsControll
         ),
       ),
       fissureAlerts: normalizeFissureAlerts(candidate.fissureAlerts, defaults.fissureAlerts),
+      bountyAlerts: normaliseBountyAlerts(candidate.bountyAlerts ?? defaults.bountyAlerts),
       notificationSoundEnabled: booleanSetting("notificationSoundEnabled"),
       notificationSoundVolume: normalizeNotificationVolume(
         candidate.notificationSoundVolume ?? defaults.notificationSoundVolume,
@@ -481,9 +485,19 @@ export function createOverlaySettingsController(options: OverlaySettingsControll
 
   function setOverlaySettings(nextSettings: unknown): OverlaySettings {
     const previous = ctx.overlaySettings;
+    // A bell press is applied to the list as saved now, inside the save queue,
+    // so windows holding older copies of the list cannot drop each other's watches.
+    const { bountyAlertChange, ...incoming } = asRecord(nextSettings) ?? {};
+    if (bountyAlertChange !== undefined) {
+      incoming.bountyAlerts = applyBountyAlertChange(
+        ctx.overlaySettings.bountyAlerts ?? [],
+        bountyAlertChange,
+        options.bountyJobTitle,
+      );
+    }
     ctx.overlaySettings = normalizeOverlaySettings({
       ...ctx.overlaySettings,
-      ...(asRecord(nextSettings) ?? {}),
+      ...incoming,
     }) as OverlaySettings;
 
     if (!saveOverlaySettings()) {

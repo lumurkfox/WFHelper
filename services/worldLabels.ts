@@ -88,6 +88,13 @@ function missionTypeLabels(): Record<string, string> {
   return labels;
 }
 
+/** A free-roam job's English title from its path, as notifications name it. */
+export function bountyJobTitle(jobType: string): string | null {
+  const key = text(bountyTable()[jobType]?.name);
+  const title = key ? loadRegionTranslation().dict[key] : undefined;
+  return typeof title === "string" && title ? titleCase(title) : null;
+}
+
 function bountyTable(): Record<string, { name?: unknown }> {
   if (!bounties) {
     try {

@@ -317,6 +317,9 @@ export interface PreloadAPI {
   onMissionRewardsUpdated: (
     callback: (payload: IpcEventMap["mission-rewards-updated"]) => void,
   ) => () => void;
+  onBountyAlertsUpdated: (
+    callback: (alerts: IpcEventMap["bounty-alerts-updated"]) => void,
+  ) => () => void;
   workbenchGetState: () => Promise<IpcInvokeMap["workbenchGetState"]["return"]>;
   workbenchCancelRun: () => Promise<IpcInvokeMap["workbenchCancelRun"]["return"]>;
   workbenchAcknowledgeOverride: (

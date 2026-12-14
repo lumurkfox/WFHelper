@@ -156,6 +156,50 @@ describe("overlay settings controller", () => {
     ).toEqual(["Harvest", "Engineer Defense", "Survival", "Defense", "Defense"]);
   });
 
+  it("applies bounty watches from two stale windows without dropping either", async () => {
+    const { controller } = buildController();
+    const watch = (jobKey: string) => ({
+      bountyAlertChange: {
+        watch: true,
+        syndicateKey: "HexSyndicate",
+        jobKey,
+        missionType: "Survival",
+      },
+    });
+
+    // Both windows loaded an empty list; each sends only its own press.
+    await Promise.all([
+      controller.setOverlaySettingsWithLifecycle(watch("challenge:VaniaSafeCracker")),
+      controller.setOverlaySettingsWithLifecycle(watch("challenge:VaniaHighKill")),
+    ]);
+    const saved = await controller.setOverlaySettingsWithLifecycle(
+      watch("challenge:VaniaSafeCracker"),
+    );
+
+    expect(saved.bountyAlerts.map((a) => a.jobKey)).toEqual([
+      "challenge:VaniaSafeCracker",
+      "challenge:VaniaHighKill",
+    ]);
+    expect(saved).not.toHaveProperty("bountyAlertChange");
+
+    const after = await controller.setOverlaySettingsWithLifecycle({
+      bountyAlertChange: {
+        watch: false,
+        syndicateKey: "The Hex",
+        jobKey: "challenge:VaniaHighKill",
+      },
+    });
+    expect(after.bountyAlerts.map((a) => a.jobKey)).toEqual(["challenge:VaniaSafeCracker"]);
+  });
+
+  it("starts with no bounty watches when an older settings file has none", () => {
+    const { controller, deps } = buildController();
+    deps.fs.existsSync.mockReturnValue(true);
+    deps.fs.readFileSync.mockReturnValue(JSON.stringify({ fissureAlerts: [] }));
+
+    expect(controller.loadOverlaySettings().bountyAlerts).toEqual([]);
+  });
+
   it("keeps a deliberately-set interaction hotkey that is not the retired default", () => {
     const { controller } = buildController();
 

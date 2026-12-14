@@ -8,7 +8,7 @@
   import { relicDb } from "../stores/relics.js";
   import { worldData, worldLabels } from "../stores/world.js";
   import { worldLabel } from "../lib/world/worldLabels.js";
-  import { canonicalSyndicateKey } from "../lib/bountyRewards.js";
+  import { canonicalSyndicateKey } from "../../config/shared/bountyAlerts.js";
   import { buildItemNameIndex } from "../lib/componentResolution.js";
   import { loadCodexScans } from "../lib/codexScansLazy.js";
   import { dropRarityColour, formatDropChance } from "../lib/dropDisplay.js";
