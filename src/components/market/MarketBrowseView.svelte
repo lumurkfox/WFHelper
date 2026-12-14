@@ -6,6 +6,7 @@
   import ItemImage from "../ItemImage.svelte";
   import AyatanEndoBrowse from "./AyatanEndoBrowse.svelte";
   import MarketBrowseStats from "./MarketBrowseStats.svelte";
+  import MarketSetSwitcher from "./MarketSetSwitcher.svelte";
   import WikiButton from "../WikiButton.svelte";
   import { itemLabel } from "../../lib/itemLabel.js";
   import { componentOwnership, itemDb, parsedItems, wfmItems } from "../../stores/data.js";
@@ -13,6 +14,7 @@
   import { orderModalState } from "../../stores/market.js";
   import { addSavedSearch, removeSavedSearch, savedSearches } from "../../stores/savedSearches.js";
   import { buildParsedItemFromDb } from "../../lib/parsedItemFromDb.js";
+  import { ownedFullSets, ownedSetPart } from "../../lib/inventory/fullSets.js";
   import { CREDITS_ICON_URL } from "../../lib/assetUrls.js";
   import { invoke, send } from "../../lib/ipc.js";
   import { isIpcError } from "../../lib/ipcGuards.js";
@@ -25,6 +27,17 @@
     type OrderBookEntry,
   } from "../../lib/wfm/orderBook.js";
   import { ayatanEndoInfo, ayatanOrderWhisper } from "../../lib/wfm/ayatanListings.js";
+  import {
+    fetchItemSet,
+    findCachedSetMember,
+    setsFromParts,
+    getCachedItemSet,
+    settledItemSet,
+    slugCandidatesFromItemName,
+    shortPartLabels,
+    type ItemSet,
+    type SetChip,
+  } from "../../lib/wfm/itemSet.js";
   import {
     matchesSellerStatus,
     sellerStatusLabelKey,
@@ -65,6 +78,8 @@
   let errorKey: MessageKey | null = null;
   let noData = false;
   let requestToken = 0;
+  // Set once Browse unmounts, so a late answer schedules nothing on a dead view.
+  let disposed = false;
   let autoRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   let feedbackTimer: ReturnType<typeof setTimeout> | null = null;
   let feedbackKey: MessageKey | null = null;
@@ -83,6 +98,7 @@
   let maxPrice: number | null = null;
   let tradingTax: number | null = null;
   let ayatanMode = false;
+  let itemSet: ItemSet | null = null;
 
   const savedStore = savedSearches("marketBrowse");
   const tradingTaxCache = new SvelteMap<string, number | null>();
@@ -100,9 +116,47 @@
   }
 
   function applySaved(name: string): void {
-    const item = catalog.find((entry) => entry.name.toLowerCase() === name.toLowerCase());
-    if (item) pick(item);
-    else query = name;
+    const key = name.toLowerCase();
+    const member = findCachedSetMember(key);
+    const item =
+      catalog.find((entry) => entry.name.toLowerCase() === key) ??
+      (member
+        ? {
+            name: member.name,
+            slug: member.slug,
+            thumb: member.thumb,
+            gameRef: member.gameRef,
+            maxRank: null,
+          }
+        : null);
+    if (item) {
+      pick(item);
+      return;
+    }
+    query = name;
+    void openSavedSetMember(name);
+  }
+
+  // A saved part the catalog lacks, after a restart emptied the set cache: its
+  // set answers for it under one of the slugs the name can spell.
+  async function openSavedSetMember(name: string): Promise<void> {
+    const key = name.toLowerCase();
+    const before = selected;
+    let member: ReturnType<typeof findCachedSetMember> = null;
+    for (const slug of slugCandidatesFromItemName(name)) {
+      await fetchItemSet(slug);
+      member = findCachedSetMember(key);
+      if (member || disposed) break;
+    }
+    // Only if Browse is still open and nothing else was picked or typed meanwhile.
+    if (!member || disposed || selected !== before || query !== name) return;
+    pick({
+      name: member.name,
+      slug: member.slug,
+      thumb: member.thumb,
+      gameRef: member.gameRef,
+      maxRank: null,
+    });
   }
 
   $: catalog = buildCatalog($wfmItems);
@@ -213,6 +267,70 @@
     contentView = "orders";
     void load(item.slug);
     void loadTradingTax(item.slug);
+    // A known set answers at once, so moving between its members keeps the row steady.
+    itemSet = getCachedItemSet(item.slug);
+    if (!itemSet) void loadItemSet(item.slug);
+  }
+
+  async function loadItemSet(slug: string): Promise<void> {
+    const set = await fetchItemSet(slug);
+    itemSet = settledItemSet(selected?.slug ?? null, slug, set, itemSet);
+  }
+
+  $: catalogBySlug = new Map(catalog.map((entry) => [entry.slug, entry]));
+
+  function setMemberItem(slug: string): BrowseItem | null {
+    const known = catalogBySlug.get(slug);
+    if (known) return known;
+    const member = itemSet?.members.find((entry) => entry.slug === slug);
+    return member
+      ? { name: member.name, slug, thumb: member.thumb, gameRef: member.gameRef, maxRank: null }
+      : null;
+  }
+
+  function selectSetMember(slug: string): void {
+    const item = setMemberItem(slug);
+    if (item) pick(item);
+  }
+
+  $: setChips = buildSetChips(itemSet, catalogBySlug, $itemDb, $parsedItems);
+
+  function buildSetChips(
+    set: ItemSet | null,
+    bySlug: Map<string, BrowseItem>,
+    db: typeof $itemDb,
+    parsed: ParsedItem[],
+  ): SetChip[] {
+    if (!set) return [];
+    const items = set.members.map(
+      (member): BrowseItem =>
+        bySlug.get(member.slug) ?? {
+          name: member.name,
+          slug: member.slug,
+          thumb: member.thumb,
+          gameRef: member.gameRef,
+          maxRank: null,
+        },
+    );
+    const labels = items.map((item) => catalogLabel(item, db));
+    const partLabels = shortPartLabels(labels.slice(1));
+    const chips = set.members.map((member, index): SetChip => {
+      const item = items[index];
+      return {
+        slug: member.slug,
+        label: index === 0 ? labels[0] : partLabels[index - 1],
+        fullLabel: labels[index],
+        thumb: item.thumb ?? member.thumb,
+        fallbackSrc: item.gameRef ? (db[item.gameRef]?.imageUrl ?? null) : null,
+        quantityInSet: member.quantityInSet,
+        owned: member.isRoot ? 0 : ownedSetPart(item, parsed),
+        isRoot: member.isRoot,
+      };
+    });
+    // The set count comes from the very parts the row shows, so it never claims
+    // a set whose tradable part is missing (a crafted chassis is not a blueprint).
+    chips[0].owned = setsFromParts(chips.slice(1));
+    return chips;
   }
 
   function toggleAyatan(): void {
@@ -295,7 +413,7 @@
       clearOrderBookCache(slug, rank, requestedSubtype);
       result = await fetchItemOrderBookBySlug(slug, { rank, subtype: requestedSubtype });
     }
-    if (token !== requestToken) return;
+    if (token !== requestToken || disposed) return;
 
     loading = false;
     resetAutoRefresh(slug);
@@ -335,6 +453,8 @@
   }
 
   onDestroy(() => {
+    disposed = true;
+    requestToken += 1;
     if (autoRefreshTimer) clearTimeout(autoRefreshTimer);
     if (feedbackTimer) clearTimeout(feedbackTimer);
     if (copiedTimer) clearTimeout(copiedTimer);
@@ -351,7 +471,16 @@
   ): string {
     return itemLabel(entry.gameRef ? (db[entry.gameRef] ?? entry) : entry);
   }
-  $: owned = computeOwned(selected, $parsedItems);
+  // A loaded set agrees with its row; until then warframe.market's `*_set` naming
+  // marks a root, counted from the inventory's own full-set rows.
+  $: owned =
+    itemSet && selected?.slug === itemSet.setSlug && setChips.length > 0
+      ? { total: setChips[0].owned, ranks: [] }
+      : computeOwned(
+          selected,
+          $parsedItems,
+          !itemSet && (selected?.slug.endsWith("_set") ?? false),
+        );
 
   interface OwnedInfo {
     total: number;
@@ -359,8 +488,13 @@
   }
 
   // Mods/arcanes come as one parsed entry per rank.
-  function computeOwned(item: BrowseItem | null, parsed: ParsedItem[]): OwnedInfo {
+  function computeOwned(
+    item: BrowseItem | null,
+    parsed: ParsedItem[],
+    isSetRoot = false,
+  ): OwnedInfo {
     if (!item) return { total: 0, ranks: [] };
+    if (isSetRoot) return { total: ownedFullSets(item, parsed), ranks: [] };
     const nameKey = item.name.toLowerCase();
     const matches = parsed.filter(
       (row) =>
@@ -755,6 +889,13 @@
           >{$translate("common.refresh")}</button
         >
       </div>
+      {#if setChips.length > 0}
+        <MarketSetSwitcher
+          chips={setChips}
+          selectedSlug={selected.slug}
+          onSelect={selectSetMember}
+        />
+      {/if}
     </div>
 
     <div class="filter-tabs">

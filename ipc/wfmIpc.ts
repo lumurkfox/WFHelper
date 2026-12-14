@@ -2,7 +2,7 @@ import { assertMainRendererSender, handleAuthorized } from "./ipcSecurity";
 import { isObject } from "./ipcValidators";
 import { toNonEmptyString } from "../config/shared/stringValidation";
 import type { WfmPublicGetResponse, WfmPublicLookup, WfmStatus } from "../config/shared/wfm";
-import { isWfmSlug } from "../config/shared/wfm";
+import { isWfmSlug, wfmSetPath } from "../config/shared/wfm";
 import { SUBTYPE_REQUIRED_CODE, subtypeChoicesOf } from "../config/shared/wfmOrders";
 import {
   errorCode,
@@ -129,6 +129,7 @@ function _handleWfmAuthGiveUp(): void {
 const PUBLIC_LOOKUP_PATHS: Record<WfmPublicLookup, (slug: string) => ["v1" | "v2", string]> = {
   orders: (slug) => ["v2", `/orders/item/${slug}`],
   item: (slug) => ["v2", `/items/${slug}`],
+  set: (slug) => ["v2", wfmSetPath(slug)],
   statistics: (slug) => ["v1", `/items/${slug}/statistics`],
 };
 

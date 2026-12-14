@@ -1,13 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { WFM_CLOSE_ORDER } from "../../config/shared/ipcChannels";
+import { WFM_CLOSE_ORDER, WFM_PUBLIC_GET } from "../../config/shared/ipcChannels";
 import { assertMainRendererSender } from "../../ipc/ipcSecurity";
 import { __test__, register } from "../../ipc/wfmIpc";
 
-const mocks = vi.hoisted(() => ({ handleAuthorized: vi.fn(), closeOrder: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  handleAuthorized: vi.fn(),
+  closeOrder: vi.fn(),
+  requestPublicGet: vi.fn(),
+}));
 vi.mock("../../ipc/ipcSecurity", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../ipc/ipcSecurity")>()),
   handleAuthorized: mocks.handleAuthorized,
+}));
+vi.mock("../../services/wfmClient", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../services/wfmClient")>()),
+  requestPublicGet: mocks.requestPublicGet,
 }));
 vi.mock("../../services/wfmOrders", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../services/wfmOrders")>()),
@@ -159,5 +167,24 @@ describe("wfm:close-order handler", () => {
     await expect(closeHandler({}, { orderId, quantity: 1 })).resolves.toEqual({
       error: "Order not found",
     });
+  });
+});
+
+describe("wfm:public-get set lookup", () => {
+  it("asks the set route the catalog resolver uses, for any member", async () => {
+    mocks.handleAuthorized.mockClear();
+    mocks.requestPublicGet.mockReset();
+    mocks.requestPublicGet.mockResolvedValue({ status: 200, body: { data: { items: [] } } });
+    register();
+    const call = mocks.handleAuthorized.mock.calls.find(([channel]) => channel === WFM_PUBLIC_GET);
+    const handler = call![2] as (event: unknown, payload: unknown) => Promise<unknown>;
+
+    await handler({}, { lookup: "set", slug: "banshee_prime_neuroptics_blueprint" });
+
+    expect(mocks.requestPublicGet).toHaveBeenCalledWith(
+      "v2",
+      "/item/banshee_prime_neuroptics_blueprint/set",
+      "interactive",
+    );
   });
 });
