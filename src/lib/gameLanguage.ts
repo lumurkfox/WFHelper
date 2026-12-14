@@ -65,7 +65,7 @@ const choiceStore = writable<GameLanguageChoice>(readStoredChoice());
 /** Read-only so setGameLanguage stays the only writer that persists. */
 export const gameLanguage: Readable<GameLanguageChoice> = { subscribe: choiceStore.subscribe };
 
-const effectiveGameLanguage: Readable<GameLanguageCode> = derived(
+export const effectiveGameLanguage: Readable<GameLanguageCode> = derived(
   [choiceStore, locale],
   ([$choice, $locale]) => {
     if ($choice !== "auto") return $choice;

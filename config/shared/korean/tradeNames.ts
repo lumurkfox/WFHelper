@@ -100,13 +100,20 @@ export function englishTradeItemName(local: string, index: TradeNameIndex): stri
 }
 
 /** The game-language name for an English trade item name, keeping a "(Rank N)"
- *  suffix and the "+N" that summarizes extra items. Unknown names pass through. */
-export function localizedTradeItemName(english: string, index: TradeNameIndex): string {
+ *  suffix and the "+N" that summarizes extra items. Unknown names pass through.
+ *  Relics are not in the item index, so their Korean name is built from the era;
+ *  `koreanRelics` must be false unless the game language is Korean, or an English
+ *  client would see "리스 C15 성유물" for "Lith C15 Relic". */
+export function localizedTradeItemName(
+  english: string,
+  index: TradeNameIndex,
+  koreanRelics: boolean,
+): string {
   const extra = / \+\d+$/.exec(english)?.[0] ?? "";
   const withoutExtra = extra ? english.slice(0, -extra.length) : english;
   const paren = PAREN_SUFFIX.exec(withoutExtra);
   const base = paren ? paren[1].trim() : withoutExtra;
-  const local = index.toLocal.get(base) ?? localizedRelicName(base);
+  const local = index.toLocal.get(base) ?? (koreanRelics ? localizedRelicName(base) : null);
   if (!local) return english;
   const rank = paren ? /^rank (\d+)$/i.exec(paren[2]) : null;
   const suffix = !paren ? "" : rank ? ` (${rank[1]} 랭크)` : ` (${paren[2]})`;

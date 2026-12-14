@@ -66,3 +66,26 @@ describe("Korean notification text", () => {
     expect(localizedTradeMatch(unknown)).toBe(unknown);
   });
 });
+
+describe("relic names in trade toasts and notifications", () => {
+  const RELIC: TradeMatchPayload = { ...SALE, itemName: "Lith C15 Relic", platinum: 30 };
+  const SUMMARY: TradeMatchPayload = { ...SALE, itemName: "Neo C12 Relic +2", platinum: 30 };
+
+  afterEach(() => {
+    setGameLocale("ko");
+  });
+
+  it("keeps relics in English when the game is English, whatever the UI language", () => {
+    setGameLocale("en");
+    expect(localizedTradeMatch(RELIC).itemName).toBe("Lith C15 Relic");
+    expect(localizedTradeMatch(SUMMARY).itemName).toBe("Neo C12 Relic +2");
+    setOverlayLocale("ko");
+    expect(tradeNotificationText("closed", RELIC).body).toBe("Lith C15 Relic 30p · Buyer");
+  });
+
+  it("spells relics in Korean when the game is Korean", () => {
+    setGameLocale("ko");
+    expect(localizedTradeMatch(RELIC).itemName).toBe("리스 C15 성유물");
+    expect(localizedTradeMatch(SUMMARY).itemName).toBe("네오 C12 성유물 +2");
+  });
+});
