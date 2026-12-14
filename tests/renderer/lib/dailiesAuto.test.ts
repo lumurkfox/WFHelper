@@ -23,6 +23,71 @@ function world(overrides: Partial<WorldState>): WorldState {
   return overrides as WorldState;
 }
 
+describe("icebind", () => {
+  const bell = { ItemType: "/Lotus/Types/Gameplay/IceBlade/Cryobell", Seed: 1 };
+  const slots = (claimed: number, expiry: number) => ({
+    Expiry: deDate(expiry),
+    Choices: [0, 1, 2].map((i) => ({ ItemType: bell.ItemType, Seed: i, Claimed: i < claimed })),
+  });
+
+  it("counts this week's collected Cryobells and shows how many are held", () => {
+    const state = autoTrackerState(
+      inv({ KuvaKeys: [bell, bell, bell, bell], KuvaKeysRewards: slots(2, FUTURE) }),
+      null,
+      NOW,
+      null,
+    );
+    expect(state.icebind).toEqual({
+      count: 2,
+      detail: { key: "dailies.cryobellsHeld", params: { held: "4", cap: "6" } },
+    });
+  });
+
+  it("treats last week's slots as nothing collected yet", () => {
+    const state = autoTrackerState(
+      inv({ KuvaKeys: [bell], KuvaKeysRewards: slots(3, PAST) }),
+      null,
+      NOW,
+      null,
+    );
+    expect(state.icebind?.count).toBe(0);
+    expect(state.icebind?.detail?.params.held).toBe("1");
+  });
+
+  it("meets the weekly target once all three Cryobells are collected", () => {
+    const state = autoTrackerState(
+      inv({ KuvaKeys: [], KuvaKeysRewards: slots(3, FUTURE) }),
+      null,
+      NOW,
+      null,
+    );
+    expect(state.icebind?.count).toBe(3);
+    expect(state.icebind?.detail?.params.held).toBe("0");
+  });
+
+  it("drops the week's collections at the moment they expire", () => {
+    const state = autoTrackerState(inv({ KuvaKeysRewards: slots(3, NOW) }), null, NOW, null);
+    expect(state.icebind?.count).toBe(0);
+  });
+
+  it("caps the held count at six", () => {
+    const state = autoTrackerState(inv({ KuvaKeys: Array(8).fill(bell) }), null, NOW, null);
+    expect(state.icebind?.detail?.params.held).toBe("6");
+  });
+
+  it("shows zero held when the player has no Cryobells", () => {
+    const state = autoTrackerState(inv({ KuvaKeys: [] }), null, NOW, null);
+    expect(state.icebind).toEqual({
+      count: 0,
+      detail: { key: "dailies.cryobellsHeld", params: { held: "0", cap: "6" } },
+    });
+  });
+
+  it("says nothing for an inventory without Icebind fields", () => {
+    expect(autoTrackerState(inv({}), null, NOW, null).icebind).toBeUndefined();
+  });
+});
+
 /** An accepted task is a copy of the offer plus Scans. */
 function libraryTask(
   enemy: string,

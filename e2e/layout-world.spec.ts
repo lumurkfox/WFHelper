@@ -16,6 +16,10 @@ import {
 } from "./electronTestHarness";
 
 const LONGEST_FACTION = "Corrupted";
+// The key src/stores/sidebarTabs.ts stores the width under; the store clamps what
+// it reads, so an oversized value opens the sidebar at its widest.
+const SIDEBAR_WIDTH_KEY = "wf_sidebar_width";
+const SIDEBAR_WIDEST = 100_000;
 // Grid order in ArbiSchedule.svelte: time, node, mission, faction, starts in.
 const FACTION_COLUMN = 3;
 
@@ -205,7 +209,16 @@ function measureWeekCards(page: Page) {
         if (!content) throw new Error("a week card has no content");
         const cardBox = card.getBoundingClientRect();
         const contentBox = content.getBoundingClientRect();
-        return { top: cardBox.top, rowTop: Math.round(cardBox.top), contentTop: contentBox.top };
+        // The label and the progress counter must both end inside the card.
+        const spill = Math.max(
+          ...Array.from(content.children, (child) => child.getBoundingClientRect().right),
+        );
+        return {
+          top: cardBox.top,
+          rowTop: Math.round(cardBox.top),
+          contentTop: contentBox.top,
+          spill: spill - cardBox.right,
+        };
       },
     );
     if (cards.length === 0) throw new Error("the week strip has no cards");
@@ -216,6 +229,8 @@ function measureWeekCards(page: Page) {
       rows.set(card.rowTop, [...(rows.get(card.rowTop) ?? []), card.contentTop]);
     return {
       count: cards.length,
+      rows: rows.size,
+      spill: Math.max(...cards.map((card) => card.spill)),
       offsetSpread: spread(cards.map((card) => card.contentTop - card.top)),
       rowSpread: Math.max(...Array.from(rows.values(), spread)),
     };
@@ -351,30 +366,66 @@ test.describe("World layout holds at a raised text scale", () => {
   });
 
   test("the week cards start their content at the same height", async () => {
-    for (const size of LAYOUT_SIZES) {
-      for (const scale of [1, ...LAYOUT_SCALES]) {
-        await setFontScale(page, scale);
-        await setWindowSize(harness, size.width, size.height);
-        await openWorldTab(page, "world");
-        await expect(page.locator("[data-world-week-overview]")).toBeVisible({ timeout: 30_000 });
+    // The widest sidebar leaves the least room, so the cards must still fit their text there.
+    for (const sidebar of [null, SIDEBAR_WIDEST]) {
+      for (const size of LAYOUT_SIZES) {
+        for (const scale of [1, ...LAYOUT_SCALES]) {
+          await page.evaluate(
+            ([key, width]) => {
+              if (width === null) localStorage.removeItem(key);
+              else localStorage.setItem(key, String(width));
+            },
+            [SIDEBAR_WIDTH_KEY, sidebar] as const,
+          );
+          // Applies the stored sidebar width too: both are read on the reload.
+          await setFontScale(page, scale);
+          await setWindowSize(harness, size.width, size.height);
+          await openWorldTab(page, "world");
+          await expect(page.locator("[data-world-week-overview]")).toBeVisible({
+            timeout: 30_000,
+          });
 
-        const cards = await measureWeekCards(page);
-        const where = `${size.width}x${size.height}, ${scale}x`;
-        await page
-          .locator("[data-world-week-overview]")
-          .screenshot({ path: test.info().outputPath(`week-cards-${size.width}-${scale}.png`) });
+          const cards = await measureWeekCards(page);
+          const where = `${size.width}x${size.height}, ${scale}x, sidebar ${sidebar ? "widest" : "default"}`;
+          await page.locator("[data-world-week-overview]").screenshot({
+            path: test
+              .info()
+              .outputPath(
+                `week-cards-${size.width}-${scale}-${sidebar ? "widest" : "default"}.png`,
+              ),
+          });
 
-        expect(cards.count, `no week cards at ${where}`).toBeGreaterThan(1);
-        expect(
-          cards.offsetSpread,
-          `card content starts at different heights at ${where}`,
-        ).toBeLessThanOrEqual(2);
-        expect(
-          cards.rowSpread,
-          `cards in one row disagree on their top at ${where}`,
-        ).toBeLessThanOrEqual(2);
+          expect(cards.count, `no week cards at ${where}`).toBeGreaterThan(1);
+          expect(
+            cards.offsetSpread,
+            `card content starts at different heights at ${where}`,
+          ).toBeLessThanOrEqual(2);
+          expect(
+            cards.rowSpread,
+            `cards in one row disagree on their top at ${where}`,
+          ).toBeLessThanOrEqual(2);
+          expect(
+            cards.spill,
+            `a week card's text runs past its edge at ${where}`,
+          ).toBeLessThanOrEqual(0.5);
+          if (scale === 1.5)
+            expect(cards.rows, `the week cards stay in one row at ${where}`).toBeGreaterThan(1);
+        }
       }
     }
+    await page.evaluate((key) => localStorage.removeItem(key), SIDEBAR_WIDTH_KEY);
+
+    // A full-HD window has room for the whole week in one row.
+    await setFontScale(page, 1);
+    await setWindowSize(harness, 1920, 1040);
+    await openWorldTab(page, "world");
+    await expect(page.locator("[data-world-week-overview]")).toBeVisible({ timeout: 30_000 });
+    const wide = await measureWeekCards(page);
+    expect(wide.count, "week cards at 1920x1040").toBe(6);
+    expect(wide.rows, "the week cards wrap at 1920x1040").toBe(1);
+    expect(wide.spill, "a week card's text runs past its edge at 1920x1040").toBeLessThanOrEqual(
+      0.5,
+    );
   });
 
   test("the Baro planner lines up names with and without a thumbnail", async () => {
