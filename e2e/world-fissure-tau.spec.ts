@@ -7,6 +7,7 @@ import {
   evaluateInMain,
   launchElectronTestHarness,
   openView,
+  setFontScale,
   setLayoutViewport,
   type ElectronTestHarness,
 } from "./electronTestHarness";
@@ -118,6 +119,25 @@ test("the Tau tab lists Fornax and Perita fissures and Perita narrows the alert 
     await expect(planet.locator("option")).toHaveText(["Any planet", "Perita"]);
     await mission.selectOption("Defense");
     await expect(planet.locator("option", { hasText: "Perita" })).toHaveCount(0);
+
+    // A section popout can be 360px wide at 150% text: every tab must stay on screen.
+    await setFontScale(page, 1.5);
+    await openView(page, "world");
+    await setLayoutViewport(page, 360, 900);
+    const segments = fissures.locator("[data-segment-value]");
+    await expect(segments).toHaveCount(5);
+    const width = await page.evaluate(() => document.documentElement.clientWidth);
+    for (const box of await segments.evaluateAll((els) =>
+      els.map((el) => el.getBoundingClientRect().toJSON() as DOMRect),
+    )) {
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(width);
+    }
+    await fissures.locator('[data-segment-value="tau"]').click();
+    await fissures.screenshot({
+      path: test.info().outputPath("fissures-narrow-150.png"),
+      animations: "disabled",
+    });
 
     expect(errors).toEqual([]);
   } finally {

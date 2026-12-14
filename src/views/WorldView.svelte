@@ -788,6 +788,7 @@
           >
             <svelte:fragment slot="actions">
               <SegmentedControl
+                wrap
                 value={$worldFissureMode}
                 options={fissureModeOptions}
                 onChange={(mode) => worldFissureMode.set(mode)}
