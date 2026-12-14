@@ -126,6 +126,15 @@ export const BUILTIN_TASKS: readonly BuiltinTrackerDef[] = [
     labelKey: "dailies.task.temporalArchimedea",
   },
   {
+    // Cephalon Melica hands out three Cryobells per weekly reset; each Icebind
+    // run spends one, and six can be held.
+    id: "icebind",
+    period: "weekly",
+    target: 3,
+    wiki: "The Icebind",
+    labelKey: "dailies.task.icebind",
+  },
+  {
     id: "kahl",
     period: "weekly",
     target: 1,

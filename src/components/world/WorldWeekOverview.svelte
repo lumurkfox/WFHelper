@@ -19,6 +19,7 @@
     "circuitNormal",
     "circuitSteelPath",
     "netracells",
+    "icebind",
     "steelPathHonors",
   ]);
   let tracker = $state(loadTracker());
@@ -59,7 +60,9 @@
   });
 </script>
 
-<section data-world-week-overview>
+<!-- Columns follow the section's own width in rem, so a wide sidebar or a raised
+     text scale drops to fewer columns instead of squeezing six cards. -->
+<section class="@container" data-world-week-overview>
   <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
     <h3 class="m-0 text-base font-semibold text-text-primary">{$tr("world.thisWeek")}</h3>
     <button
@@ -75,7 +78,9 @@
     <span>{$tr("world.dailyReset")}: {timeTo(nextDailyResetUtc(now), nowMs)}</span>
     <span>{$tr("world.weeklyResets")}: {timeTo(nextWeeklyResetUtc(now), nowMs)}</span>
   </div>
-  <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-5">
+  <div
+    class="grid grid-cols-1 gap-2 @min-[32rem]:grid-cols-2 @min-[48rem]:grid-cols-3 @min-[72rem]:grid-cols-6"
+  >
     {#each rows as row (row.id)}
       <!-- A stretched button centres its content block (UA auto margins). -->
       <button
@@ -86,7 +91,7 @@
         onclick={onOpenDailies}
       >
         <div class="flex items-start justify-between gap-2">
-          <span class="text-sm font-semibold text-text-primary"
+          <span class="min-w-0 text-sm font-semibold text-text-primary [overflow-wrap:anywhere]"
             >{row.labelKey ? $tr(row.labelKey) : row.label}</span
           >
           <span
