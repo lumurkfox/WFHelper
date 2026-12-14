@@ -121,6 +121,33 @@ function simarisTask(inv: RawInventoryData): AutoTask | null {
   };
 }
 
+/** Most Cryobells (KuvaKeys) a player can hold at once. */
+const CRYOBELL_CAP = 6;
+
+/** Icebind: Cryobells collected from Melica this week (KuvaKeysRewards, three
+ *  claimable slots that expire at the weekly reset) and the ones held now
+ *  (KuvaKeys, one entry per bell). Expired slots mean none collected yet. */
+function icebindTask(inv: RawInventoryData, nowMs: number): AutoTask | null {
+  const held = Array.isArray(inv.KuvaKeys) ? inv.KuvaKeys.length : null;
+  const rewards = inv.KuvaKeysRewards as { Expiry?: unknown; Choices?: unknown } | undefined;
+  const expiryMs = deDateMs(rewards?.Expiry);
+  const claimed =
+    expiryMs !== null && expiryMs > nowMs
+      ? asArray(rewards?.Choices).filter(
+          (c) => !!c && typeof c === "object" && (c as { Claimed?: unknown }).Claimed === true,
+        ).length
+      : 0;
+  if (held === null && !rewards) return null;
+  const task: AutoTask = { count: claimed };
+  if (held !== null) {
+    task.detail = {
+      key: "dailies.cryobellsHeld",
+      params: { held: String(Math.min(held, CRYOBELL_CAP)), cap: String(CRYOBELL_CAP) },
+    };
+  }
+  return task;
+}
+
 // SeasonChallengeHistory logs instantiated acts, not completed ones: entries
 // appear with ChallengeProgress 0 and far outnumber what the season standing
 // accounts for. It must never tick a checkbox, so acts stay manual.
@@ -221,6 +248,9 @@ export function autoTrackerState(
   if (incursions > 0) out.spIncursions = { count: Math.min(incursions, 5) };
 
   if (kahlStatus(inv, nowMs).weeklyDone) out.kahl = { count: 1 };
+
+  const icebind = icebindTask(inv, nowMs);
+  if (icebind) out.icebind = icebind;
 
   if (wd) nightwaveTasks(inv, wd, out);
 

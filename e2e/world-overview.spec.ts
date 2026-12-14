@@ -250,7 +250,7 @@ test("World overview shares completion and scopes permanent Nightwave offers to 
     const shop = page.locator("[data-nightwave-shop]");
     await expect(overview).toBeVisible();
     await expect(overview.locator("h3")).toHaveText("This week");
-    await expect(overview.locator("[data-world-week-task]")).toHaveCount(5);
+    await expect(overview.locator("[data-world-week-task]")).toHaveCount(6);
     await expect(overview.locator('[data-world-week-task="archonHunt"]')).toHaveAttribute(
       "data-world-task-done",
       "true",

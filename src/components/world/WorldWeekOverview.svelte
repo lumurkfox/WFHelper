@@ -19,6 +19,7 @@
     "circuitNormal",
     "circuitSteelPath",
     "netracells",
+    "icebind",
     "steelPathHonors",
   ]);
   let tracker = $state(loadTracker());
@@ -75,7 +76,7 @@
     <span>{$tr("world.dailyReset")}: {timeTo(nextDailyResetUtc(now), nowMs)}</span>
     <span>{$tr("world.weeklyResets")}: {timeTo(nextWeeklyResetUtc(now), nowMs)}</span>
   </div>
-  <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-5">
+  <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
     {#each rows as row (row.id)}
       <!-- A stretched button centres its content block (UA auto margins). -->
       <button
