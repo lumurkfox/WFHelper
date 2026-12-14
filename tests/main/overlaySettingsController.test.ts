@@ -151,13 +151,9 @@ describe("overlay settings controller", () => {
       ],
     });
 
-    expect(normalized.fissureAlerts.map((r) => r.missionType)).toEqual([
-      "Harvest",
-      "Engineer Defense",
-      "Survival",
-      "Defense",
-      "Defense",
-    ]);
+    expect(
+      (normalized.fissureAlerts as Array<{ missionType: string }>).map((r) => r.missionType),
+    ).toEqual(["Harvest", "Engineer Defense", "Survival", "Defense", "Defense"]);
   });
 
   it("keeps a deliberately-set interaction hotkey that is not the retired default", () => {
