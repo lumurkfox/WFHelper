@@ -400,12 +400,21 @@ function snapshotMissesCachedPrice(snapshot: GroupPriceSnapshot): boolean {
 
 /** Drops group snapshots that miss a price the cache now holds, so the next
  *  warmup rebuilds their values and gold part prices. Call after a bulk price
- *  import, which fires no per-slug update. */
-export function dropStaleGroupSnapshots(groups: readonly RelicGroup[]): void {
+ *  import, which fires no per-slug update. Returns the groups it dropped. */
+export function dropStaleGroupSnapshots(groups: readonly RelicGroup[]): RelicGroup[] {
+  const dropped: RelicGroup[] = [];
   for (const group of groups) {
     const snapshot = groupPriceCache.get(group.key);
-    if (snapshot && snapshotMissesCachedPrice(snapshot)) clearGroupEvCaches(group.key);
+    if (snapshot && snapshotMissesCachedPrice(snapshot)) {
+      clearGroupEvCaches(group.key);
+      dropped.push(group);
+    }
   }
+  return dropped;
+}
+
+export function isRelicEvWarmupRunning(): boolean {
+  return warmupRunning;
 }
 
 export async function warmupPrimeRewardPriceCache(
@@ -613,7 +622,7 @@ async function computeGroupEv(
 
   try {
     let snapshot = groupPriceCache.get(group.key);
-    if (!snapshot) {
+    if (!snapshot || snapshotMissesCachedPrice(snapshot)) {
       snapshot = await buildPriceSnapshot(group, priority);
       if (!snapshot.transient) {
         groupPriceCache.set(group.key, snapshot);
