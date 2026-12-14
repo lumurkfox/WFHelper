@@ -35,11 +35,10 @@
 
   // Mission names stay English here: they are matched against the parser's labels.
   // Each picker offers only what the other allows, so Perita lists its six
-  // missions and Harvest lists only Perita; a pick the other side rules out resets.
+  // missions and Harvest lists only Perita. A pick is always one the other list
+  // offered, so the current pair stays valid and nothing needs resetting.
   $: missionTypes = ["any", ...fissureMissionsForPlanet(newPlanet)];
   $: planets = ["any", ...fissurePlanetsForMission(newMissionType, FISSURE_PLANETS)];
-  $: if (!missionTypes.includes(newMissionType)) newMissionType = "any";
-  $: if (!planets.includes(newPlanet)) newPlanet = "any";
 
   async function persistAlerts(updated: FissureAlert[]): Promise<void> {
     saving = true;
