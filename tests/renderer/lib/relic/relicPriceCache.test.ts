@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  cancelWarmup,
   configureRelicRuntimeCacheFingerprint,
   dropStaleGroupSnapshots,
   getCachedEv,
@@ -138,5 +139,44 @@ describe("gold part price", () => {
     }));
     await warmupRelicEvs([group], () => {});
     expect(getCachedGoldPlat(group.key)).toBe(55);
+  });
+
+  it("ends a running pass whose unpriced relic gets its first price mid-pass", async () => {
+    const group = goldGroup("Meso G4");
+    const prices = new Map<string, number>();
+    vi.mocked(fetchPriceBySlug).mockImplementation(async (slug) => {
+      const median = slug ? prices.get(slug) : undefined;
+      return median == null
+        ? { status: "no_data", slug: slug ?? null, median: null }
+        : { status: "ok", slug: slug ?? null, median };
+    });
+    let imported = false;
+    const onBatchDone = () => {
+      if (imported) return;
+      imported = true;
+      // The startup snapshot lands between batches; nothing drops the snapshot.
+      importCache({
+        "Meso G4_gold": {
+          status: "ok",
+          median: 30,
+          timestamp: Date.now(),
+          priceBasis: WFM_PRICE_BASIS,
+        },
+      });
+      prices.set("Meso G4_gold", 30);
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const outcome = await Promise.race([
+        warmupRelicEvs([group], onBatchDone).then(() => "done"),
+        new Promise((resolve) => (timer = setTimeout(() => resolve("stuck"), 2_000))),
+      ]);
+      expect(outcome).toBe("done");
+      expect(getCachedGoldPlat(group.key)).toBe(30);
+      expect(getCachedEv(group.key, 1, "intact")).toBeCloseTo(7.2, 6);
+    } finally {
+      clearTimeout(timer);
+      cancelWarmup();
+    }
   });
 });
