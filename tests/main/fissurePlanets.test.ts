@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { FISSURE_PLANETS, nodeIsOnPlanet } from "../../config/shared/fissurePlanets";
+import {
+  FISSURE_PLANETS,
+  fissureIsOnPlanet,
+  nodeIsOnPlanet,
+} from "../../config/shared/fissurePlanets";
 
 describe("nodeIsOnPlanet", () => {
   it("matches the parser's 'Node, Planet' labels", () => {
@@ -39,5 +43,19 @@ describe("FISSURE_PLANETS", () => {
 
   it("lists each planet once", () => {
     expect(new Set(FISSURE_PLANETS).size).toBe(FISSURE_PLANETS.length);
+  });
+});
+
+describe("fissureIsOnPlanet", () => {
+  it("places a Tau node by id while its label is still the bare id", () => {
+    expect(fissureIsOnPlanet("TauNode155", "TauNode155", "Perita")).toBe(true);
+    expect(fissureIsOnPlanet("TauNode124", "TauNode124", "fornax")).toBe(true);
+    expect(fissureIsOnPlanet("TauNode155", "TauNode155", "Fornax")).toBe(false);
+  });
+
+  it("still reads the label first and ignores unknown or inherited ids", () => {
+    expect(fissureIsOnPlanet("Marduk, Void", "SolNode400", "Void")).toBe(true);
+    expect(fissureIsOnPlanet("SolNode400", "SolNode400", "Void")).toBe(false);
+    expect(fissureIsOnPlanet("constructor", "constructor", "Perita")).toBe(false);
   });
 });
