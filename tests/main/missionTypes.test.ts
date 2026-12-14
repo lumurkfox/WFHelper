@@ -5,6 +5,7 @@ import {
   MISSION_TYPE_LABELS,
   fissureMissionsForPlanet,
   fissurePlanetsForMission,
+  migrateFissureRuleMission,
   missionTypeMatches,
 } from "../../config/shared/missionTypes";
 import { FISSURE_PLANETS } from "../../config/shared/fissurePlanets";
@@ -115,5 +116,21 @@ describe("planet and mission pickers", () => {
 
   it("offers every planet-only mission in the fissure list", () => {
     for (const m of fissureMissionsForPlanet("Perita")) expect(FISSURE_MISSION_TYPES).toContain(m);
+  });
+});
+
+describe("migrateFissureRuleMission", () => {
+  it("renames only Perita's old Defense and Mobile Defense rules", () => {
+    expect(migrateFissureRuleMission("Defense", "Perita")).toBe("Harvest");
+    expect(migrateFissureRuleMission("mobile defense", "perita")).toBe("Engineer Defense");
+    expect(migrateFissureRuleMission("Survival", "Perita")).toBe("Survival");
+    expect(migrateFissureRuleMission("Defense", "Earth")).toBe("Defense");
+    expect(migrateFissureRuleMission("Defense", "any")).toBe("Defense");
+  });
+
+  it("leaves a migrated rule matching the renamed fissure", () => {
+    expect(missionTypeMatches(migrateFissureRuleMission("Defense", "Perita"), "Harvest")).toBe(
+      true,
+    );
   });
 });

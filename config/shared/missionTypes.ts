@@ -57,6 +57,19 @@ const PLANET_FISSURE_MISSIONS: Readonly<Record<string, readonly string[]>> = {
   Perita: ["Assassination", "Convoy", "Engineer Defense", "Exterminate", "Harvest", "Survival"],
 };
 
+/** What a Perita rule saved under the old enum labels now names: those nodes
+ *  used to read "Defense" (Coral) and "Mobile Defense" (Silica). */
+const PERITA_RENAMED_MISSIONS: Readonly<Record<string, string>> = {
+  defense: "Harvest",
+  "mobile defense": "Engineer Defense",
+};
+
+/** Keeps a saved Perita rule pointing at the same node after the rename. */
+export function migrateFissureRuleMission(missionType: string, planet: string): string {
+  if (planet.trim().toLowerCase() !== "perita") return missionType;
+  return PERITA_RENAMED_MISSIONS[missionLabelKey(missionType)] ?? missionType;
+}
+
 /** Missions that only run on one planet, so picking one narrows the planet list. */
 const PLANET_ONLY_MISSIONS: Readonly<Record<string, string>> = {
   Convoy: "Perita",

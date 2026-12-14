@@ -131,6 +131,35 @@ describe("overlay settings controller", () => {
     expect(normalized.interactionHotkey).not.toBe("Control+Tab");
   });
 
+  it("points saved Perita Defense and Mobile Defense alerts at the renamed missions", () => {
+    const { controller } = buildController();
+    const rule = (missionType: string, planet: string) => ({
+      id: `${missionType}-${planet}`,
+      tier: "any",
+      missionType,
+      steelPath: "any",
+      planet,
+    });
+
+    const normalized = controller.normalizeOverlaySettings({
+      fissureAlerts: [
+        rule("Defense", "Perita"),
+        rule("Mobile Defense", "Perita"),
+        rule("Survival", "Perita"),
+        rule("Defense", "Earth"),
+        rule("Defense", "any"),
+      ],
+    });
+
+    expect(normalized.fissureAlerts.map((r) => r.missionType)).toEqual([
+      "Harvest",
+      "Engineer Defense",
+      "Survival",
+      "Defense",
+      "Defense",
+    ]);
+  });
+
   it("keeps a deliberately-set interaction hotkey that is not the retired default", () => {
     const { controller } = buildController();
 

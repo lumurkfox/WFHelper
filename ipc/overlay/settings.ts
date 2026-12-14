@@ -5,6 +5,7 @@ import { clampNumber } from "../../config/shared/numeric";
 import { normalizeRewardOverlayLayout } from "../../config/shared/rewardOverlayLayout";
 import { normalizeWfmAwayIdleMinutes, normalizeWfmHoldMinutes } from "../../config/shared/wfm";
 import { asRecord } from "../../config/shared/objectValidation";
+import { migrateFissureRuleMission } from "../../config/shared/missionTypes";
 import {
   isScalableOverlayWindow,
   LEGACY_INTERACTION_HOTKEY,
@@ -117,13 +118,15 @@ export function createOverlaySettingsController(options: OverlaySettingsControll
       .map(asRecord)
       .filter((r): r is Record<string, unknown> => r !== null)
       .map((r) => {
+        const planet = typeof r.planet === "string" ? r.planet : "any";
+        const missionType = typeof r.missionType === "string" ? r.missionType : "any";
         return {
           id: typeof r.id === "string" && r.id ? r.id : Math.random().toString(36).slice(2, 10),
           tier: typeof r.tier === "string" ? r.tier : "any",
-          missionType: typeof r.missionType === "string" ? r.missionType : "any",
+          missionType: migrateFissureRuleMission(missionType, planet),
           steelPath:
             r.steelPath === "normal" || r.steelPath === "steel" ? (r.steelPath as string) : "any",
-          planet: typeof r.planet === "string" ? r.planet : "any",
+          planet,
         };
       });
   }
