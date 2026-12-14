@@ -5,7 +5,7 @@ import * as parser from "../../services/worldStateParser";
 
 // parseRaw returns Record<string, unknown>; shape only what these tests read.
 interface ParsedWorldState {
-  fissures: Array<{ tier: string; missionType: string; isStorm?: boolean }>;
+  fissures: Array<{ tier: string; missionType: string; isStorm?: boolean; isTau?: boolean }>;
   voidTrader?: {
     location?: string;
     inventory: Array<{ uniqueName: string; ducats?: number; credits?: number }>;
@@ -225,6 +225,34 @@ describe("worldStateParser.parseRaw", () => {
     expect(fissureFor("MT_TERRITORY").missionType).toBe("Interception");
     expect(fissureFor("MT_PURIFY").missionType).toBe("Infested Salvage");
     expect(fissureFor("MT_ARTIFACT").missionType).toBe("Disruption");
+  });
+
+  it("names Perita's missions as the game does and flags Tau nodes", () => {
+    const now = Date.now();
+    // Live payloads: Coral's Harvest is filed as MT_DEFENSE, Silica's Engineer
+    // Defense as MT_MOBILE_DEFENSE, Basalt's Convoy as MT_CONVOY_DEFENSE.
+    const parsed = parseRaw({
+      ActiveMissions: [
+        ["MT_DEFENSE", "TauNode155"],
+        ["MT_MOBILE_DEFENSE", "TauNode154"],
+        ["MT_CONVOY_DEFENSE", "TauNode156"],
+        ["MT_SURVIVAL", "TauNode124"],
+        ["MT_DEFENSE", "SolNode125"],
+      ].map(([MissionType, Node]) => ({
+        Modifier: "VoidT6",
+        MissionType,
+        Node,
+        Expiry: dateLong(now + 60_000),
+      })),
+    });
+
+    expect(parsed.fissures.map((f) => [f.missionType, f.isTau])).toEqual([
+      ["Harvest", true],
+      ["Engineer Defense", true],
+      ["Convoy", true],
+      ["Survival", true],
+      ["Defense", false],
+    ]);
   });
 
   it("title-cases the all-caps mission names DE ships", () => {

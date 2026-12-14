@@ -3,7 +3,7 @@ import { withScope } from "./logger";
 import { storeItemPath } from "../config/shared/itemPath";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { fetchWithTimeout } from "../config/shared/fetchWithTimeout";
-import { MISSION_TYPE_LABELS } from "../config/shared/missionTypes";
+import { MISSION_TYPE_LABELS, NODE_MISSION_LABELS } from "../config/shared/missionTypes";
 import type {
   AlertRaw,
   CalendarDayRaw,
@@ -311,17 +311,20 @@ function formatNodeLabel(nodeId: string): string {
 }
 
 /** Fissure, sortie, alert and bounty labels all resolve in this order so their
- *  casing and wording never diverge: DE's own MT_ table, then the node's mission,
- *  then the fallback map, then the enum tail. Dict values are ALL CAPS. */
+ *  casing and wording never diverge: a node whose mission DE files under another
+ *  enum, then DE's own MT_ table, then the node's mission, then the fallback map,
+ *  then the enum tail. Dict values are ALL CAPS. */
 function resolveMissionTypeLabel(
   missionType: string,
   nodeId: string,
   dictValue: (value: unknown) => string | null,
 ): string {
+  const fromNode = NODE_MISSION_LABELS[nodeId];
+  if (fromNode) return fromNode;
   const fromExport = dictValue(getMissionTypeLookup()[missionType]?.name);
   if (fromExport) return titleCase(fromExport);
-  const fromNode = dictValue(REGION_TRANSLATION.regions[nodeId]?.missionName);
-  if (fromNode) return titleCase(fromNode);
+  const fromRegion = dictValue(REGION_TRANSLATION.regions[nodeId]?.missionName);
+  if (fromRegion) return titleCase(fromRegion);
   return MISSION_TYPE_LABELS[missionType] || enumTailLabel(missionType, "MT_");
 }
 
@@ -1191,6 +1194,11 @@ function parseAlert(raw: AlertRaw) {
   };
 }
 
+/** Fornax and Perita nodes: DE names every Tau system node "TauNode<n>". */
+function isTauNode(nodeId: string): boolean {
+  return nodeId.startsWith("TauNode");
+}
+
 export function parseRaw(raw: WorldStateRaw | null): Record<string, unknown> | null {
   if (!raw) return null;
   const nowMs = Date.now();
@@ -1213,6 +1221,7 @@ export function parseRaw(raw: WorldStateRaw | null): Record<string, unknown> | n
         node: formatNodeLabel(nodeId),
         nodeId,
         isHard,
+        isTau: isTauNode(nodeId),
         expired: expMs < nowMs,
       };
     })

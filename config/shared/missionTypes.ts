@@ -12,6 +12,7 @@ export const MISSION_TYPE_LABELS: Readonly<Record<string, string>> = {
   MT_ASSASSINATION: "Assassination",
   MT_ASSAULT: "Assault",
   MT_CAPTURE: "Capture",
+  MT_CONVOY_DEFENSE: "Convoy",
   MT_CORRUPTION: "Void Flood",
   // DE ships no name for this one; "Deception" is the in-game wording.
   MT_COUNTER_INTEL: "Deception",
@@ -41,6 +42,28 @@ export const MISSION_TYPE_LABELS: Readonly<Record<string, string>> = {
   MT_VOID_CASCADE: "Void Cascade",
 };
 
+/** Perita (Tau) nodes run new missions under older MT_ enums: Coral's Harvest
+ *  arrives as MT_DEFENSE and Silica's Engineer Defense as MT_MOBILE_DEFENSE, so
+ *  the enum alone would mislabel them. Names follow the in-game node list. */
+export const NODE_MISSION_LABELS: Readonly<Record<string, string>> = {
+  TauNode154: "Engineer Defense",
+  TauNode155: "Harvest",
+  TauNode156: "Convoy",
+};
+
+/** Missions each planet can offer a fissure on, where that is a short, fixed
+ *  list. Perita's six nodes run one mission each. */
+export const PLANET_FISSURE_MISSIONS: Readonly<Record<string, readonly string[]>> = {
+  Perita: ["Assassination", "Convoy", "Engineer Defense", "Exterminate", "Harvest", "Survival"],
+};
+
+/** Missions that only run on one planet, so picking one narrows the planet list. */
+const PLANET_ONLY_MISSIONS: Readonly<Record<string, string>> = {
+  Convoy: "Perita",
+  "Engineer Defense": "Perita",
+  Harvest: "Perita",
+};
+
 /** Mission types a void fissure or void storm can run, in the exact labels the
  *  parser emits. Skirmish, Volatile and Orphix come from railjack nodes only;
  *  Defense, Exterminate, Spy and Survival match a normal fissure and a void
@@ -53,11 +76,14 @@ export const FISSURE_MISSION_TYPES: readonly string[] = [
   "Assassination",
   "Assault",
   "Capture",
+  "Convoy",
   "Defection",
   "Defense",
   "Disruption",
+  "Engineer Defense",
   "Excavation",
   "Exterminate",
+  "Harvest",
   "Hijack",
   "Hive",
   "Infested Salvage",
@@ -91,4 +117,31 @@ export function missionTypeMatches(ruleValue: string, emittedLabel: string): boo
   if (typeof ruleValue !== "string" || ruleValue === "" || ruleValue === "any") return true;
   if (typeof emittedLabel !== "string") return false;
   return missionLabelKey(ruleValue) === missionLabelKey(emittedLabel);
+}
+
+/** Fissure missions to offer once a planet is picked: that planet's own list,
+ *  or everything except the missions that only run somewhere else. */
+export function fissureMissionsForPlanet(planet: string): readonly string[] {
+  if (!planet || planet === "any") return FISSURE_MISSION_TYPES;
+  const own = PLANET_FISSURE_MISSIONS[planet];
+  if (own) return FISSURE_MISSION_TYPES.filter((m) => own.includes(m));
+  return FISSURE_MISSION_TYPES.filter((m) => {
+    const home = PLANET_ONLY_MISSIONS[m];
+    return !home || home === planet;
+  });
+}
+
+/** Planets to offer once a mission is picked: its home planet for a
+ *  single-planet mission, otherwise every planet whose list allows it. */
+export function fissurePlanetsForMission(
+  mission: string,
+  planets: readonly string[],
+): readonly string[] {
+  if (!mission || mission === "any") return planets;
+  const home = PLANET_ONLY_MISSIONS[mission];
+  if (home) return planets.filter((p) => p === home);
+  return planets.filter((p) => {
+    const own = PLANET_FISSURE_MISSIONS[p];
+    return !own || own.includes(mission);
+  });
 }
