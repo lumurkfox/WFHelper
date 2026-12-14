@@ -275,6 +275,24 @@ describe("worldStateParser.parseRaw", () => {
     ]);
   });
 
+  it("keeps parsing when a fissure's node is an object or an array", () => {
+    const now = Date.now();
+    const parsed = parseRaw({
+      ActiveMissions: [{ toString: null }, ["TauNode155"], "SolNode125"].map((Node) => ({
+        Modifier: "VoidT1",
+        MissionType: "MT_CAPTURE",
+        Node,
+        Expiry: dateLong(now + 1000),
+      })),
+    } as unknown as Parameters<typeof parseRaw>[0]);
+
+    expect(parsed.fissures.map((f) => [f.missionType, f.isTau])).toEqual([
+      ["Capture", false],
+      ["Capture", false],
+      ["Capture", false],
+    ]);
+  });
+
   it("never takes an inherited object member as a node's mission label", () => {
     const now = Date.now();
     const parsed = parseRaw({

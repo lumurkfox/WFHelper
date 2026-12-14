@@ -1194,6 +1194,11 @@ function parseAlert(raw: AlertRaw) {
   };
 }
 
+/** A malformed Node (an object, an array) becomes "Unknown" before any lookup. */
+function nodeIdOf(raw: unknown): string {
+  return typeof raw === "string" && raw ? raw : "Unknown";
+}
+
 /** Fornax and Perita nodes: DE names every Tau system node "TauNode<n>". */
 function isTauNode(nodeId: unknown): boolean {
   return typeof nodeId === "string" && nodeId.startsWith("TauNode");
@@ -1211,7 +1216,7 @@ export function parseRaw(raw: WorldStateRaw | null): Record<string, unknown> | n
     .map((m) => {
       const mod = m.Modifier || "";
       const missionTypeRaw = m.MissionType || "";
-      const nodeId = m.Node || "Unknown";
+      const nodeId = nodeIdOf(m.Node);
       const isHard = m.Hard === true || mod.endsWith("Hard");
       const expMs = Number(m.Expiry?.["$date"]?.["$numberLong"] || 0);
       return {
@@ -1234,7 +1239,7 @@ export function parseRaw(raw: WorldStateRaw | null): Record<string, unknown> | n
       const tierRaw = vs.ActiveMissionTier || "";
       const isHard = tierRaw.endsWith("Hard");
       const baseTier = isHard ? tierRaw.slice(0, -4) : tierRaw;
-      const nodeId = vs.Node || "Unknown";
+      const nodeId = nodeIdOf(vs.Node);
       const expMs = Number(vs.Expiry?.["$date"]?.["$numberLong"] || 0);
       return {
         expiry: expMs ? new Date(expMs).toISOString() : null,
