@@ -275,6 +275,21 @@ describe("worldStateParser.parseRaw", () => {
     ]);
   });
 
+  it("never takes an inherited object member as a node's mission label", () => {
+    const now = Date.now();
+    const parsed = parseRaw({
+      ActiveMissions: ["constructor", "toString", "TauNode156"].map((Node) => ({
+        Modifier: "VoidT1",
+        MissionType: "MT_CAPTURE",
+        Node,
+        Expiry: dateLong(now + 1000),
+      })),
+    });
+
+    expect(parsed.fissures.map((f) => f.missionType)).toEqual(["Capture", "Capture", "Convoy"]);
+    expect(() => structuredClone(parsed)).not.toThrow();
+  });
+
   it("title-cases the all-caps mission names DE ships", () => {
     const now = Date.now();
     const parsed = parseRaw({

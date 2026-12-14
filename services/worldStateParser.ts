@@ -3,7 +3,7 @@ import { withScope } from "./logger";
 import { storeItemPath } from "../config/shared/itemPath";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { fetchWithTimeout } from "../config/shared/fetchWithTimeout";
-import { MISSION_TYPE_LABELS, NODE_MISSION_LABELS } from "../config/shared/missionTypes";
+import { MISSION_TYPE_LABELS, nodeMissionLabel } from "../config/shared/missionTypes";
 import type {
   AlertRaw,
   CalendarDayRaw,
@@ -319,7 +319,7 @@ function resolveMissionTypeLabel(
   nodeId: string,
   dictValue: (value: unknown) => string | null,
 ): string {
-  const fromNode = NODE_MISSION_LABELS[nodeId];
+  const fromNode = nodeMissionLabel(nodeId);
   if (fromNode) return fromNode;
   const fromExport = dictValue(getMissionTypeLookup()[missionType]?.name);
   if (fromExport) return titleCase(fromExport);

@@ -45,7 +45,7 @@ export const MISSION_TYPE_LABELS: Readonly<Record<string, string>> = {
 /** Perita (Tau) nodes run new missions under older MT_ enums: Coral's Harvest
  *  arrives as MT_DEFENSE and Silica's Engineer Defense as MT_MOBILE_DEFENSE, so
  *  the enum alone would mislabel them. Names follow the in-game node list. */
-export const NODE_MISSION_LABELS: Readonly<Record<string, string>> = {
+const NODE_MISSION_LABELS: Readonly<Record<string, string>> = {
   TauNode154: "Engineer Defense",
   TauNode155: "Harvest",
   TauNode156: "Convoy",
@@ -64,10 +64,21 @@ const PERITA_RENAMED_MISSIONS: Readonly<Record<string, string>> = {
   "mobile defense": "Engineer Defense",
 };
 
+/** Own keys only: a node id or saved value such as "constructor" must not
+ *  resolve to an inherited Object member. */
+function ownLabel(table: Readonly<Record<string, string>>, key: string): string | undefined {
+  return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
+}
+
+/** The game's name for a node whose mission DE files under another enum. */
+export function nodeMissionLabel(nodeId: string): string | undefined {
+  return ownLabel(NODE_MISSION_LABELS, nodeId);
+}
+
 /** Keeps a saved Perita rule pointing at the same node after the rename. */
 export function migrateFissureRuleMission(missionType: string, planet: string): string {
   if (planet.trim().toLowerCase() !== "perita") return missionType;
-  return PERITA_RENAMED_MISSIONS[missionLabelKey(missionType)] ?? missionType;
+  return ownLabel(PERITA_RENAMED_MISSIONS, missionLabelKey(missionType)) ?? missionType;
 }
 
 /** Missions that only run on one planet, so picking one narrows the planet list. */
@@ -122,7 +133,9 @@ const MISSION_LABEL_ALIASES: Readonly<Record<string, string>> = {
 
 function missionLabelKey(label: string): string {
   const normalized = label.trim().toLowerCase().replace(/\s+/g, " ");
-  return MISSION_LABEL_ALIASES[normalized] ?? normalized;
+  return Object.prototype.hasOwnProperty.call(MISSION_LABEL_ALIASES, normalized)
+    ? MISSION_LABEL_ALIASES[normalized]
+    : normalized;
 }
 
 /** True when an alert rule's stored mission type covers an emitted fissure label. */

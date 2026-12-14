@@ -128,6 +128,11 @@ describe("migrateFissureRuleMission", () => {
     expect(migrateFissureRuleMission("Defense", "any")).toBe("Defense");
   });
 
+  it("ignores inherited object member names", () => {
+    expect(migrateFissureRuleMission("constructor", "Perita")).toBe("constructor");
+    expect(missionTypeMatches("constructor", "Capture")).toBe(false);
+  });
+
   it("leaves a migrated rule matching the renamed fissure", () => {
     expect(missionTypeMatches(migrateFissureRuleMission("Defense", "Perita"), "Harvest")).toBe(
       true,
