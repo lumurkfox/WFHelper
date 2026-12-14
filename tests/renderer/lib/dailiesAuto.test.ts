@@ -54,6 +54,27 @@ describe("icebind", () => {
     expect(state.icebind?.detail?.params.held).toBe("1");
   });
 
+  it("meets the weekly target once all three Cryobells are collected", () => {
+    const state = autoTrackerState(
+      inv({ KuvaKeys: [], KuvaKeysRewards: slots(3, FUTURE) }),
+      null,
+      NOW,
+      null,
+    );
+    expect(state.icebind?.count).toBe(3);
+    expect(state.icebind?.detail?.params.held).toBe("0");
+  });
+
+  it("drops the week's collections at the moment they expire", () => {
+    const state = autoTrackerState(inv({ KuvaKeysRewards: slots(3, NOW) }), null, NOW, null);
+    expect(state.icebind?.count).toBe(0);
+  });
+
+  it("caps the held count at six", () => {
+    const state = autoTrackerState(inv({ KuvaKeys: Array(8).fill(bell) }), null, NOW, null);
+    expect(state.icebind?.detail?.params.held).toBe("6");
+  });
+
   it("shows zero held when the player has no Cryobells", () => {
     const state = autoTrackerState(inv({ KuvaKeys: [] }), null, NOW, null);
     expect(state.icebind).toEqual({
