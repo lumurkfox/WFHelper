@@ -122,4 +122,21 @@ describe("gold part price", () => {
     expect(getCachedGoldPlat(group.key)).toBe(80);
     expect(getCachedEv(group.key, 1, "intact")).toBeCloseTo(26.8, 6);
   });
+
+  it("finds the gold part in another grade when one grade lacks its market link", async () => {
+    const group = goldGroup("Meso G3");
+    const intact = group.qualities.intact!;
+    group.qualities.radiant = {
+      uniqueName: "/fixture/Meso G3 radiant",
+      rewards: intact.rewards.map((reward) => ({ ...reward })),
+    };
+    intact.rewards[1] = { ...intact.rewards[1], urlName: null };
+    vi.mocked(fetchPriceBySlug).mockImplementation(async (slug) => ({
+      status: "ok",
+      slug: slug ?? null,
+      median: slug === "Meso G3_gold" ? 55 : 10,
+    }));
+    await warmupRelicEvs([group], () => {});
+    expect(getCachedGoldPlat(group.key)).toBe(55);
+  });
 });

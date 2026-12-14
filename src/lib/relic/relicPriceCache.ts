@@ -129,14 +129,17 @@ export function getCachedEv(
   return evCache.get(evCacheKey(groupKey, squadSize, qualityMode)) ?? null;
 }
 
-/** Price of the relic's rare (gold) reward once its prices are loaded. Every
- *  grade has the same rewards, so the first grade with data answers. */
+/** Price of the relic's rare (gold) reward once its prices are loaded. Grades
+ *  share their rewards, but downloaded data can miss a reward's market link in
+ *  one grade, so the first grade that prices the rare reward answers. */
 export function getCachedGoldPlat(groupKey: string): number | null {
   const snapshot = groupPriceCache.get(groupKey);
   if (!snapshot) return null;
   for (const quality of QUALITY_MODES) {
     const data = snapshot.qualities[quality];
-    if (data?.hasAnyPrice) return relicGoldPlat(data.rewards, data.prices);
+    if (!data?.hasAnyPrice) continue;
+    const plat = relicGoldPlat(data.rewards, data.prices);
+    if (plat != null) return plat;
   }
   return null;
 }
