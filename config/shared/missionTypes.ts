@@ -53,7 +53,7 @@ export const NODE_MISSION_LABELS: Readonly<Record<string, string>> = {
 
 /** Missions each planet can offer a fissure on, where that is a short, fixed
  *  list. Perita's six nodes run one mission each. */
-export const PLANET_FISSURE_MISSIONS: Readonly<Record<string, readonly string[]>> = {
+const PLANET_FISSURE_MISSIONS: Readonly<Record<string, readonly string[]>> = {
   Perita: ["Assassination", "Convoy", "Engineer Defense", "Exterminate", "Harvest", "Survival"],
 };
 

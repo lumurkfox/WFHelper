@@ -273,11 +273,9 @@ export function buildFissureRows(
       if ((parseIsoDate(f.expiry)?.getTime() || 0) <= nowCoarseMs + FISSURE_EXPIRY_GUARD_MS) {
         return false;
       }
-      // Railjack mode = all Void Storm fissures (both normal and Steel Path railjack).
-      // Tau mode = Fornax and Perita fissures, normal and Steel Path; they also
-      // stay in the Normal/Steel/All tabs, which they belong to like any node.
-      // Normal/Steel modes show only standard fissures, split by isHard; "all"
-      // merges both of those but still keeps Void Storms in their own tab.
+      // Railjack = every Void Storm. Tau = Fornax and Perita, normal and Steel Path,
+      // which also stay in Normal/Steel/All like any node. Normal/Steel split
+      // standard fissures by isHard; "all" merges them, Void Storms excluded.
       if (mode === "railjack") return f.isStorm === true;
       if (mode === "tau") return f.isTau === true;
       if (f.isStorm === true) return false;
