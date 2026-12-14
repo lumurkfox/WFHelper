@@ -1,5 +1,6 @@
 import de from "../src/i18n/de.json";
 import en from "../src/i18n/en.json";
+import es from "../src/i18n/es.json";
 import ko from "../src/i18n/ko.json";
 import zh from "../src/i18n/zh.json";
 
@@ -129,10 +130,14 @@ const OVERLAY_MESSAGE_KEYS = [
 
 // Same fallback chain as the renderer: a locale may be partial and every hole
 // is served by English.
-const DICTIONARIES: Record<string, Dictionary> = { en, de, zh, ko };
+const DICTIONARIES: Record<string, Dictionary> = { en, de, es, zh, ko };
 
 const DEFAULT_LOCALE = "en";
 let activeLocale = DEFAULT_LOCALE;
+
+export function getOverlayLocale(): string {
+  return activeLocale;
+}
 
 /** Returns the newly active locale, or null when nothing changed. */
 export function setOverlayLocale(code: unknown): string | null {
