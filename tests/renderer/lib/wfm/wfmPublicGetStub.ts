@@ -1,12 +1,17 @@
 import { vi } from "vitest";
 
-import type { WfmPublicGetRequest, WfmPublicGetResponse } from "../../../../config/shared/wfm.js";
+import {
+  wfmSetPath,
+  type WfmPublicGetRequest,
+  type WfmPublicGetResponse,
+} from "../../../../config/shared/wfm.js";
 
 const API = "https://api.warframe.market";
 
 function urlFor({ lookup, slug }: WfmPublicGetRequest): string {
   if (lookup === "orders") return `${API}/v2/orders/item/${slug}`;
   if (lookup === "item") return `${API}/v2/items/${slug}`;
+  if (lookup === "set") return `${API}/v2${wfmSetPath(slug)}`;
   return `${API}/v1/items/${slug}/statistics`;
 }
 

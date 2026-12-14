@@ -6,7 +6,7 @@ import { unwrapWfmResponse, WfmApiError } from "./wfmTypes";
 import { backendClientHeader, BACKEND_URL } from "../config/shared/backendConfig";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { withAbortTimeout } from "../config/shared/fetchWithTimeout";
-import { formatWfmAssetUrl, titleFromSlug } from "../config/shared/wfm";
+import { formatWfmAssetUrl, titleFromSlug, wfmSetPath } from "../config/shared/wfm";
 
 const log = withScope("wfmCatalog");
 
@@ -276,7 +276,7 @@ const _setLookupInFlight = new Map<string, Promise<SetLookup>>();
 async function loadSetMembership(itemSlug: string): Promise<SetLookup> {
   let items: unknown[];
   try {
-    const json = await wfmClient.requestV2("GET", `/item/${encodeURIComponent(itemSlug)}/set`);
+    const json = await wfmClient.requestV2("GET", wfmSetPath(itemSlug));
     const data = unwrapWfmResponse(json) as { items?: unknown[] } | null;
     if (!Array.isArray(data?.items)) return UNAVAILABLE;
     items = data.items;

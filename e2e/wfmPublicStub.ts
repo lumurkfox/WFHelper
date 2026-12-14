@@ -10,12 +10,16 @@ export interface WfmPublicFixture {
   orders?: unknown[] | Record<string, unknown[]>;
   /** The v2 item `data`. */
   item?: unknown;
+  /** The v2 set `data` ({ id, items }); a slug outside it, or any slug without it, answers 404. */
+  set?: { items: Array<{ slug: string }> } & Record<string, unknown>;
   /** The whole v1 statistics body. */
   statistics?: unknown;
   /** Orders read as unanswered, the way main reports a failed request. */
   ordersOffline?: boolean;
   /** Hold orders reads until released by a fixture patch. Unanswered after 60 seconds. */
   ordersHeld?: boolean;
+  /** Hold set reads the same way. */
+  setHeld?: boolean;
 }
 
 /** Replaces main's `wfm:public-get` handler. Renderer reads go through main now,
@@ -27,8 +31,12 @@ export async function stubWfmPublicGet(
   await evaluateInMain(
     app,
     ({ app, ipcMain }, { channel, fixture }) => {
-      const scope = globalThis as typeof globalThis & { wfmPublicFixture?: WfmPublicFixture };
+      const scope = globalThis as typeof globalThis & {
+        wfmPublicFixture?: WfmPublicFixture;
+        wfmPublicLog?: string[];
+      };
       scope.wfmPublicFixture = fixture;
+      scope.wfmPublicLog = [];
       const load = process
         .getBuiltinModule("module")
         .createRequire(`${app.getAppPath()}/.electron-build/main.js`);
@@ -36,9 +44,13 @@ export async function stubWfmPublicGet(
       ipcMain.removeHandler(channel);
       ipcMain.handle(channel, async (_event, request: { lookup: string; slug: string }) => {
         const { lookup, slug } = request;
-        if (lookup === "orders" && scope.wfmPublicFixture?.ordersHeld) {
+        scope.wfmPublicLog?.push(`${lookup}:${slug}`);
+        const held = () =>
+          (lookup === "orders" && scope.wfmPublicFixture?.ordersHeld) ||
+          (lookup === "set" && scope.wfmPublicFixture?.setHeld);
+        if (held()) {
           const deadline = Date.now() + 60_000;
-          while (scope.wfmPublicFixture?.ordersHeld) {
+          while (held()) {
             if (Date.now() >= deadline) return { status: null, body: null };
             await new Promise<void>((resolve) => setTimeout(resolve, 25));
           }
@@ -52,6 +64,13 @@ export async function stubWfmPublicGet(
         }
         if (lookup === "item" && current.item !== undefined) {
           return { status: 200, body: { data: current.item } };
+        }
+        // Sets stay offline unless a spec opts in, so a live answer never changes what renders.
+        if (lookup === "set") {
+          const member = current.set?.items.some((entry) => entry.slug === slug) ?? false;
+          return member
+            ? { status: 200, body: { data: current.set } }
+            : { status: 404, body: null };
         }
         if (lookup === "statistics" && current.statistics !== undefined) {
           return { status: 200, body: current.statistics };
@@ -78,4 +97,12 @@ export async function patchWfmPublicFixture(
     },
     patch,
   );
+}
+
+/** Every public read the renderer made since the stub went in, as `lookup:slug`. */
+export async function readWfmPublicLog(app: ElectronApplication): Promise<string[]> {
+  return evaluateInMain(app, () => {
+    const scope = globalThis as typeof globalThis & { wfmPublicLog?: string[] };
+    return [...(scope.wfmPublicLog ?? [])];
+  });
 }
