@@ -1134,6 +1134,14 @@ describe("relic selection planner", () => {
       "1x Lith Alpha Radiant",
       "1x Lith Charlie Intact",
     ]);
+
+    // Gold part prices: Forma 1, Akarius 25, Saryn 30.
+    push({ sortMode: "gold", sortDirection: "asc" });
+    expect(await labels()).toEqual([
+      "5x Lith Bravo Intact",
+      "1x Lith Charlie Intact",
+      "1x Lith Alpha Radiant",
+    ]);
   });
 
   it("ranks pushed needs at the selected refinement and clears them on older pushes", async () => {

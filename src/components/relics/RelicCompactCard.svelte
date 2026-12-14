@@ -34,6 +34,10 @@
   export let selected: RowEvData;
   export let needLevel: RelicNeedLevel | null;
   export let chance: number | null;
+  /** The gold part's price, passed only while the list is sorted by it, so the
+   *  number the order follows is on the card. */
+  export let goldPlat: number | null = null;
+  export let showGoldPlat = false;
   export let squadSize: number;
   export let varziaStockKnown = true;
   export let rewardIcons: RelicReward[] = [];
@@ -160,6 +164,14 @@
       />
     </span>
   </button>
+
+  {#if showGoldPlat}
+    <span class="relic-status-tag" data-relic-gold-plat>
+      {goldPlat != null
+        ? $tr("relics.goldPartValue", { plat: goldPlat.toFixed(0) })
+        : $tr("relics.goldPartNoPrice")}
+    </span>
+  {/if}
 
   {#if needLevel && chance != null}
     {@const tooltip = $tr("relics.need.tooltip", { n: squadSize })}

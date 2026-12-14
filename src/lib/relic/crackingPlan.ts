@@ -40,6 +40,7 @@ function groupByEra<T extends Row>(rows: T[]) {
     ownedCount: 0,
     ownedTotal: 0,
     plat: null,
+    goldPlat: null,
     ducat: null,
     ratio: null,
   }));

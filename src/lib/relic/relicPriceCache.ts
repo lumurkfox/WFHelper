@@ -11,7 +11,7 @@ import type {
 import { QUALITY_MODES } from "./relicConstants.js";
 import { computeSquadEV } from "./relicMath.js";
 import { normalizeDucats } from "../../../config/shared/numeric.js";
-import { relicDucatonator } from "../../../config/shared/relicPlannerView.js";
+import { relicDucatonator, relicGoldPlat } from "../../../config/shared/relicPlannerView.js";
 
 const EV_NODATA_TTL_MS = 2 * 60 * 1000;
 const EV_TRANSIENT_MS = 30_000;
@@ -127,6 +127,18 @@ export function getCachedEv(
   qualityMode: string,
 ): number | null {
   return evCache.get(evCacheKey(groupKey, squadSize, qualityMode)) ?? null;
+}
+
+/** Price of the relic's rare (gold) reward once its prices are loaded. Every
+ *  grade has the same rewards, so the first grade with data answers. */
+export function getCachedGoldPlat(groupKey: string): number | null {
+  const snapshot = groupPriceCache.get(groupKey);
+  if (!snapshot) return null;
+  for (const quality of QUALITY_MODES) {
+    const data = snapshot.qualities[quality];
+    if (data?.hasAnyPrice) return relicGoldPlat(data.rewards, data.prices);
+  }
+  return null;
 }
 
 export function evHasFreshNoData(

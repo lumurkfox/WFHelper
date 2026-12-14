@@ -44,6 +44,7 @@
     QUALITY_MODES,
     evHasFreshNoData,
     getCachedEv,
+    getCachedGoldPlat,
     relicGroupHasMatchingReward,
     relicGroupMatchesSearch,
   } from "../lib/relic.js";
@@ -111,6 +112,7 @@
     ["tier", "common.default"],
     ["name", "common.name"],
     ["ev", "common.platinum"],
+    ["gold", "relics.sort.goldPart"],
     ["ducat", "common.ducats"],
     ["ducatonator", "relics.sort.ducatsPerPlat"],
     ["owned", "common.owned"],
@@ -379,6 +381,7 @@
         ownedCount: relicOwnedCountForMode(ownedCounts[group.key], viewState.qualityMode),
         ownedTotal: relicOwnedCountForMode(ownedCounts[group.key], "owned"),
         plat: ev.plat,
+        goldPlat: getCachedGoldPlat(group.key),
         ducat: ev.ducat,
         ratio: ev.ratio,
         selectedOwned,
@@ -770,7 +773,7 @@
         <div
           class="grid gap-[var(--relic-grid-gap)] grid-cols-[repeat(auto-fill,minmax(min(100%,18.5rem),1fr))]"
         >
-          {#each rows as { group, selectedOwned, selected, needLevel, needChance: chance } (group.key)}
+          {#each rows as { group, selectedOwned, selected, needLevel, needChance: chance, goldPlat } (group.key)}
             {@const rewardIcons = previewRewards(group)}
             <RelicCompactCard
               {group}
@@ -778,6 +781,8 @@
               plain={$themeSettings.effects.relicCardStyle === "plain"}
               {needLevel}
               {chance}
+              {goldPlat}
+              showGoldPlat={effectiveSort === "gold"}
               squadSize={$relicViewState.squadSize}
               {varziaStockKnown}
               {selectedOwned}

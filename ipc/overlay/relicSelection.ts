@@ -6,6 +6,7 @@ import {
   DEFAULT_RELIC_PLANNER_FILTERS,
   normalizeRelicOverlayFilterPush,
   relicDucatonator,
+  relicGoldPlat,
   relicOwnedCountForMode,
   relicQualityForMode,
   selectRelicPlannerRows,
@@ -118,6 +119,7 @@ type RecommendationRow = {
   quality: string;
   count: number;
   platEv: number | null;
+  goldPlat: number | null;
   ducatEv: number | null;
   vaulted: boolean;
   rewards: Array<{
@@ -440,6 +442,7 @@ function makeQualityRowBuilder(
       quality,
       count,
       platEv,
+      goldPlat: relicGoldPlat(normalizedRewards, platValues),
       ducatEv,
       vaulted: Boolean(group.vaulted),
       rewards: sortRelicRewards(normalizedRewards, "rare-first")
@@ -586,6 +589,7 @@ export function createRelicSelectionController(options: OverlayRecommendationCon
       ownedTotal: relicOwnedCountForMode(entry.ownedRow, "owned"),
       plat: entry.row.platEv,
       ducat: entry.row.ducatEv,
+      goldPlat: entry.row.goldPlat,
       ratio: relicDucatonator(entry.row.platEv, entry.row.ducatEv),
       needLevel: entry.row.needLevel,
       needChance: entry.row.needChance,

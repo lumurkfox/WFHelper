@@ -3,7 +3,15 @@ import { relicNeedRank, type RelicNeedLevel } from "./relicNeed.js";
 
 export type RelicQuality = "intact" | "exceptional" | "flawless" | "radiant";
 export type RelicQualityMode = "owned" | RelicQuality;
-export type RelicSortMode = "tier" | "name" | "ev" | "ducat" | "ducatonator" | "owned" | "need";
+export type RelicSortMode =
+  | "tier"
+  | "name"
+  | "ev"
+  | "gold"
+  | "ducat"
+  | "ducatonator"
+  | "owned"
+  | "need";
 export type RelicVaultedMode = "all" | "vaulted" | "unvaulted";
 export type RelicSortDirection = "asc" | "desc";
 
@@ -26,6 +34,7 @@ const SORT_MODES: readonly RelicSortMode[] = [
   "tier",
   "name",
   "ev",
+  "gold",
   "ducat",
   "ducatonator",
   "owned",
@@ -84,6 +93,8 @@ interface RelicPlannerRow {
    *  ownedCount so the quality select cannot change what it hides. */
   ownedTotal: number;
   plat: number | null;
+  /** Price of the relic's rare (gold) reward, whatever the grade or squad. */
+  goldPlat: number | null;
   ducat: number | null;
   ratio: number | null;
   needLevel: RelicNeedLevel | null;
@@ -128,6 +139,22 @@ export function relicQualityForMode(
   if (qualityMode !== "owned") return qualityMode;
   if (preferred && (owned?.[preferred] ?? 0) > 0) return preferred;
   return highestOwnedQuality(RELIC_QUALITY_MODES, (quality) => owned?.[quality] ?? 0);
+}
+
+/** Price of the rare (gold) reward: the highest priced one if a relic ever
+ *  carries two, null while none of them has a price. */
+export function relicGoldPlat(
+  rewards: ReadonlyArray<{ rarity?: string | null }>,
+  prices: ReadonlyArray<number | null>,
+): number | null {
+  let best: number | null = null;
+  rewards.forEach((reward, i) => {
+    const price = prices[i];
+    if (String(reward.rarity ?? "").toLowerCase() !== "rare") return;
+    if (price == null || !Number.isFinite(price)) return;
+    if (best == null || price > best) best = price;
+  });
+  return best;
 }
 
 export function relicDucatonator(plat: number | null, ducat: number | null): number | null {
@@ -186,7 +213,14 @@ function compareRelicPlannerRows(
     );
   }
 
-  const metricKey = sortMode === "ducatonator" ? "ratio" : sortMode === "ducat" ? "ducat" : "plat";
+  const metricKey =
+    sortMode === "ducatonator"
+      ? "ratio"
+      : sortMode === "ducat"
+        ? "ducat"
+        : sortMode === "gold"
+          ? "goldPlat"
+          : "plat";
   return compareNullableRelicMetric(a, b, direction, (row) => row[metricKey]);
 }
 

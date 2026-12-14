@@ -5,6 +5,7 @@ import {
   RELIC_OWNED_ABOVE_STEPS,
   normalizeRelicOverlayFilterPush,
   relicDucatonator,
+  relicGoldPlat,
   relicOwnedCountForMode,
   relicQualityForMode,
   selectRelicPlannerRows,
@@ -23,6 +24,7 @@ function row(overrides: Partial<PlannerRow> & { name: string }): PlannerRow {
     ownedCount: 0,
     ownedTotal: 0,
     plat: null,
+    goldPlat: null,
     ducat: null,
     ratio: null,
     needLevel: null,
@@ -63,6 +65,30 @@ function plannerFilters(raw: unknown, fallback?: RelicPlannerFilters): RelicPlan
   } = normalizeRelicOverlayFilterPush(raw, fallback);
   return rest;
 }
+
+describe("gold part sort", () => {
+  it("orders by the rare reward's price, best first, with unpriced relics last", () => {
+    const rows = [
+      row({ name: "Lith G1", plat: 30, goldPlat: 20 }),
+      row({ name: "Lith G2", plat: 10, goldPlat: 90 }),
+      row({ name: "Lith G3", plat: 50, goldPlat: null }),
+      row({ name: "Lith G4", plat: 20, goldPlat: 45 }),
+    ];
+    expect(sortedNames(rows, "gold", "desc")).toEqual(["Lith G2", "Lith G4", "Lith G1", "Lith G3"]);
+    expect(sortedNames(rows, "gold", "asc")).toEqual(["Lith G1", "Lith G4", "Lith G2", "Lith G3"]);
+  });
+
+  it("prices only the rare reward", () => {
+    const rewards = [{ rarity: "Common" }, { rarity: "Uncommon" }, { rarity: "Rare" }];
+    expect(relicGoldPlat(rewards, [80, 60, 35])).toBe(35);
+    expect(relicGoldPlat(rewards, [80, 60, null])).toBeNull();
+    expect(relicGoldPlat([{ rarity: "rare" }, { rarity: "RARE" }], [12, 40])).toBe(40);
+  });
+
+  it("survives an overlay push", () => {
+    expect(plannerFilters({ sortMode: "gold" }).sortMode).toBe("gold");
+  });
+});
 
 describe("relic planner ordering", () => {
   const rows = [
