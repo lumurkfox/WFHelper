@@ -3,7 +3,10 @@
   import { invoke } from "../../lib/ipc.js";
   import { tr, type MessageKey, type Translator } from "../../lib/i18n.js";
   import type { FissureAlert } from "../../types/ipc.js";
-  import { FISSURE_MISSION_TYPES } from "../../../config/shared/missionTypes.js";
+  import {
+    fissureMissionsForPlanet,
+    fissurePlanetsForMission,
+  } from "../../../config/shared/missionTypes.js";
   import { FISSURE_PLANETS } from "../../../config/shared/fissurePlanets.js";
   import { worldLabel } from "../../lib/world/worldLabels.js";
   import { worldLabels } from "../../stores/world.js";
@@ -11,8 +14,6 @@
   import ThemedSelect from "../ThemedSelect.svelte";
 
   const TIERS = ["any", "Lith", "Meso", "Neo", "Axi", "Requiem", "Omnia"] as const;
-  // Mission names stay English here: they are matched against the parser's labels.
-  const MISSION_TYPES: readonly string[] = ["any", ...FISSURE_MISSION_TYPES];
   const STEEL_PATH_OPTIONS: ReadonlyArray<{
     value: "any" | "normal" | "steel";
     labelKey: MessageKey;
@@ -21,7 +22,6 @@
     { value: "normal", labelKey: "common.normal" },
     { value: "steel", labelKey: "common.steelPath" },
   ];
-  const PLANETS: readonly string[] = ["any", ...FISSURE_PLANETS];
 
   // Form state for new alert
   let newTier: string = "any";
@@ -32,6 +32,13 @@
   let error = "";
 
   $: alerts = ($overlaySettings.fissureAlerts ?? []) as FissureAlert[];
+
+  // Mission names stay English here: they are matched against the parser's labels.
+  // Each picker offers only what the other allows, so Perita lists its six
+  // missions and Harvest lists only Perita. A pick is always one the other list
+  // offered, so the current pair stays valid and nothing needs resetting.
+  $: missionTypes = ["any", ...fissureMissionsForPlanet(newPlanet)];
+  $: planets = ["any", ...fissurePlanetsForMission(newMissionType, FISSURE_PLANETS)];
 
   async function persistAlerts(updated: FissureAlert[]): Promise<void> {
     saving = true;
@@ -122,7 +129,7 @@
       {/each}
     </ThemedSelect>
     <ThemedSelect bind:value={newMissionType} disabled={saving}>
-      {#each MISSION_TYPES as m}
+      {#each missionTypes as m}
         <option value={m}>{missionLabel($tr, $worldLabels, m)}</option>
       {/each}
     </ThemedSelect>
@@ -132,7 +139,7 @@
       {/each}
     </ThemedSelect>
     <ThemedSelect bind:value={newPlanet} disabled={saving}>
-      {#each PLANETS as p}
+      {#each planets as p}
         <option value={p}>{planetLabel($tr, $worldLabels, p)}</option>
       {/each}
     </ThemedSelect>

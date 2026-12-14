@@ -3,7 +3,7 @@ import { withScope } from "./logger";
 import { storeItemPath } from "../config/shared/itemPath";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { fetchWithTimeout } from "../config/shared/fetchWithTimeout";
-import { MISSION_TYPE_LABELS } from "../config/shared/missionTypes";
+import { MISSION_TYPE_LABELS, nodeMissionLabel } from "../config/shared/missionTypes";
 import type {
   AlertRaw,
   CalendarDayRaw,
@@ -311,17 +311,20 @@ function formatNodeLabel(nodeId: string): string {
 }
 
 /** Fissure, sortie, alert and bounty labels all resolve in this order so their
- *  casing and wording never diverge: DE's own MT_ table, then the node's mission,
- *  then the fallback map, then the enum tail. Dict values are ALL CAPS. */
+ *  casing and wording never diverge: a node whose mission DE files under another
+ *  enum, then DE's own MT_ table, then the node's mission, then the fallback map,
+ *  then the enum tail. Dict values are ALL CAPS. */
 function resolveMissionTypeLabel(
   missionType: string,
   nodeId: string,
   dictValue: (value: unknown) => string | null,
 ): string {
+  const fromNode = nodeMissionLabel(nodeId);
+  if (fromNode) return fromNode;
   const fromExport = dictValue(getMissionTypeLookup()[missionType]?.name);
   if (fromExport) return titleCase(fromExport);
-  const fromNode = dictValue(REGION_TRANSLATION.regions[nodeId]?.missionName);
-  if (fromNode) return titleCase(fromNode);
+  const fromRegion = dictValue(REGION_TRANSLATION.regions[nodeId]?.missionName);
+  if (fromRegion) return titleCase(fromRegion);
   return MISSION_TYPE_LABELS[missionType] || enumTailLabel(missionType, "MT_");
 }
 
@@ -1191,6 +1194,16 @@ function parseAlert(raw: AlertRaw) {
   };
 }
 
+/** A malformed Node (an object, an array) becomes "Unknown" before any lookup. */
+function nodeIdOf(raw: unknown): string {
+  return typeof raw === "string" && raw ? raw : "Unknown";
+}
+
+/** Fornax and Perita nodes: DE names every Tau system node "TauNode<n>". */
+function isTauNode(nodeId: unknown): boolean {
+  return typeof nodeId === "string" && nodeId.startsWith("TauNode");
+}
+
 export function parseRaw(raw: WorldStateRaw | null): Record<string, unknown> | null {
   if (!raw) return null;
   const nowMs = Date.now();
@@ -1203,7 +1216,7 @@ export function parseRaw(raw: WorldStateRaw | null): Record<string, unknown> | n
     .map((m) => {
       const mod = m.Modifier || "";
       const missionTypeRaw = m.MissionType || "";
-      const nodeId = m.Node || "Unknown";
+      const nodeId = nodeIdOf(m.Node);
       const isHard = m.Hard === true || mod.endsWith("Hard");
       const expMs = Number(m.Expiry?.["$date"]?.["$numberLong"] || 0);
       return {
@@ -1213,6 +1226,7 @@ export function parseRaw(raw: WorldStateRaw | null): Record<string, unknown> | n
         node: formatNodeLabel(nodeId),
         nodeId,
         isHard,
+        isTau: isTauNode(nodeId),
         expired: expMs < nowMs,
       };
     })
@@ -1225,7 +1239,7 @@ export function parseRaw(raw: WorldStateRaw | null): Record<string, unknown> | n
       const tierRaw = vs.ActiveMissionTier || "";
       const isHard = tierRaw.endsWith("Hard");
       const baseTier = isHard ? tierRaw.slice(0, -4) : tierRaw;
-      const nodeId = vs.Node || "Unknown";
+      const nodeId = nodeIdOf(vs.Node);
       const expMs = Number(vs.Expiry?.["$date"]?.["$numberLong"] || 0);
       return {
         expiry: expMs ? new Date(expMs).toISOString() : null,

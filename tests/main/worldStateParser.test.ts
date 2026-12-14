@@ -5,7 +5,7 @@ import * as parser from "../../services/worldStateParser";
 
 // parseRaw returns Record<string, unknown>; shape only what these tests read.
 interface ParsedWorldState {
-  fissures: Array<{ tier: string; missionType: string; isStorm?: boolean }>;
+  fissures: Array<{ tier: string; missionType: string; isStorm?: boolean; isTau?: boolean }>;
   voidTrader?: {
     location?: string;
     inventory: Array<{ uniqueName: string; ducats?: number; credits?: number }>;
@@ -225,6 +225,87 @@ describe("worldStateParser.parseRaw", () => {
     expect(fissureFor("MT_TERRITORY").missionType).toBe("Interception");
     expect(fissureFor("MT_PURIFY").missionType).toBe("Infested Salvage");
     expect(fissureFor("MT_ARTIFACT").missionType).toBe("Disruption");
+  });
+
+  it("names Perita's missions as the game does and flags Tau nodes", () => {
+    const now = Date.now();
+    // Live payloads: Coral's Harvest is filed as MT_DEFENSE, Silica's Engineer
+    // Defense as MT_MOBILE_DEFENSE, Basalt's Convoy as MT_CONVOY_DEFENSE.
+    const parsed = parseRaw({
+      ActiveMissions: [
+        ["MT_DEFENSE", "TauNode155"],
+        ["MT_MOBILE_DEFENSE", "TauNode154"],
+        ["MT_CONVOY_DEFENSE", "TauNode156"],
+        ["MT_SURVIVAL", "TauNode124"],
+        ["MT_DEFENSE", "SolNode125"],
+      ].map(([MissionType, Node]) => ({
+        Modifier: "VoidT6",
+        MissionType,
+        Node,
+        Expiry: dateLong(now + 60_000),
+      })),
+    });
+
+    expect(parsed.fissures.map((f) => [f.missionType, f.isTau])).toEqual([
+      ["Harvest", true],
+      ["Engineer Defense", true],
+      ["Convoy", true],
+      ["Survival", true],
+      ["Defense", false],
+    ]);
+  });
+
+  it("keeps parsing when a fissure's node is not a string", () => {
+    const now = Date.now();
+    const parsed = parseRaw({
+      ActiveMissions: [
+        { Modifier: "VoidT1", MissionType: "MT_CAPTURE", Node: 42, Expiry: dateLong(now + 1000) },
+        {
+          Modifier: "VoidT6",
+          MissionType: "MT_DEFENSE",
+          Node: "TauNode155",
+          Expiry: dateLong(now + 1000),
+        },
+      ],
+    } as unknown as Parameters<typeof parseRaw>[0]);
+
+    expect(parsed.fissures.map((f) => [f.missionType, f.isTau])).toEqual([
+      ["Capture", false],
+      ["Harvest", true],
+    ]);
+  });
+
+  it("keeps parsing when a fissure's node is an object or an array", () => {
+    const now = Date.now();
+    const parsed = parseRaw({
+      ActiveMissions: [{ toString: null }, ["TauNode155"], "SolNode125"].map((Node) => ({
+        Modifier: "VoidT1",
+        MissionType: "MT_CAPTURE",
+        Node,
+        Expiry: dateLong(now + 1000),
+      })),
+    } as unknown as Parameters<typeof parseRaw>[0]);
+
+    expect(parsed.fissures.map((f) => [f.missionType, f.isTau])).toEqual([
+      ["Capture", false],
+      ["Capture", false],
+      ["Capture", false],
+    ]);
+  });
+
+  it("never takes an inherited object member as a node's mission label", () => {
+    const now = Date.now();
+    const parsed = parseRaw({
+      ActiveMissions: ["constructor", "toString", "TauNode156"].map((Node) => ({
+        Modifier: "VoidT1",
+        MissionType: "MT_CAPTURE",
+        Node,
+        Expiry: dateLong(now + 1000),
+      })),
+    });
+
+    expect(parsed.fissures.map((f) => f.missionType)).toEqual(["Capture", "Capture", "Convoy"]);
+    expect(() => structuredClone(parsed)).not.toThrow();
   });
 
   it("title-cases the all-caps mission names DE ships", () => {

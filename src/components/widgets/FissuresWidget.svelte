@@ -24,6 +24,7 @@
     normal: "common.normal",
     steel: "common.steelPath",
     railjack: "world.railjack",
+    tau: "world.tau",
   };
 
   const wd = $derived($worldData);

@@ -155,6 +155,43 @@ describe("world state desktop notifications", () => {
     expect(sent[0]?.body).toContain("Marduk (Void)");
   });
 
+  it("alerts a Perita rule once when Coral opens before live node names load", async () => {
+    ctx.overlaySettings = {
+      ...OVERLAY_SETTINGS_DEFAULTS,
+      cycleAlertMinutesBefore: 0,
+      fissureAlerts: [
+        { id: "harvest", tier: "any", missionType: "Harvest", steelPath: "any", planet: "Perita" },
+      ],
+    };
+    const sent: Array<{ title: string; body: string }> = [];
+    worldStateIpc.__test__.setDesktopNotificationSender((title, body) => {
+      sent.push({ title, body });
+    });
+    const coral = (node: string) => ({
+      tier: "Omnia",
+      missionType: "Harvest",
+      node,
+      nodeId: "TauNode155",
+      expiry: "2026-04-29T12:00:00.000Z",
+      isHard: false,
+      expired: false,
+    });
+    vi.spyOn(worldStateParser, "fetchAndParse")
+      .mockResolvedValueOnce({ fissures: [] })
+      .mockResolvedValueOnce({ fissures: [coral("TauNode155")] })
+      .mockResolvedValueOnce({ fissures: [coral("Coral, Perita")] });
+
+    const handler = registerWorldStateHandler();
+    await handler(makeAuthorizedEvent());
+    worldStateIpc.__test__.expireCache();
+    await handler(makeAuthorizedEvent());
+    worldStateIpc.__test__.expireCache();
+    await handler(makeAuthorizedEvent());
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).toContain("Omnia Harvest");
+  });
+
   it("alerts a planet rule on the parser's 'Node, Planet' labels", async () => {
     ctx.overlaySettings = {
       ...OVERLAY_SETTINGS_DEFAULTS,

@@ -41,6 +41,34 @@ describe("buildFissureRows in all mode", () => {
     expect(nodes(railjack)).toEqual(["Meso Storm", "Neo Hard Storm"]);
   });
 
+  it("lists Tau fissures, normal and Steel Path, in the tau mode and keeps them in the others", () => {
+    const withTau: Fissure[] = [
+      ...FISSURES,
+      {
+        tier: "Omnia",
+        node: "Coral, Perita",
+        missionType: "Harvest",
+        expiry: iso(45),
+        isTau: true,
+      },
+      {
+        tier: "Omnia",
+        node: "Survival, Fornax",
+        missionType: "Survival",
+        expiry: iso(25),
+        isHard: true,
+        isTau: true,
+      },
+    ];
+    expect(nodes(buildFissureRows(withTau, "tau", NOW, NOW))).toEqual([
+      "Survival, Fornax",
+      "Coral, Perita",
+    ]);
+    expect(nodes(buildFissureRows(withTau, "normal", NOW, NOW))).toContain("Coral, Perita");
+    expect(nodes(buildFissureRows(withTau, "steel", NOW, NOW))).toContain("Survival, Fornax");
+    expect(nodes(buildFissureRows(withTau, "railjack", NOW, NOW))).not.toContain("Coral, Perita");
+  });
+
   it("orders by tier then by expiry, same as the single-mode lists", () => {
     const all = buildFissureRows(FISSURES, "all", NOW, NOW);
     expect(nodes(all)).toEqual(["Lith Normal", "Lith Steel", "Lith Steel Late", "Axi Normal"]);

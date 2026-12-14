@@ -13,7 +13,7 @@ import { withWorldLabels } from "../services/worldLabels";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { durationMsFromSeconds } from "../config/shared/numeric";
 import { missionTypeMatches } from "../config/shared/missionTypes";
-import { nodeIsOnPlanet } from "../config/shared/fissurePlanets";
+import { fissureIsOnPlanet } from "../config/shared/fissurePlanets";
 import {
   DB_GET_WORLD_STATE,
   NOTIFICATION_SOUND_PLAY,
@@ -710,7 +710,10 @@ function maybeNotifyWorldEvents(state: unknown): void {
           rule.steelPath === "any" ||
           (rule.steelPath === "steel" && isHard) ||
           (rule.steelPath === "normal" && !isHard);
-        const planetOk = !rule.planet || rule.planet === "any" || nodeIsOnPlanet(node, rule.planet);
+        const planetOk =
+          !rule.planet ||
+          rule.planet === "any" ||
+          fissureIsOnPlanet(node, str(fr.nodeId) ?? "", rule.planet);
         return tierOk && missionOk && spOk && planetOk;
       });
 
