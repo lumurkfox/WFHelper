@@ -43,6 +43,8 @@ import { resolveWarframeUiScale } from "../services/eeLogPath";
 
 import { forceEndRivenSession, resumeRivenSession } from "../services/eeLogMonitor";
 import { isAllowedExternalHost } from "../config/runtime/security";
+import { getOverlayLocale } from "./overlayI18n";
+import { localizeWfmExternalUrl } from "../services/spanish/wfmExternalUrl";
 import {
   OVERLAY_INTERACTION_MODE,
   OVERLAY_THEME_VARS,
@@ -908,7 +910,7 @@ export function register(): void {
       if (id) {
         const url = new URL(`https://warframe.market/auction/${id}`);
         if (url.protocol === "https:" && isAllowedExternalHost(url.hostname)) {
-          void shell.openExternal(url.toString());
+          void shell.openExternal(localizeWfmExternalUrl(url, getOverlayLocale()).toString());
         }
       }
     },

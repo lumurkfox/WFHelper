@@ -20,6 +20,8 @@ import { getSpawnNodes } from "../services/spawnNodes";
 import * as autoUpdater from "../services/autoUpdater";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { isAllowedExternalHost } from "../config/runtime/security";
+import { getOverlayLocale } from "./overlayI18n";
+import { localizeWfmExternalUrl } from "../services/spanish/wfmExternalUrl";
 import { app, BrowserWindow, dialog, shell } from "electron";
 import {
   DB_GET_ITEM_DATABASE,
@@ -303,7 +305,7 @@ function register(): void {
       const parsed = new URL(String(url));
       const isHttps = parsed.protocol === "https:";
       if (isHttps && isAllowedExternalHost(parsed.hostname)) {
-        void shell.openExternal(parsed.toString());
+        void shell.openExternal(localizeWfmExternalUrl(parsed, getOverlayLocale()).toString());
       } else {
         log.warn(
           "[Security] Blocked open-external for protocol/host:",

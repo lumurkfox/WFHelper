@@ -5,13 +5,14 @@ import { OVERLAY_LOCALE_UPDATED } from "../../config/shared/ipcChannels.js";
 
 type MessageParamValue = string | number;
 type MessageParams = Record<string, MessageParamValue>;
-export type LocaleCode = "en" | "de" | "zh" | "ko";
+export type LocaleCode = "en" | "de" | "es" | "zh" | "ko";
 type LocaleDictionary = Partial<Record<MessageKey, string>>;
 export type Translator = (key: MessageKey, params?: MessageParams) => string;
 
 export const LOCALE_OPTIONS: ReadonlyArray<{ code: LocaleCode; label: string }> = [
   { code: "en", label: "English" },
   { code: "de", label: "Deutsch" },
+  { code: "es", label: "Español" },
   { code: "zh", label: "简体中文" },
   { code: "ko", label: "한국어" },
 ];
@@ -22,6 +23,7 @@ const LOCALE_STORAGE_KEY = "app-language";
 // Every other locale is its own chunk and only the active one is ever fetched.
 const LOADERS: Record<Exclude<LocaleCode, "en">, () => Promise<LocaleDictionary>> = {
   de: () => import("../i18n/de.json").then((module) => module.default),
+  es: () => import("../i18n/es.json").then((module) => module.default),
   zh: () => import("../i18n/zh.json").then((module) => module.default),
   ko: () => import("../i18n/ko.json").then((module) => module.default),
 };
@@ -33,8 +35,10 @@ function isLocaleCode(value: string | null): value is LocaleCode {
 }
 
 // detectLocale runs at import time, so a webview without navigator.language must not throw here.
+// Also guard on `window`: Node 21+ exposes globalThis.navigator.language from the host OS,
+// which would otherwise leak the developer's OS locale into Node-based renderer tests.
 function osLanguage(): string {
-  if (typeof navigator === "undefined") return "";
+  if (typeof window === "undefined" || typeof navigator === "undefined") return "";
   const language: unknown = navigator.language;
   return typeof language === "string" ? language : "";
 }
