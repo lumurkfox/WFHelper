@@ -229,6 +229,7 @@ function measureWeekCards(page: Page) {
       rows.set(card.rowTop, [...(rows.get(card.rowTop) ?? []), card.contentTop]);
     return {
       count: cards.length,
+      rows: rows.size,
       spill: Math.max(...cards.map((card) => card.spill)),
       offsetSpread: spread(cards.map((card) => card.contentTop - card.top)),
       rowSpread: Math.max(...Array.from(rows.values(), spread)),
@@ -365,7 +366,7 @@ test.describe("World layout holds at a raised text scale", () => {
   });
 
   test("the week cards start their content at the same height", async () => {
-    // The widest sidebar leaves the least room, so it is the case six columns must survive.
+    // The widest sidebar leaves the least room, so the cards must still fit their text there.
     for (const sidebar of [null, SIDEBAR_WIDEST]) {
       for (const size of LAYOUT_SIZES) {
         for (const scale of [1, ...LAYOUT_SCALES]) {
@@ -407,10 +408,24 @@ test.describe("World layout holds at a raised text scale", () => {
             cards.spill,
             `a week card's text runs past its edge at ${where}`,
           ).toBeLessThanOrEqual(0.5);
+          if (scale === 1.5)
+            expect(cards.rows, `the week cards stay in one row at ${where}`).toBeGreaterThan(1);
         }
       }
     }
     await page.evaluate((key) => localStorage.removeItem(key), SIDEBAR_WIDTH_KEY);
+
+    // A full-HD window has room for the whole week in one row.
+    await setFontScale(page, 1);
+    await setWindowSize(harness, 1920, 1040);
+    await openWorldTab(page, "world");
+    await expect(page.locator("[data-world-week-overview]")).toBeVisible({ timeout: 30_000 });
+    const wide = await measureWeekCards(page);
+    expect(wide.count, "week cards at 1920x1040").toBe(6);
+    expect(wide.rows, "the week cards wrap at 1920x1040").toBe(1);
+    expect(wide.spill, "a week card's text runs past its edge at 1920x1040").toBeLessThanOrEqual(
+      0.5,
+    );
   });
 
   test("the Baro planner lines up names with and without a thumbnail", async () => {
