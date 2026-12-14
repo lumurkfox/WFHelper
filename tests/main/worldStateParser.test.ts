@@ -255,6 +255,26 @@ describe("worldStateParser.parseRaw", () => {
     ]);
   });
 
+  it("keeps parsing when a fissure's node is not a string", () => {
+    const now = Date.now();
+    const parsed = parseRaw({
+      ActiveMissions: [
+        { Modifier: "VoidT1", MissionType: "MT_CAPTURE", Node: 42, Expiry: dateLong(now + 1000) },
+        {
+          Modifier: "VoidT6",
+          MissionType: "MT_DEFENSE",
+          Node: "TauNode155",
+          Expiry: dateLong(now + 1000),
+        },
+      ],
+    } as unknown as Parameters<typeof parseRaw>[0]);
+
+    expect(parsed.fissures.map((f) => [f.missionType, f.isTau])).toEqual([
+      ["Capture", false],
+      ["Harvest", true],
+    ]);
+  });
+
   it("title-cases the all-caps mission names DE ships", () => {
     const now = Date.now();
     const parsed = parseRaw({

@@ -1195,8 +1195,8 @@ function parseAlert(raw: AlertRaw) {
 }
 
 /** Fornax and Perita nodes: DE names every Tau system node "TauNode<n>". */
-function isTauNode(nodeId: string): boolean {
-  return nodeId.startsWith("TauNode");
+function isTauNode(nodeId: unknown): boolean {
+  return typeof nodeId === "string" && nodeId.startsWith("TauNode");
 }
 
 export function parseRaw(raw: WorldStateRaw | null): Record<string, unknown> | null {
