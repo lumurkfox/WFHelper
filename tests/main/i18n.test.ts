@@ -33,6 +33,7 @@ const CHINESE_NAMES_IN_ENGLISH = new Set([
   "world.cycle.fass",
   "world.cycle.vome",
   "world.spBadge",
+  "world.tau",
   "world.vs",
 ]);
 
