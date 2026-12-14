@@ -1,6 +1,7 @@
 import type { OwnedCounts, RelicDatabase, RelicGroup } from "../../types/relics.js";
 import {
   cancelWarmup,
+  dropStaleGroupSnapshots,
   warmupRelicCardPrices,
   warmupRelicEvs,
   warmupRewardDucats,
@@ -152,6 +153,7 @@ export function createRelicWarmupController(onRevisionReady: () => void): RelicW
     priceUpdateEvRefreshTimer = setTimeout(() => {
       priceUpdateEvRefreshTimer = null;
       if (!mounted || !db || visibleGroups.length === 0) return;
+      dropStaleGroupSnapshots(visibleGroups);
       void warmupRelicEvs(visibleGroups, onEvBatchDone);
     }, PRICE_UPDATE_EV_REFRESH_DEBOUNCE_MS);
   }

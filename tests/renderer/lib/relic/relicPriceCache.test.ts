@@ -2,9 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   configureRelicRuntimeCacheFingerprint,
+  dropStaleGroupSnapshots,
   getCachedEv,
+  getCachedGoldPlat,
   warmupRelicEvs,
 } from "../../../../src/lib/relic/relicPriceCache.js";
+import { importCache } from "../../../../src/lib/wfm/priceCache.js";
+import { WFM_PRICE_BASIS } from "../../../../config/shared/wfmStats.js";
 import { fetchPriceBySlug } from "../../../../src/lib/wfm/wfmPrice.js";
 import type { RelicDatabase, RelicGroup } from "../../../../src/types/relics.js";
 
@@ -55,5 +59,67 @@ describe("relic EV cache fingerprint", () => {
     await warmupRelicEvs([group], () => {});
     expect(getCachedEv(group.key, 1, "intact")).toBe(19);
     expect(fetchPriceBySlug).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("gold part price", () => {
+  function goldGroup(key: string): RelicGroup {
+    return {
+      key,
+      name: key,
+      tier: "Meso",
+      code: key.slice(-2),
+      imageUrl: null,
+      qualities: {
+        intact: {
+          uniqueName: `/fixture/${key}`,
+          rewards: [
+            { name: "Common", urlName: `${key}_common`, chance: 76, rarity: "Common", ducats: 15 },
+            { name: "Gold", urlName: `${key}_gold`, chance: 24, rarity: "Rare", ducats: 100 },
+          ],
+        },
+      },
+    };
+  }
+
+  it("reads the rare reward's price, not the relic's value", async () => {
+    const group = goldGroup("Meso G1");
+    vi.mocked(fetchPriceBySlug).mockImplementation(async (slug) => ({
+      status: "ok",
+      slug: slug ?? null,
+      median: slug === "Meso G1_gold" ? 70 : 10,
+    }));
+    await warmupRelicEvs([group], () => {});
+    expect(getCachedGoldPlat(group.key)).toBe(70);
+    expect(getCachedGoldPlat("Meso missing")).toBeNull();
+  });
+
+  it("picks up a price the startup snapshot imports after the planner warmed", async () => {
+    const group = goldGroup("Meso G2");
+    const prices = new Map<string, number>([["Meso G2_common", 10]]);
+    vi.mocked(fetchPriceBySlug).mockImplementation(async (slug) => {
+      const median = slug ? prices.get(slug) : undefined;
+      return median == null
+        ? { status: "no_data", slug: slug ?? null, median: null }
+        : { status: "ok", slug: slug ?? null, median };
+    });
+    await warmupRelicEvs([group], () => {});
+    expect(getCachedGoldPlat(group.key)).toBeNull();
+    expect(getCachedEv(group.key, 1, "intact")).toBeCloseTo(7.6, 6);
+
+    // The bulk import fills the price cache without a per-slug update event.
+    importCache({
+      "Meso G2_gold": {
+        status: "ok",
+        median: 80,
+        timestamp: Date.now(),
+        priceBasis: WFM_PRICE_BASIS,
+      },
+    });
+    prices.set("Meso G2_gold", 80);
+    dropStaleGroupSnapshots([group]);
+    await warmupRelicEvs([group], () => {});
+    expect(getCachedGoldPlat(group.key)).toBe(80);
+    expect(getCachedEv(group.key, 1, "intact")).toBeCloseTo(26.8, 6);
   });
 });

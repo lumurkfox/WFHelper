@@ -383,6 +383,31 @@ function groupHasAnyCachedRewardPrice(group: RelicGroup): boolean {
   return false;
 }
 
+/** A snapshot built before the price cache had a reward's price (the startup
+ *  snapshot imports in bulk, without per-slug update events). */
+function snapshotMissesCachedPrice(snapshot: GroupPriceSnapshot): boolean {
+  for (const data of Object.values(snapshot.qualities)) {
+    if (!data) continue;
+    for (let i = 0; i < data.rewards.length; i += 1) {
+      const slug = data.rewards[i]?.urlName;
+      if (!slug || data.prices[i] != null) continue;
+      const cached = getCachedPriceState(slug);
+      if (cached?.status === "ok" && cached.median != null) return true;
+    }
+  }
+  return false;
+}
+
+/** Drops group snapshots that miss a price the cache now holds, so the next
+ *  warmup rebuilds their values and gold part prices. Call after a bulk price
+ *  import, which fires no per-slug update. */
+export function dropStaleGroupSnapshots(groups: readonly RelicGroup[]): void {
+  for (const group of groups) {
+    const snapshot = groupPriceCache.get(group.key);
+    if (snapshot && snapshotMissesCachedPrice(snapshot)) clearGroupEvCaches(group.key);
+  }
+}
+
 export async function warmupPrimeRewardPriceCache(
   db: RelicDatabase | null | undefined,
 ): Promise<void> {
