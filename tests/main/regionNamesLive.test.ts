@@ -51,7 +51,7 @@ describe("live node names", () => {
       expect.objectContaining({
         node: "Basalt, Perita",
         nodeId: "TauNode156",
-        missionType: "Convoy Defense",
+        missionType: "Convoy",
         tier: "Omnia",
       }),
     ]);
