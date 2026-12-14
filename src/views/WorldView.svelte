@@ -823,7 +823,7 @@
                       <strong class="text-text-primary"
                         >{worldLabel($worldLabels, f.missionType) || $tr("common.mission")}</strong
                       >
-                      {#if f.isHard && (f.sourceMode === "railjack" || $worldFissureMode === "all")}
+                      {#if f.isHard && (f.sourceMode === "railjack" || $worldFissureMode === "all" || $worldFissureMode === "tau")}
                         <span
                           class="ml-1.5 rounded-sm bg-warning/20 px-1 py-0.5 text-[0.625rem] font-bold uppercase tracking-[0.06em] text-warning"
                           >{$tr("world.spBadge")}</span

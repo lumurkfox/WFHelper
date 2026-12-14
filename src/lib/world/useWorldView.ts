@@ -64,6 +64,7 @@ export const FISSURE_MODE_OPTIONS: ReadonlyArray<{ value: FissureMode; labelKey:
   { value: "normal", labelKey: "common.normal" },
   { value: "steel", labelKey: "common.steelPath" },
   { value: "railjack", labelKey: "world.railjack" },
+  { value: "tau", labelKey: "world.tau" },
 ];
 
 async function fetchWorldData(force: boolean = false): Promise<void> {
@@ -255,7 +256,7 @@ export function buildWorldTimes({
   };
 }
 
-function fissureSourceMode(f: Fissure): Exclude<FissureMode, "all"> {
+function fissureSourceMode(f: Fissure): Exclude<FissureMode, "all" | "tau"> {
   if (f.isStorm === true) return "railjack";
   return f.isHard === true ? "steel" : "normal";
 }
@@ -273,9 +274,12 @@ export function buildFissureRows(
         return false;
       }
       // Railjack mode = all Void Storm fissures (both normal and Steel Path railjack).
+      // Tau mode = Fornax and Perita fissures, normal and Steel Path; they also
+      // stay in the Normal/Steel/All tabs, which they belong to like any node.
       // Normal/Steel modes show only standard fissures, split by isHard; "all"
       // merges both of those but still keeps Void Storms in their own tab.
       if (mode === "railjack") return f.isStorm === true;
+      if (mode === "tau") return f.isTau === true;
       if (f.isStorm === true) return false;
       if (mode === "all") return true;
       return mode === "steel" ? f.isHard === true : f.isHard !== true;

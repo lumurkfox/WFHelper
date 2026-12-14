@@ -14,6 +14,8 @@ export interface Fissure {
   tier?: string;
   isHard?: boolean;
   isStorm?: boolean;
+  /** On a Tau system node (Fornax or Perita). */
+  isTau?: boolean;
   missionType?: string;
   node?: string;
   [key: string]: unknown;
