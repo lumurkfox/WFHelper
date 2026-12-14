@@ -952,11 +952,25 @@ describe("relic selection planner", () => {
     });
   });
 
-  function makePlannerFilterController() {
+  type PlannerFixture = {
+    prices?: Record<string, number>;
+    groups?: Record<string, unknown>;
+    byUniqueName?: Record<string, { groupKey: string; quality: "intact" }>;
+    levelKeys?: Array<{ ItemType: string; ItemCount: number }>;
+  };
+
+  function makePlannerFilterController(fixture: PlannerFixture = {}) {
+    const extraPrices = Object.fromEntries(
+      Object.entries(fixture.prices ?? {}).map(([slug, median]) => [
+        slug,
+        { status: "ok", median, timestamp: Date.now() },
+      ]),
+    );
     const cacheFilePath = makeTempSnapshot({
       version: 1,
       generatedAt: Date.now(),
       prices: {
+        ...extraPrices,
         braton_prime_blueprint: { status: "ok", median: 10, timestamp: Date.now() },
         saryn_prime_chassis: { status: "ok", median: 30, timestamp: Date.now() },
         forma_blueprint: { status: "ok", median: 1, timestamp: Date.now() },
@@ -983,7 +997,7 @@ describe("relic selection planner", () => {
       ctx: {
         overlaySettings: { autoTriggerEnabled: true } as OverlaySettings,
         currentInventoryData: {
-          LevelKeys: [
+          LevelKeys: fixture.levelKeys ?? [
             { ItemType: "/Lotus/Relics/LithAlphaIntact", ItemCount: 2 },
             { ItemType: "/Lotus/Relics/LithAlphaRadiant", ItemCount: 1 },
             { ItemType: "/Lotus/Relics/LithBravoIntact", ItemCount: 5 },
@@ -1050,6 +1064,7 @@ describe("relic selection planner", () => {
                 },
               },
             },
+            ...fixture.groups,
           },
           byUniqueName: {
             "/Lotus/Relics/LithAlphaIntact": { groupKey: "Lith Alpha", quality: "intact" as const },
@@ -1062,6 +1077,7 @@ describe("relic selection planner", () => {
               groupKey: "Lith Charlie",
               quality: "intact" as const,
             },
+            ...fixture.byUniqueName,
           },
         }),
       },
@@ -1133,6 +1149,84 @@ describe("relic selection planner", () => {
       "5x Lith Bravo Intact",
       "1x Lith Alpha Radiant",
       "1x Lith Charlie Intact",
+    ]);
+
+    // Gold part prices: Forma 1, Akarius 25, Saryn 30.
+    push({ sortMode: "gold", sortDirection: "asc" });
+    expect(await labels()).toEqual([
+      "5x Lith Bravo Intact",
+      "1x Lith Charlie Intact",
+      "1x Lith Alpha Radiant",
+    ]);
+  });
+
+  it("orders pushed gold sorts by the rare reward, not the relic's value", async () => {
+    // Value favours Delta (dear commons); the gold part favours Echo. Foxtrot's
+    // gold part has no price, so it sorts last whatever its commons are worth.
+    const mixed = (code: string) => ({
+      key: `Lith ${code}`,
+      name: `Lith ${code}`,
+      tier: "Lith",
+      vaulted: false,
+      qualities: {
+        intact: {
+          rewards: [
+            {
+              name: `${code} Common`,
+              uniqueName: null,
+              imageUrl: null,
+              urlName: `${code.toLowerCase()}_common`,
+              chance: 76,
+              ducats: 15,
+              rarity: "Common",
+            },
+            {
+              name: `${code} Gold`,
+              uniqueName: null,
+              imageUrl: null,
+              urlName: `${code.toLowerCase()}_gold`,
+              chance: 24,
+              ducats: 100,
+              rarity: "Rare",
+            },
+          ],
+        },
+      },
+    });
+    const codes = ["Delta", "Echo", "Foxtrot"];
+    const { push, labels } = makePlannerFilterController({
+      prices: {
+        delta_common: 60,
+        delta_gold: 15,
+        echo_common: 5,
+        echo_gold: 50,
+        foxtrot_common: 90,
+      },
+      groups: Object.fromEntries(codes.map((code) => [`Lith ${code}`, mixed(code)])),
+      byUniqueName: Object.fromEntries(
+        codes.map((code) => [
+          `/Lotus/Relics/Lith${code}Intact`,
+          { groupKey: `Lith ${code}`, quality: "intact" as const },
+        ]),
+      ),
+      levelKeys: codes.map((code) => ({
+        ItemType: `/Lotus/Relics/Lith${code}Intact`,
+        ItemCount: 1,
+      })),
+    });
+
+    push({ sortMode: "ev", sortDirection: "desc" });
+    expect(await labels()).toEqual([
+      "1x Lith Foxtrot Intact",
+      "1x Lith Delta Intact",
+      "1x Lith Echo Intact",
+    ]);
+
+    push({ sortMode: "gold", sortDirection: "desc" });
+    expect(await labels()).toEqual([
+      "1x Lith Echo Intact",
+      "1x Lith Delta Intact",
+      "1x Lith Foxtrot Intact",
     ]);
   });
 

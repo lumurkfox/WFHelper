@@ -1,6 +1,8 @@
 import type { OwnedCounts, RelicDatabase, RelicGroup } from "../../types/relics.js";
 import {
   cancelWarmup,
+  dropStaleGroupSnapshots,
+  isRelicEvWarmupRunning,
   warmupRelicCardPrices,
   warmupRelicEvs,
   warmupRewardDucats,
@@ -151,8 +153,20 @@ export function createRelicWarmupController(onRevisionReady: () => void): RelicW
 
     priceUpdateEvRefreshTimer = setTimeout(() => {
       priceUpdateEvRefreshTimer = null;
-      if (!mounted || !db || visibleGroups.length === 0) return;
-      void warmupRelicEvs(visibleGroups, onEvBatchDone);
+      if (!mounted || !db) return;
+      // A running pass only covers its own groups: wait for it rather than
+      // dropping values nothing would rebuild.
+      if (isRelicEvWarmupRunning()) {
+        scheduleEvRefreshFromPriceUpdate();
+        return;
+      }
+      const visibleKeys = new Set(visibleGroups.map((group) => group.key));
+      const droppedHidden = dropStaleGroupSnapshots(Object.values(db.groups || {})).filter(
+        (group) => !visibleKeys.has(group.key),
+      );
+      const groups = [...visibleGroups, ...droppedHidden];
+      if (groups.length === 0) return;
+      void warmupRelicEvs(groups, onEvBatchDone);
     }, PRICE_UPDATE_EV_REFRESH_DEBOUNCE_MS);
   }
 

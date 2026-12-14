@@ -23,6 +23,7 @@ export {
   computeGroupDucatonator,
   configureRelicRuntimeCacheFingerprint,
   getCachedEv,
+  getCachedGoldPlat,
   evHasFreshNoData,
   warmupPrimeRewardPriceCache,
 } from "./relic/relicPriceCache.js";

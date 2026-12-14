@@ -11,7 +11,7 @@ import type {
 import { QUALITY_MODES } from "./relicConstants.js";
 import { computeSquadEV } from "./relicMath.js";
 import { normalizeDucats } from "../../../config/shared/numeric.js";
-import { relicDucatonator } from "../../../config/shared/relicPlannerView.js";
+import { relicDucatonator, relicGoldPlat } from "../../../config/shared/relicPlannerView.js";
 
 const EV_NODATA_TTL_MS = 2 * 60 * 1000;
 const EV_TRANSIENT_MS = 30_000;
@@ -127,6 +127,21 @@ export function getCachedEv(
   qualityMode: string,
 ): number | null {
   return evCache.get(evCacheKey(groupKey, squadSize, qualityMode)) ?? null;
+}
+
+/** Price of the relic's rare (gold) reward once its prices are loaded. Grades
+ *  share their rewards, but downloaded data can miss a reward's market link in
+ *  one grade, so the first grade that prices the rare reward answers. */
+export function getCachedGoldPlat(groupKey: string): number | null {
+  const snapshot = groupPriceCache.get(groupKey);
+  if (!snapshot) return null;
+  for (const quality of QUALITY_MODES) {
+    const data = snapshot.qualities[quality];
+    if (!data?.hasAnyPrice) continue;
+    const plat = relicGoldPlat(data.rewards, data.prices);
+    if (plat != null) return plat;
+  }
+  return null;
 }
 
 export function evHasFreshNoData(
@@ -371,6 +386,40 @@ function groupHasAnyCachedRewardPrice(group: RelicGroup): boolean {
   return false;
 }
 
+/** A snapshot built before the price cache had a reward's price (the startup
+ *  snapshot imports in bulk, without per-slug update events). */
+function snapshotMissesCachedPrice(snapshot: GroupPriceSnapshot): boolean {
+  for (const data of Object.values(snapshot.qualities)) {
+    if (!data) continue;
+    for (let i = 0; i < data.rewards.length; i += 1) {
+      const slug = data.rewards[i]?.urlName;
+      if (!slug || data.prices[i] != null) continue;
+      const cached = getCachedPriceState(slug);
+      if (cached?.status === "ok" && cached.median != null) return true;
+    }
+  }
+  return false;
+}
+
+/** Drops group snapshots that miss a price the cache now holds, so the next
+ *  warmup rebuilds their values and gold part prices. Call after a bulk price
+ *  import, which fires no per-slug update. Returns the groups it dropped. */
+export function dropStaleGroupSnapshots(groups: readonly RelicGroup[]): RelicGroup[] {
+  const dropped: RelicGroup[] = [];
+  for (const group of groups) {
+    const snapshot = groupPriceCache.get(group.key);
+    if (snapshot && snapshotMissesCachedPrice(snapshot)) {
+      clearGroupEvCaches(group.key);
+      dropped.push(group);
+    }
+  }
+  return dropped;
+}
+
+export function isRelicEvWarmupRunning(): boolean {
+  return warmupRunning;
+}
+
 export async function warmupPrimeRewardPriceCache(
   db: RelicDatabase | null | undefined,
 ): Promise<void> {
@@ -576,7 +625,7 @@ async function computeGroupEv(
 
   try {
     let snapshot = groupPriceCache.get(group.key);
-    if (!snapshot) {
+    if (!snapshot || snapshotMissesCachedPrice(snapshot)) {
       snapshot = await buildPriceSnapshot(group, priority);
       if (!snapshot.transient) {
         groupPriceCache.set(group.key, snapshot);
