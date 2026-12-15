@@ -29,7 +29,7 @@
   import { inventoryData, itemDb, rivenStatNames } from "../stores/data.js";
   import { sharedFilters } from "../stores/filters.js";
   import { rivenCardSize } from "../stores/rivenCardSize.js";
-  import { marketContracts } from "../stores/market.js";
+  import { marketContracts, marketSession } from "../stores/market.js";
   import { addToast } from "../stores/toasts.js";
   import { readStorage, writeStorage } from "../lib/persistence.js";
   import { tr } from "../lib/i18n.js";
@@ -43,6 +43,7 @@
 
   type RivenSortKey = "name" | "disposition" | "rerolls" | "grade" | "attr_grade";
   type RivenViewTab = "unveiled" | "veiled" | "finder";
+  type RivenListedFilter = "all" | "listed" | "unlisted";
 
   const VIEW_TAB_KEY = "wf_rivens_tab";
 
@@ -58,6 +59,7 @@
   let typeFilter = $state("all");
   let gradeFilter = $state("all");
   let attrGradeFilter = $state("all");
+  let listedFilter = $state<RivenListedFilter>("all");
   let selectedRiven = $state<DecodedRiven | null>(null);
   let viewTab = $state<RivenViewTab>(restoreViewTab());
   let listingsRefreshing = $state(false);
@@ -85,6 +87,13 @@
       label: value === "all" ? $tr("common.all") : $tr(RIVEN_ATTR_GRADE_KEYS[value]),
     })),
   );
+  const LISTED_OPTIONS: Array<{ value: RivenListedFilter; label: string }> = $derived([
+    { value: "all", label: $tr("common.all") },
+    { value: "listed", label: $tr("rivens.filter.listed") },
+    { value: "unlisted", label: $tr("rivens.filter.unlisted") },
+  ]);
+  // Signed out, no riven can show as listed, so the filter would only hide them all.
+  const listingFilterAvailable = $derived($marketSession.loggedIn);
   const VIEW_TABS = $derived([
     { key: "unveiled", label: $tr("rivens.tab.unveiled") },
     { key: "veiled", label: $tr("rivens.tab.veiled") },
@@ -133,6 +142,10 @@
     }
     if (attrGradeFilter !== "all") {
       list = list.filter((r) => r.attributeGrade === attrGradeFilter);
+    }
+    if (listingFilterAvailable && listedFilter !== "all") {
+      const wantListed = listedFilter === "listed";
+      list = list.filter((r) => listingByRiven.has(r.itemId) === wantListed);
     }
     list = [...list].sort((a, b) =>
       compareSharedFilterSort(filterableRiven(a), filterableRiven(b), $rivenFilters),
@@ -440,6 +453,27 @@
           data-riven-attr-grade-select
         >
           {#each ATTR_GRADE_OPTIONS as option (option.value)}
+            <option value={option.value}>{option.label}</option>
+          {/each}
+        </select>
+      </label>
+
+      <label
+        class="flex shrink-0 items-center gap-1.5"
+        class:opacity-60={!listingFilterAvailable}
+        title={listingFilterAvailable
+          ? $tr("rivens.filter.listing")
+          : $tr("rivens.filter.listingSignedOut")}
+        data-riven-listed-filter
+      >
+        <span class="text-xs text-text-muted">{$tr("rivens.filter.listing")}</span>
+        <select
+          class="shared-filter-select min-w-24"
+          bind:value={listedFilter}
+          disabled={!listingFilterAvailable}
+          data-riven-listed-select
+        >
+          {#each LISTED_OPTIONS as option (option.value)}
             <option value={option.value}>{option.label}</option>
           {/each}
         </select>
