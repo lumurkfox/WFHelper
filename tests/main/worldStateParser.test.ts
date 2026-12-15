@@ -255,6 +255,32 @@ describe("worldStateParser.parseRaw", () => {
     ]);
   });
 
+  it("names Fornax's Mayhem and Racket fissures as the game does", () => {
+    const now = Date.now();
+    // DE names these two nodes after their mission; the bundled export has no
+    // MT_MAYHEM or MT_RACKET entry, and the node label wins whichever enum comes.
+    const parsed = parseRaw({
+      ActiveMissions: [
+        ["MT_MAYHEM", "TauNode112"],
+        ["MT_RACKET", "TauNode120"],
+        ["MT_EXTERMINATION", "TauNode112"],
+        ["MT_MAYHEM", "SolNode9999"],
+      ].map(([MissionType, Node]) => ({
+        Modifier: "VoidT6",
+        MissionType,
+        Node,
+        Expiry: dateLong(now + 60_000),
+      })),
+    });
+
+    expect(parsed.fissures.map((f) => [f.missionType, f.isTau])).toEqual([
+      ["Mayhem", true],
+      ["Racket", true],
+      ["Mayhem", true],
+      ["Mayhem", false],
+    ]);
+  });
+
   it("keeps parsing when a fissure's node is not a string", () => {
     const now = Date.now();
     const parsed = parseRaw({

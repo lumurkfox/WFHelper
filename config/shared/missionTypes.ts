@@ -26,11 +26,13 @@ export const MISSION_TYPE_LABELS: Readonly<Record<string, string>> = {
   MT_INTEL: "Spy",
   MT_JUNCTION: "Solar Rail Junction",
   MT_LANDSCAPE: "Free Roam",
+  MT_MAYHEM: "Mayhem",
   MT_MOBILE_DEFENSE: "Mobile Defense",
   MT_PURIFY: "Infested Salvage",
   MT_PURSUIT: "Pursuit",
   MT_PVP: "Conclave",
   MT_RACE: "Rush",
+  MT_RACKET: "Racket",
   // Void storms carry no MissionType; this only covers a node-less MT_RAILJACK.
   MT_RAILJACK: "Railjack",
   MT_RESCUE: "Rescue",
@@ -44,16 +46,20 @@ export const MISSION_TYPE_LABELS: Readonly<Record<string, string>> = {
 
 /** Perita (Tau) nodes run new missions under older MT_ enums: Coral's Harvest
  *  arrives as MT_DEFENSE and Silica's Engineer Defense as MT_MOBILE_DEFENSE, so
- *  the enum alone would mislabel them. Names follow the in-game node list. */
+ *  the enum alone would mislabel them. Names follow the in-game node list.
+ *  Fornax names its Mayhem and Racket nodes after the mission they run. */
 const NODE_MISSION_LABELS: Readonly<Record<string, string>> = {
+  TauNode112: "Mayhem",
+  TauNode120: "Racket",
   TauNode154: "Engineer Defense",
   TauNode155: "Harvest",
   TauNode156: "Convoy",
 };
 
 /** Missions each planet can offer a fissure on, where that is a short, fixed
- *  list. Perita's six nodes run one mission each. */
+ *  list. Fornax's and Perita's six nodes run one mission each. */
 const PLANET_FISSURE_MISSIONS: Readonly<Record<string, readonly string[]>> = {
+  Fornax: ["Assassination", "Mayhem", "Racket", "Spy", "Survival", "Void Cascade"],
   Perita: ["Assassination", "Convoy", "Engineer Defense", "Exterminate", "Harvest", "Survival"],
 };
 
@@ -86,6 +92,8 @@ const PLANET_ONLY_MISSIONS: Readonly<Record<string, string>> = {
   Convoy: "Perita",
   "Engineer Defense": "Perita",
   Harvest: "Perita",
+  Mayhem: "Fornax",
+  Racket: "Fornax",
 };
 
 /** Mission types a void fissure or void storm can run, in the exact labels the
@@ -112,8 +120,10 @@ export const FISSURE_MISSION_TYPES: readonly string[] = [
   "Hive",
   "Infested Salvage",
   "Interception",
+  "Mayhem",
   "Mobile Defense",
   "Orphix",
+  "Racket",
   "Rescue",
   "Sabotage",
   "Skirmish",

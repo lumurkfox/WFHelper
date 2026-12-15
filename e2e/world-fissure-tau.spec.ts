@@ -41,7 +41,7 @@ function buildWorld(now: number): WorldState {
   };
 }
 
-test("the Tau tab lists Fornax and Perita fissures and Perita narrows the alert pickers", async () => {
+test("the Tau tab lists Fornax and Perita fissures and both narrow the alert pickers", async () => {
   test.setTimeout(180_000);
   const world = buildWorld(Date.now());
   let harness: ElectronTestHarness | undefined;
@@ -119,6 +119,26 @@ test("the Tau tab lists Fornax and Perita fissures and Perita narrows the alert 
     await expect(planet.locator("option")).toHaveText(["Any planet", "Perita"]);
     await mission.selectOption("Defense");
     await expect(planet.locator("option", { hasText: "Perita" })).toHaveCount(0);
+    await expect(planet.locator("option", { hasText: "Fornax" })).toHaveCount(0);
+
+    await mission.selectOption("any");
+    await planet.selectOption("Fornax");
+    await expect(mission.locator("option")).toHaveText([
+      "Any mission",
+      "Assassination",
+      "Mayhem",
+      "Racket",
+      "Spy",
+      "Survival",
+      "Void Cascade",
+    ]);
+    await alerts.screenshot({
+      path: test.info().outputPath("alerts-fornax-missions.png"),
+      animations: "disabled",
+    });
+    await planet.selectOption("any");
+    await mission.selectOption("Mayhem");
+    await expect(planet.locator("option")).toHaveText(["Any planet", "Fornax"]);
 
     // A section popout can be 360px wide at 150% text: every tab must stay on screen.
     await setFontScale(page, 1.5);

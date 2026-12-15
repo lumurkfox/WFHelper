@@ -18,6 +18,8 @@ describe("MISSION_TYPE_LABELS", () => {
     expect(MISSION_TYPE_LABELS.MT_CORRUPTION).toBe("Void Flood");
     expect(MISSION_TYPE_LABELS.MT_ARMAGEDDON).toBe("Void Armageddon");
     expect(MISSION_TYPE_LABELS.MT_EXTERMINATION).toBe("Exterminate");
+    expect(MISSION_TYPE_LABELS.MT_MAYHEM).toBe("Mayhem");
+    expect(MISSION_TYPE_LABELS.MT_RACKET).toBe("Racket");
   });
 
   it("drops enum keys DE never emits", () => {
@@ -97,6 +99,17 @@ describe("planet and mission pickers", () => {
     ]);
   });
 
+  it("offers Fornax's six missions once Fornax is picked", () => {
+    expect(fissureMissionsForPlanet("Fornax")).toEqual([
+      "Assassination",
+      "Mayhem",
+      "Racket",
+      "Spy",
+      "Survival",
+      "Void Cascade",
+    ]);
+  });
+
   it("keeps Perita-only missions off other planets but offers everything for any planet", () => {
     expect(fissureMissionsForPlanet("Earth")).not.toContain("Harvest");
     expect(fissureMissionsForPlanet("Earth")).toContain("Defense");
@@ -108,6 +121,19 @@ describe("planet and mission pickers", () => {
     expect(fissurePlanetsForMission("Convoy", FISSURE_PLANETS)).toEqual(["Perita"]);
   });
 
+  it("offers only Fornax for Mayhem and Racket, and keeps both off other planets", () => {
+    expect(fissurePlanetsForMission("Mayhem", FISSURE_PLANETS)).toEqual(["Fornax"]);
+    expect(fissurePlanetsForMission("Racket", FISSURE_PLANETS)).toEqual(["Fornax"]);
+    expect(fissureMissionsForPlanet("Earth")).not.toContain("Mayhem");
+    expect(fissureMissionsForPlanet("Perita")).not.toContain("Racket");
+    expect(fissureMissionsForPlanet("any")).toContain("Mayhem");
+  });
+
+  it("drops Fornax for a mission it does not run", () => {
+    expect(fissurePlanetsForMission("Defense", FISSURE_PLANETS)).not.toContain("Fornax");
+    expect(fissurePlanetsForMission("Void Cascade", FISSURE_PLANETS)).toContain("Fornax");
+  });
+
   it("drops Perita for a mission it does not run", () => {
     expect(fissurePlanetsForMission("Defense", FISSURE_PLANETS)).not.toContain("Perita");
     expect(fissurePlanetsForMission("Survival", FISSURE_PLANETS)).toContain("Perita");
@@ -115,7 +141,9 @@ describe("planet and mission pickers", () => {
   });
 
   it("offers every planet-only mission in the fissure list", () => {
-    for (const m of fissureMissionsForPlanet("Perita")) expect(FISSURE_MISSION_TYPES).toContain(m);
+    for (const planet of ["Fornax", "Perita"]) {
+      for (const m of fissureMissionsForPlanet(planet)) expect(FISSURE_MISSION_TYPES).toContain(m);
+    }
   });
 });
 
