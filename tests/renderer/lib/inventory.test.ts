@@ -1978,3 +1978,20 @@ describe("catalog-listed ranked items", () => {
     expect(items.find((item) => item.internalName === frost)?.tradable).toBe(false);
   });
 });
+
+describe("mod collection facts on an item database entry", () => {
+  const serration = "/Lotus/Upgrades/Mods/Rifle/WeaponDamageAmountMod";
+
+  // Saved selections and alerts store the stack key, so the collection's rank cap
+  // must not be read back as the mod's max rank.
+  it("keeps the owned stack key on the default max rank", () => {
+    const items = parseInventory(
+      { RawUpgrades: [{ ItemType: serration, ItemCount: 1 }] },
+      { [serration]: { name: "Serration", mod: { rankCap: 5, sources: [] } } },
+    );
+
+    const mod = items.find((item) => item.internalName === serration);
+    expect(mod?.maxRank).toBe(10);
+    expect(mod?.inventoryKey).toMatch(/#r0m10$/);
+  });
+});

@@ -1,5 +1,6 @@
 import type { MasteryStatus } from "../../config/shared/masteryTypes.js";
 import type { MarketAcquisition } from "../../config/shared/marketAcquisition.js";
+import type { ModInfo } from "../../config/shared/modInfo.js";
 export type { MasteryStatus };
 export type PartType = "normal" | "prime";
 
@@ -73,6 +74,8 @@ export interface ItemDbEntry {
   buildsProduct?: string;
   /** Building it does not consume the owned copy. */
   reusableBlueprint?: boolean;
+  /** Mods only: rarity, set, slot and drop-source tags for the collection filters. */
+  mod?: ModInfo;
   [key: string]: unknown;
 }
 

@@ -54,6 +54,20 @@ const ALLOWED_TWINS = new Set([
   "workbench.safety.legendReason.lastCopy",
   "workbench.safety.legendReason.locked",
   "workbench.safety.legendReason.untradable",
+  // Mod collection filter labels: slot and rarity names shared with other views.
+  "mods.group.collection",
+  "mods.ownership.owned",
+  "mods.slot.warframe",
+  "mods.slot.primary",
+  "mods.slot.secondary",
+  "mods.slot.melee",
+  "mods.slot.companion",
+  "mods.slot.archwing",
+  "mods.slot.railjack",
+  "mods.slot.other",
+  "mods.rarity.common",
+  "mods.rarity.uncommon",
+  "mods.rarity.rare",
 ]);
 
 function sourceFiles(dir: string, out: string[] = []): string[] {

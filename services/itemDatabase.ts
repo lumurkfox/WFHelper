@@ -13,6 +13,12 @@ import { normalizeWfmSlug } from "../config/shared/wfm";
 import type { MarketAcquisition } from "../config/shared/marketAcquisition";
 import { WIKI_ITEM_ART } from "../config/shared/wikiItemArt";
 import { WIKI_MOD_ART, WIKI_MOD_ART_BY_NAME } from "../config/shared/wikiModArt";
+import {
+  buildModInfo,
+  rendererModDrops,
+  RENDERER_DROP_LIMIT,
+  type ModInfo,
+} from "../config/shared/modInfo";
 import { readPepDict, readPepExport, readWfcdItems, type WfcdItem } from "./bundledGameData";
 import { isRelicVaulted } from "./relicVaulting";
 import { getGameLocale, isLocalizingNames, localizeName } from "./gameLocale";
@@ -206,6 +212,9 @@ interface ItemEntry extends MarketAcquisition {
   drops?: DropEntry[];
   isBuildComponent?: boolean;
   componentOf?: string;
+  mod?: ModInfo;
+  /** The drops a mod sends the renderer: every source tag covered by an own drop. */
+  rendererDrops?: DropEntry[];
 }
 
 let itemsByUniqueName: Record<string, ItemEntry> = {};
@@ -436,6 +445,11 @@ function loadWfcdItems(): number {
         ducats: wfcdRootDucats,
         _source: "wfcd",
       };
+      const modInfo = buildModInfo(item);
+      if (modInfo) {
+        wfcdEntry.mod = modInfo;
+        wfcdEntry.rendererDrops = rendererModDrops<DropEntry>(item);
+      }
 
       wfcdItemsByUniqueName[item.uniqueName] = wfcdEntry;
 
@@ -620,6 +634,10 @@ function loadWfcdItems(): number {
           existing.masterable = item.masterable;
         }
         existing.components = item.components || [];
+        if (modInfo) {
+          existing.mod = modInfo;
+          existing.rendererDrops = wfcdEntry.rendererDrops;
+        }
         if (!existing.productCategory && item.productCategory) {
           existing.productCategory = item.productCategory;
         }
@@ -643,6 +661,29 @@ function loadWfcdItems(): number {
   } catch (err) {
     log.warn("[ItemDB] @wfcd/items not available:", normalizeErrorMessage(err));
     return 0;
+  }
+}
+
+/**
+ * Some standard cards exist in WFCD only as Beginner rows (Maglev, Quick Thinking), so the
+ * standard uniqueName DE's export lists never got collection info. Each such mod borrows the
+ * ModInfo and renderer drops of a same-name entry that has them, keeping its own uniqueName.
+ */
+function shareModInfoBySameName(): void {
+  const donors = new Map<string, { entry: ItemEntry; rank: number }>();
+  for (const [uniqueName, item] of Object.entries(itemsByUniqueName)) {
+    if (item.category !== "Mod" || !item.mod || !item.name) continue;
+    // A tradable, non-Beginner row is the standard card.
+    const rank = Number(item.tradable === true) + Number(!uniqueName.includes("/Beginner/"));
+    const key = item.name.toLowerCase();
+    if (rank > (donors.get(key)?.rank ?? -1)) donors.set(key, { entry: item, rank });
+  }
+  for (const item of Object.values(itemsByUniqueName)) {
+    if (item.category !== "Mod" || item.mod || !item.name) continue;
+    const donor = donors.get(item.name.toLowerCase())?.entry;
+    if (!donor?.mod) continue;
+    item.mod = donor.mod;
+    if (donor.rendererDrops) item.rendererDrops = donor.rendererDrops;
   }
 }
 
@@ -944,6 +985,7 @@ export function buildDatabase(): void {
   const pepCount = loadPublicExportPlus();
   buildRecipeIndex();
   const wfcdCount = loadWfcdItems();
+  shareModInfoBySameName();
   inheritSentinelWeaponVaulting();
   inheritCompanionFrameVaulting();
   applyMechPartTradability();
@@ -1192,8 +1234,11 @@ export function getRendererLookup(): Record<string, RendererItemEntry> {
         itemCount: c.itemCount || 1,
         drops: (c.drops || []).map(toRendererDrop),
       })),
-      drops: (item.drops || []).slice(0, 20).map(toRendererDrop),
+      drops: (item.rendererDrops ?? (item.drops || []).slice(0, RENDERER_DROP_LIMIT)).map(
+        toRendererDrop,
+      ),
       wikiaUrl: item.wikiaUrl || null,
+      ...(item.mod ? { mod: item.mod } : {}),
       ...(recipesByResultType[key] ? { recipe: recipesByResultType[key] } : {}),
       ...(reusableBlueprints.has(key) ? { reusableBlueprint: true } : {}),
       ...(resultTypeByBlueprint[key] && itemsByUniqueName[resultTypeByBlueprint[key]]

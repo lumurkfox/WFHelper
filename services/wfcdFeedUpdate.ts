@@ -18,6 +18,7 @@ import {
   isWfcdFeedCategory,
   WFCD_FEED_CATEGORIES,
   WFCD_FEED_ROW_LIMITS,
+  WFCD_PROJECTION_VERSION,
   type WfcdFeedCategory,
 } from "../config/shared/wfcdCategories";
 import {
@@ -41,7 +42,19 @@ const RELEASE_SLACK_MS = 10 * 60 * 1000;
 const RAW_MAX_BYTES = 32 * 1024 * 1024;
 const MISMATCH_LIMIT = 3;
 
-type CategoryEntries = Partial<Record<WfcdFeedCategory, { hash: string; count: number }>>;
+interface CategoryEntry {
+  hash: string;
+  count: number;
+  /** WFCD_PROJECTION_VERSION the file was trimmed with; absent on entries from older builds. */
+  projection?: number;
+}
+
+type CategoryEntries = Partial<Record<WfcdFeedCategory, CategoryEntry>>;
+
+/** A file trimmed with an older projection lacks fields the app reads now. */
+function usableEntry(entry: CategoryEntry | undefined): entry is CategoryEntry {
+  return entry?.projection === WFCD_PROJECTION_VERSION;
+}
 
 interface FeedIndex {
   version: string | null;
@@ -120,7 +133,7 @@ function applyOverride(category: WfcdFeedCategory): void {
   const entry = index.categories[category];
   setWfcdCategoryOverride(
     category,
-    entry && index.version
+    usableEntry(entry) && index.version
       ? {
           file: categoryFile(category, entry.hash),
           version: index.version,
@@ -143,8 +156,8 @@ function removeCacheFile(file: string): void {
   }
 }
 
-function categoryEntry(category: WfcdFeedCategory, raw: unknown) {
-  const { hash, count } = asRecord(raw) ?? {};
+function categoryEntry(category: WfcdFeedCategory, raw: unknown): CategoryEntry | undefined {
+  const { hash, count, projection } = asRecord(raw) ?? {};
   const { min, max } = WFCD_FEED_ROW_LIMITS[category];
   if (
     validHash(hash) &&
@@ -153,7 +166,9 @@ function categoryEntry(category: WfcdFeedCategory, raw: unknown) {
     count >= min &&
     count <= max
   )
-    return { hash, count };
+    return typeof projection === "number" && Number.isInteger(projection)
+      ? { hash, count, projection }
+      : { hash, count };
 }
 
 function removeUnusedFiles(entries: CategoryEntries | undefined, ...retained: CategoryEntries[]) {
@@ -214,7 +229,8 @@ export function applyCachedWfcdCategories(): void {
         const verified: CategoryEntries = {};
         for (const category of WFCD_FEED_CATEGORIES) {
           const entry = categoryEntry(category, staged[category]);
-          if (entry) verified[category] = entry;
+          // A stale staged file is downloaded again when the release is applied.
+          if (usableEntry(entry)) verified[category] = entry;
         }
         index.pending.staged = verified;
       }
@@ -451,12 +467,16 @@ async function applyPending(
       if (!diffAgainstBundle && (!previous || active)) continue;
       if (diffAgainstBundle && hash === bundledListing?.[category].hash) {
         if (active) changed.push(category);
-      } else if (!reconcile && previous?.hash === hash && active) {
+      } else if (!reconcile && usableEntry(previous) && previous.hash === hash && active) {
         next.categories[category] = previous;
       } else {
         const file = categoryFile(category, hash);
         const cached = reconcile ? previous : pending?.staged?.[category];
-        if (cached?.hash === hash && fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
+        if (
+          usableEntry(cached) &&
+          cached.hash === hash &&
+          fs.statSync(file, { throwIfNoEntry: false })?.isFile()
+        ) {
           next.categories[category] = cached;
         } else {
           const url = `${CDN}@${version}/data/json/${category}.json`;
@@ -516,7 +536,7 @@ async function applyPending(
           }
           log.info(`${category}: ${size} bytes, ${result.dropped} rows dropped`);
           downloaded.push(category);
-          const entry = { hash, count: result.count };
+          const entry = { hash, count: result.count, projection: WFCD_PROJECTION_VERSION };
           staged[category] = entry;
           next.categories[category] = entry;
         }

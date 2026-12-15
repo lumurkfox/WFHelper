@@ -1,14 +1,31 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import {
+  RENDERER_DROP_LIMIT,
+  classifyDropLocation,
+  isOwnDrop,
+  pairedSourceTag,
+  PLACE_TAG_PREFIX,
+} from "../../config/shared/modInfo";
+import { readWfcdItems } from "../../services/bundledGameData";
 import { setGameLocale } from "../../services/gameLocale";
 import * as itemDb from "../../services/itemDatabase";
 import { getRelicDatabase } from "../../services/relicService";
+import {
+  DEFAULT_MOD_FILTERS,
+  buildMissingModItems,
+  matchesModFilters,
+  modFilterOptions,
+  modSlotOf,
+} from "../../src/lib/inventory/modCollection.js";
 import { relicNameFromLabel } from "../../src/lib/relic/relicInventory.js";
 import { withRelicDbSources } from "../../src/lib/relic/relicDropSources.js";
 import type { DropInfo, ItemDbEntry } from "../../src/types/inventory.js";
 import type { RelicDatabase } from "../../src/types/relics.js";
 
 const SERRATION = "/Lotus/Upgrades/Mods/Rifle/WeaponDamageAmountMod";
+const MAGLEV = "/Lotus/Upgrades/Mods/Warframe/AvatarSlideBoostMod";
+const MAGLEV_BEGINNER = "/Lotus/Upgrades/Mods/Warframe/Beginner/AvatarSlideBoostModBeginner";
 
 beforeAll(() => {
   setGameLocale("en");
@@ -49,6 +66,109 @@ describe("renderer item lookup", () => {
   it("keeps every drop row of a component", () => {
     const components = Object.values(itemDb.getRendererLookup()).flatMap((e) => e.components);
     expect(components.some((c) => c.drops.length > 20)).toBe(true);
+  });
+
+  it("carries collection facts on mods only", () => {
+    const lookup = itemDb.getRendererLookup();
+    const synth = lookup["/Lotus/Upgrades/Mods/Sets/Synth/WarframeSynthReflexMod"]?.mod;
+    expect(synth?.set).toBe("Synth");
+    expect(synth?.rarity).toBe("Rare");
+    expect(synth?.sources).toContain("enemy");
+    expect(lookup[SERRATION]?.mod?.compat).toBe("Rifle");
+    expect(lookup["/Lotus/Weapons/Tenno/Pistol/HeavyPistol"]?.mod).toBeUndefined();
+  });
+
+  // Tags come from every own drop, so each one must be backed by a drop the renderer gets.
+  it("backs every mod source tag with an own drop in the renderer lookup", () => {
+    const lookup = itemDb.getRendererLookup();
+    const all = itemDb.getAllItems();
+    const wfcdNames = new Map(readWfcdItems(["Mods"]).map((row) => [row.uniqueName, row.name]));
+    let checked = 0;
+    let newTotal = 0;
+    let oldTotal = 0;
+    const problems: string[] = [];
+    for (const [key, entry] of Object.entries(lookup)) {
+      if (!entry.mod) continue;
+      checked += 1;
+      const rowName = wfcdNames.get(key) ?? entry.name;
+      const raw = all[key]?.drops ?? [];
+      newTotal += JSON.stringify(entry.drops).length;
+      oldTotal += JSON.stringify(raw.slice(0, RENDERER_DROP_LIMIT)).length;
+      const carried = new Set<string>();
+      for (const drop of entry.drops) {
+        if (!isOwnDrop(rowName, drop.type)) problems.push(`${key}: foreign drop ${drop.type}`);
+        const { kind, place } = classifyDropLocation(drop.location);
+        carried.add(kind);
+        if (place) {
+          carried.add(`${PLACE_TAG_PREFIX}${place}`);
+          carried.add(pairedSourceTag(kind, place));
+        }
+      }
+      for (const tag of entry.mod.sources) {
+        if (!carried.has(tag)) problems.push(`${key}: no drop carries ${tag}`);
+      }
+    }
+    expect(checked).toBeGreaterThan(1000);
+    expect(problems.slice(0, 10)).toEqual([]);
+    // Coverage may exceed the old twenty-drop slice, but only slightly (+0.4% when written).
+    expect(newTotal).toBeLessThanOrEqual(oldTotal * 1.1);
+  });
+
+  it("tags and lists the sources the first twenty raw drops hid", () => {
+    const lookup = itemDb.getRendererLookup();
+    const stretch = lookup["/Lotus/Upgrades/Mods/Warframe/AvatarAbilityRangeMod"];
+    expect(stretch.mod?.sources).toContain("mission@Ceres");
+    expect(stretch.drops.some((d) => d.location.startsWith("Ceres/"))).toBe(true);
+
+    const guardian = lookup["/Lotus/Types/Sentinels/SentinelPrecepts/Guardian"];
+    expect(guardian.drops.length).toBeGreaterThan(0);
+    expect(guardian.drops.every((d) => isOwnDrop("Guardian", d.type))).toBe(true);
+
+    const link = lookup["/Lotus/Powersuits/Trinity/LinkAugmentCard"];
+    expect(link.mod?.sources.length).toBeGreaterThan(0);
+    expect(link.drops).toHaveLength(2);
+  });
+
+  // WFCD lists Maglev and Quick Thinking only as Beginner rows.
+  it("gives the standard Maglev the collection facts of its Beginner row", () => {
+    const lookup = itemDb.getRendererLookup();
+    const standard = lookup[MAGLEV];
+    const beginner = lookup[MAGLEV_BEGINNER];
+    expect(beginner?.mod?.rarity).toBe("Uncommon");
+    expect(standard?.mod).toEqual(beginner?.mod);
+    expect(standard?.drops.length).toBeGreaterThan(0);
+    expect(
+      lookup["/Lotus/Upgrades/Mods/Warframe/AvatarPowerToHealthOnDeathMod"]?.mod,
+    ).toBeDefined();
+  });
+
+  it("counts an owned standard Maglev under its rarity and adds no missing Maglev", () => {
+    const db = itemDb.getRendererLookup() as unknown as Record<string, ItemDbEntry>;
+    const ownedStandard = [{ internalName: `${MAGLEV}#r0m3`, name: "Maglev", amount: 1 }];
+    expect(
+      matchesModFilters(ownedStandard[0], db, { ...DEFAULT_MOD_FILTERS, rarity: "Uncommon" }),
+    ).toBe(true);
+    expect(buildMissingModItems(db, ownedStandard).some((row) => row.name === "Maglev")).toBe(
+      false,
+    );
+  });
+
+  it("files the Intruder, Parry and Motus Setup cards by what they fit", () => {
+    const db = itemDb.getRendererLookup() as unknown as Record<string, ItemDbEntry>;
+    const slotOf = (name: string) =>
+      Object.values(db)
+        .filter((entry) => entry.name === name && entry.mod)
+        .map((entry) => modSlotOf(entry));
+    expect(new Set(slotOf("Intruder"))).toEqual(new Set(["parazon"]));
+    expect(new Set(slotOf("Parry"))).toEqual(new Set(["melee"]));
+    expect(new Set(slotOf("Motus Setup"))).toEqual(new Set(["shotgun"]));
+  });
+
+  it("gives Höllvania bounty cards a place", () => {
+    const db = itemDb.getRendererLookup() as unknown as Record<string, ItemDbEntry>;
+    const antiV = Object.values(db).find((entry) => entry.name === "Anti-V" && entry.mod);
+    expect(antiV?.mod?.sources).toContain("bounty@Höllvania");
+    expect(modFilterOptions(db).places).toContain("Höllvania");
   });
 
   it("flags only the weapons the item data tags as Incarnon", () => {

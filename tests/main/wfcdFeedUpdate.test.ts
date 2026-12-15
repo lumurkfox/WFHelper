@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import {
   WFCD_FEED_ROW_LIMITS,
+  WFCD_PROJECTION_VERSION,
   type WfcdFeedCategory,
   WFCD_FEED_CATEGORIES,
 } from "../../config/shared/wfcdCategories";
@@ -60,7 +61,7 @@ function fixture(
   return {
     category,
     text,
-    entry: { hash, count },
+    entry: { hash, count, projection: WFCD_PROJECTION_VERSION },
     file: () => cache(`${category}.${Buffer.from(hash, "base64").toString("hex")}.json`),
   };
 }
@@ -1265,3 +1266,58 @@ it.each(["missing category", "oversized file"])(
     expect(changed).not.toHaveBeenCalled();
   },
 );
+
+// Cached before the projection was versioned: the file lacks fields trimmed away back then.
+function seedLegacyCache(applied: string | null = previous, candidate: string | null = version) {
+  seed([wing], applied, candidate);
+  fs.writeFileSync(wing.file(), JSON.stringify([{ uniqueName: "0", name: "old-projection" }]));
+  const doc = readIndex();
+  doc.categories = { Archwing: { hash: wing.entry.hash, count: wing.entry.count } };
+  fs.writeFileSync(indexFile(), JSON.stringify(doc));
+}
+
+it("falls back to the bundled category for a cache trimmed with an older projection", () => {
+  seedLegacyCache();
+  applyCachedWfcdCategories();
+  expect(getOverride("Archwing")).toBeNull();
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("downloads and trims again a legacy cached category whose upstream hash is unchanged", async () => {
+  seedLegacyCache();
+  applyCachedWfcdCategories();
+  release(version, wing);
+  await start();
+  expect(urls()).toContain(fileUrl(version, "Archwing"));
+  expect(verify).toHaveBeenCalledOnce();
+  expect(readIndex()).toMatchObject({ version, categories: { Archwing: wing.entry } });
+  expect(getOverride("Archwing")?.file).toBe(wing.file());
+  expect(fs.readFileSync(wing.file(), "utf8")).toBe(wing.text);
+  expect(changed).toHaveBeenCalledOnce();
+});
+
+it("repairs a legacy cached category when the applied version resolves again", async () => {
+  resolved = previous;
+  seedLegacyCache(previous, null);
+  applyCachedWfcdCategories();
+  expect(getOverride("Archwing")).toBeNull();
+  release(previous, wing);
+  await start();
+  expect(urls()).toContain(fileUrl(previous, "Archwing"));
+  expect(readIndex().categories).toEqual({ Archwing: wing.entry });
+  expect(getOverride("Archwing")?.file).toBe(wing.file());
+  expect(fs.readFileSync(wing.file(), "utf8")).toBe(wing.text);
+});
+
+it("ignores a staged category written with an older projection", async () => {
+  seed([], null, version);
+  const doc = readIndex();
+  doc.pending.staged = { Archwing: { hash: wing.entry.hash, count: wing.entry.count } };
+  fs.writeFileSync(indexFile(), JSON.stringify(doc));
+  fs.writeFileSync(wing.file(), JSON.stringify([{ uniqueName: "0", name: "old-projection" }]));
+  applyCachedWfcdCategories();
+  release(version, wing);
+  await poll();
+  expect(urls()).toContain(fileUrl(version, "Archwing"));
+  expect(fs.readFileSync(wing.file(), "utf8")).toBe(wing.text);
+});

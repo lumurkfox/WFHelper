@@ -28,6 +28,7 @@
   import type { InventoryViewItem } from "../../lib/inventoryMarket.js";
   import type { SharedSortKey, SortDirection } from "../../types/filters.js";
   import { isRankedGroup } from "../../../config/shared/numeric.js";
+  import { isMissingModRow } from "../../lib/inventory/modCollection.js";
 
   interface Props {
     items: InventoryViewItem[];
@@ -329,7 +330,12 @@
               </span>
             </td>
             <td
-              class="border-b border-border/50 px-2 py-1 text-right font-semibold text-success tabular-nums"
+              class="border-b border-border/50 px-2 py-1 text-right font-semibold tabular-nums {isMissingModRow(
+                item,
+              )
+                ? 'text-text-muted'
+                : 'text-success'}"
+              data-owned-zero={isMissingModRow(item) ? "" : undefined}
             >
               {ownedLabel(item, $locale)}{#if reserved}<span
                   class="ml-1 text-xs text-warning"

@@ -65,6 +65,16 @@
   import PetsInventory from "../components/inventory/PetsInventory.svelte";
   import { parsePetGenetics } from "../lib/inventory/petGenetics.js";
   import ChipToggleRow from "../components/inventory/ChipToggleRow.svelte";
+  import ModCollectionBar from "../components/inventory/ModCollectionBar.svelte";
+  import {
+    matchesModFilters,
+    missingModItemsFor,
+    modFilterOptions,
+    modSetProgress,
+    ownedCollectionMods,
+    parseModFilters,
+    type ModCollectionFilters,
+  } from "../lib/inventory/modCollection.js";
   import { parseResources } from "../lib/inventory.js";
   import {
     EQUIPMENT_CATEGORY_LABEL_KEYS,
@@ -143,6 +153,7 @@
   // release adds shows up by default instead of being silently missing.
   const EVERYTHING_HIDDEN_KEY = "wf_inventory_everything_hidden_sources";
   const FULL_SETS_HIDDEN_KEY = "wf_inventory_full_sets_hidden_categories";
+  const MOD_FILTERS_KEY = "wf_inventory_mod_filters";
   /** Legacy key: held the ENABLED sources; read only to seed the hidden set. */
   const LEGACY_EVERYTHING_SOURCES_KEY = "wf_inventory_everything_sources";
 
@@ -204,6 +215,7 @@
   let hiddenEverythingSources: string[] = restoreHiddenEverythingSources();
   let hiddenSetCategories: string[] = parseKeyList(readStorage(FULL_SETS_HIDDEN_KEY));
   let missingIconsOnly = false;
+  let modFilters: ModCollectionFilters = parseModFilters(readStorage(MOD_FILTERS_KEY));
   let showFilterPanel = false;
   // Full Sets lists sellable spares; this folds in the sets still missing parts.
   let showIncompleteSets = false;
@@ -275,6 +287,11 @@
     }
   }
 
+  function updateModFilters(patch: Partial<ModCollectionFilters>): void {
+    modFilters = { ...modFilters, ...patch };
+    writeStorage(MOD_FILTERS_KEY, JSON.stringify(modFilters));
+  }
+
   function handleToggleFilterPanel(): void {
     showFilterPanel = !showFilterPanel;
   }
@@ -313,7 +330,10 @@
     }
   }
 
-  $: detailKeys = buildDetailKeys($parsedItems);
+  // Missing mod cards open the same details modal, for their drop locations.
+  $: detailKeys = buildDetailKeys(
+    missingModItems.length > 0 ? [...$parsedItems, ...missingModItems] : $parsedItems,
+  );
 
   function handleItemExpand(item: InventoryViewItem): void {
     // Relic cards open the reward breakdown, matching the Relics tab.
@@ -325,7 +345,8 @@
     const cardKey = item.internalName;
     const parsed =
       $parsedItems.find((entry) => entry.inventoryKey === cardKey) ??
-      $parsedItems.find((entry) => entry.internalName === cardKey);
+      $parsedItems.find((entry) => entry.internalName === cardKey) ??
+      missingModItems.find((entry) => entry.inventoryKey === cardKey);
     // Base items predate hydration - carry the slug so the modal prices by it.
     if (parsed) activeItem.set({ ...parsed, marketSlug: item.marketSlug });
   }
@@ -504,6 +525,31 @@
           orderedSubtypes,
         )
       : [];
+  // The Mods tab can list the cards the account lacks; nothing else builds them.
+  $: showsModCollection = filter === "mods";
+  $: ownedModItems = showsModCollection ? ownedCollectionMods($parsedItems, $itemDb) : [];
+  // Unowned means nothing until an inventory is loaded, or every mod would be missing.
+  $: inventoryLoaded = $inventoryData != null;
+  $: missingModItems = showsModCollection
+    ? missingModItemsFor($itemDb, ownedModItems, modFilters.ownership, inventoryLoaded)
+    : [];
+  $: missingModBaseItems =
+    missingModItems.length > 0
+      ? buildBaseInventoryItems(
+          missingModItems,
+          "mods",
+          $wfmItems,
+          orderedNames,
+          orderedSlugs,
+          $relicDb,
+          orderedSubtypes,
+        )
+      : [];
+  $: modOptions = showsModCollection ? modFilterOptions($itemDb) : { sets: [], places: [] };
+  $: modSetSummary =
+    showsModCollection && modFilters.set && inventoryLoaded
+      ? modSetProgress(modFilters.set, $itemDb, ownedModItems)
+      : null;
   $: everythingSourceOptions = EVERYTHING_SOURCES.flatMap((source) => {
     const labelKey = FILTERS.find((entry) => entry.key === source)?.labelKey;
     return labelKey ? [{ key: source as string, label: $tr(labelKey) }] : [];
@@ -537,6 +583,7 @@
         orderedSubtypes,
       ),
       ...incompleteSetBaseItems,
+      ...missingModBaseItems,
     ],
     filter,
     enabledEverythingSources,
@@ -592,7 +639,9 @@
   $: filtered =
     filter === "full_sets" && hiddenSetCategories.length > 0
       ? sortedTabItems.filter((item) => enabledSetCategories.has(setCategoryFor(item, $itemDb)))
-      : sortedTabItems;
+      : showsModCollection
+        ? sortedTabItems.filter((item) => matchesModFilters(item, $itemDb, modFilters))
+        : sortedTabItems;
   $: visibleItems =
     $devMode && missingIconsOnly
       ? filtered.filter((item) => inventoryCardShowsPlaceholder(item, $placeholderIcons))
@@ -821,6 +870,15 @@
                 options={everythingSourceOptions}
                 enabled={enabledEverythingSources}
                 onToggle={toggleEverythingSource}
+              />
+            {/if}
+            {#if showsModCollection}
+              <ModCollectionBar
+                filters={modFilters}
+                options={modOptions}
+                setProgress={modSetSummary}
+                {inventoryLoaded}
+                onChange={updateModFilters}
               />
             {/if}
             {#if filter === "full_sets"}

@@ -52,6 +52,12 @@ export const WFCD_FEED_ROW_LIMITS: Record<WfcdFeedCategory, { min: number; max: 
   Components: { min: 1558, max: 8950 },
 };
 
+/**
+ * Version of the WFCD_ROW_FIELDS projection. Bump it whenever a field is added or removed:
+ * cached feed files trimmed with an older projection are then downloaded and trimmed again.
+ */
+export const WFCD_PROJECTION_VERSION = 2;
+
 /** `true` keeps a primitive or an array of primitives; `[spec]` an array of objects; `spec` an object. */
 type FieldSpec = { readonly [key: string]: true | FieldSpec | readonly [FieldSpec] };
 
@@ -75,6 +81,14 @@ export const WFCD_ROW_FIELDS: FieldSpec = {
   tags: true,
   ducats: true,
   drops: [DROP_FIELDS],
+  // Mods: the Inventory mod collection filters read these.
+  rarity: true,
+  polarity: true,
+  modSet: true,
+  compatName: true,
+  isAugment: true,
+  fusionLimit: true,
+  excludeFromCodex: true,
   components: [
     {
       uniqueName: true,

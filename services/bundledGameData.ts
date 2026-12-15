@@ -55,6 +55,14 @@ export interface WfcdItem {
   drops?: DropEntry[];
   components?: ComponentEntry[];
   rewards?: WfcdRelicReward[];
+  // Mods only.
+  rarity?: string;
+  polarity?: string;
+  modSet?: string;
+  compatName?: string;
+  isAugment?: boolean;
+  fusionLimit?: number;
+  excludeFromCodex?: boolean;
 }
 
 // Left out of the installer by package.json build.files.

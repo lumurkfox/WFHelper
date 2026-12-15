@@ -1,3 +1,4 @@
+import type { ModInfo } from "../../config/shared/modInfo";
 /** Fields consumed from DE public exports and WFCD items. */
 
 /** A single item from any PEP Export* record. */
@@ -91,6 +92,8 @@ export interface RendererItemEntry {
   buildsProduct?: string;
   /** For blueprint entries: building it does not consume the owned copy. */
   reusableBlueprint?: boolean;
+  /** Mods only: rarity, set, slot and drop-source tags for the collection filters. */
+  mod?: ModInfo;
 }
 
 export interface WorldStateDate {
