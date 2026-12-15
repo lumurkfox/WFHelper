@@ -107,7 +107,7 @@ test("the rivens view filters by warframe.market listing state", async () => {
     const target = decoded.find((entry) => entry.itemId === LISTED_ID);
     if (!target) throw new Error("listed fixture riven did not decode");
     const suffix = target.rivenName.slice(target.weaponName.length).trim().toLowerCase();
-    writeFixture(fixturePath, [
+    const auctions = [
       {
         id: "cccccccccccccccccccccccc",
         itemName: `${target.weaponName} riven`,
@@ -134,7 +134,8 @@ test("the rivens view filters by warframe.market listing state", async () => {
         listingUrl: "https://warframe.market/auction/cccccccccccccccccccccccc",
         sourceType: "riven",
       },
-    ]);
+    ];
+    writeFixture(fixturePath, auctions);
     await page.locator("[data-riven-listings-refresh]").click();
     await expect(page.locator(`[data-riven-card="${LISTED_ID}"] [data-riven-listed]`)).toHaveCount(
       1,
@@ -150,6 +151,21 @@ test("the rivens view filters by warframe.market listing state", async () => {
     });
 
     await select.selectOption("unlisted");
+    await expect(cards).toHaveCount(1);
+    await expect(page.locator(`[data-riven-card="${UNLISTED_ID}"]`)).toHaveCount(1);
+
+    // Losing the listings must not leave a filter showing that no longer applies,
+    // yet the choice survives until they are back.
+    writeFixture(fixturePath, auctions, false);
+    await page.locator("[data-riven-listings-refresh]").click();
+    await expect(select).toBeDisabled();
+    await expect(select).toHaveValue("all");
+    await expect(cards).toHaveCount(2);
+
+    writeFixture(fixturePath, auctions);
+    await page.locator("[data-riven-listings-refresh]").click();
+    await expect(select).toBeEnabled();
+    await expect(select).toHaveValue("unlisted");
     await expect(cards).toHaveCount(1);
     await expect(page.locator(`[data-riven-card="${UNLISTED_ID}"]`)).toHaveCount(1);
 

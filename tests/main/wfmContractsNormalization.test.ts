@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { __test__ } from "../../services/wfmContracts";
 
+function mustExtract(payload: unknown): NonNullable<ReturnType<typeof __test__.extractContracts>> {
+  const extracted = __test__.extractContracts(payload);
+  if (!extracted) throw new Error("expected a recognised contracts envelope");
+  return extracted;
+}
+
 describe("wfmContracts normalization", () => {
   it("normalizes v2 contracts payload rows and pagination", () => {
     const payload = {
@@ -49,7 +55,7 @@ describe("wfmContracts normalization", () => {
       },
     };
 
-    const extracted = __test__.extractContracts(payload);
+    const extracted = mustExtract(payload);
     expect(extracted.page).toBe(2);
     expect(extracted.totalPages).toBe(4);
     expect(extracted.hasMore).toBe(true);
@@ -121,7 +127,7 @@ describe("wfmContracts normalization", () => {
       },
     };
 
-    const extracted = __test__.extractContracts(payload);
+    const extracted = mustExtract(payload);
     expect(extracted.page).toBe(1);
     expect(extracted.totalPages).toBe(3);
     expect(extracted.hasMore).toBe(true);
@@ -148,14 +154,20 @@ describe("wfmContracts normalization", () => {
     });
   });
 
-  it("returns safe defaults for unknown payload shape", () => {
-    const extracted = __test__.extractContracts({ data: { unexpected: true } });
-    expect(extracted).toEqual({
+  it("reports an unknown payload shape as unrecognised, not as an empty list", () => {
+    expect(__test__.extractContracts({ data: { unexpected: true } })).toBeNull();
+    expect(__test__.extractContracts(null)).toBeNull();
+    expect(__test__.extractContracts("<html></html>")).toBeNull();
+  });
+
+  it("reads a recognised empty collection as an empty, complete list", () => {
+    expect(__test__.extractContracts({ payload: { auctions: [] } })).toEqual({
       rows: [],
       page: 1,
       totalPages: null,
       hasMore: false,
     });
+    expect(__test__.extractContracts({ data: [] })).toMatchObject({ rows: [], hasMore: false });
   });
 
   it("tries the known auction endpoints before dead contract probes", () => {

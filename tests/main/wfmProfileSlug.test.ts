@@ -171,3 +171,47 @@ describe("signed-in account profile slug", () => {
     expect(v1Paths()).toContain("/profile/trade_partner/auctions?limit=40");
   });
 });
+
+describe("contracts response shape", () => {
+  it("fails when no route returns a recognisable envelope", async () => {
+    client.request.mockImplementation(async () => ({ payload: { unexpected: true } }));
+    meSlug = "trade-partner";
+    const { session, contracts } = await signedInAs("Trade Partner");
+    await session.getPublicStatus();
+
+    await expect(contracts.getMyContracts()).rejects.toThrow(/unrecognised contracts response/i);
+  });
+
+  it("moves past a route with an unrecognised envelope to the next one", async () => {
+    client.request.mockImplementation(async (_method: string, requestPath: string) =>
+      requestPath.startsWith("/profile/auctions")
+        ? { payload: { unexpected: true } }
+        : { payload: { auctions: [{ id: "a1" }], current_page: 1, last_page: 1 } },
+    );
+    meSlug = "trade-partner";
+    const { session, contracts } = await signedInAs("Trade Partner");
+    await session.getPublicStatus();
+
+    const result = await contracts.getMyContracts();
+
+    expect(result.contracts.map((contract) => contract.id)).toEqual(["a1"]);
+    expect(v1Paths()).toEqual([
+      "/profile/auctions?limit=40",
+      "/profile/trade-partner/auctions?limit=40",
+    ]);
+  });
+
+  it("returns zero contracts for a recognised empty collection", async () => {
+    client.request.mockImplementation(async () => ({
+      payload: { auctions: [], current_page: 1, last_page: 1 },
+    }));
+    const { contracts } = await signedInAs("Trade Partner");
+
+    await expect(contracts.getMyContracts()).resolves.toEqual({
+      contracts: [],
+      page: 1,
+      totalPages: 1,
+      hasMore: false,
+    });
+  });
+});

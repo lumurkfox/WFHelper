@@ -553,4 +553,24 @@ describe("matchRivenListings", () => {
     expect(unresolvedListedRivens(mine, listings).size).toBe(0);
     expect(unresolvedListedRivens(mine, []).size).toBe(0);
   });
+
+  // A listing that reached WFM without a name or attributes cannot be matched to
+  // a copy, but it still names the weapon.
+  it("reports every copy of the weapon when the auction has no suffix and no stats", () => {
+    const mine = [
+      owned(),
+      owned({ itemId: "riven-2", rivenName: "Rubico Croni-ampitis" }),
+      owned({ itemId: "riven-3", weaponName: "Soma", rivenName: "Soma Visi-critacan" }),
+    ];
+    const listings = [auction({ rivenSuffix: null, stats: [] })];
+    expect(matchRivenListings(mine, listings).size).toBe(0);
+    expect(unresolvedListedRivens(mine, listings)).toEqual(new Set(["riven-1", "riven-2"]));
+  });
+
+  it("keeps a matched riven out of unresolved beside a bare auction", () => {
+    const mine = [owned(), owned({ itemId: "riven-2", rivenName: "Rubico Croni-ampitis" })];
+    const listings = [auction(), auction({ id: "auction-2", rivenSuffix: null, stats: [] })];
+    expect(matchRivenListings(mine, listings).get("riven-1")?.id).toBe("auction-1");
+    expect(unresolvedListedRivens(mine, listings)).toEqual(new Set(["riven-2"]));
+  });
 });

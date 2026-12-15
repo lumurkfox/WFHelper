@@ -337,6 +337,17 @@ export function unresolvedListedRivens(
   contracts: readonly ListedContract[],
 ): Set<string> {
   const { matched, candidateIds } = resolveRivenListings(rivens, contracts);
+  // An auction with neither a suffix nor stats has nothing to match a riven by,
+  // so it narrows to nothing; yet it still names a weapon, and any copy of that
+  // weapon may be the listed one. matchRivenListings stays out of it: a guess
+  // there would put a badge on the wrong riven.
+  for (const contract of contracts) {
+    const slug = normalizeWfmSlugKey(contract.weaponUrlName);
+    if (!slug || foldName(contract.rivenSuffix ?? "") || contract.stats.length > 0) continue;
+    for (const riven of rivens) {
+      if (sameWeapon(slug, riven.weaponName ?? "")) candidateIds.add(riven.itemId);
+    }
+  }
   return new Set([...candidateIds].filter((id) => !matched.has(id)));
 }
 

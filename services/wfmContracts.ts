@@ -207,7 +207,8 @@ function parsePageInfo(container: unknown): PageInfo {
   return { page: page ?? DEFAULT_PAGE, totalPages, hasMore };
 }
 
-function extractContracts(data: unknown): ExtractedContracts {
+/** Null means no known envelope matched, which is not the same as an empty list. */
+function extractContracts(data: unknown): ExtractedContracts | null {
   const d = data as Record<string, unknown> | null;
   const root = (d?.data ?? d?.payload ?? d) as Record<string, unknown> | null;
   const candidates = [root, root?.data, root?.payload].filter(Boolean);
@@ -234,12 +235,7 @@ function extractContracts(data: unknown): ExtractedContracts {
     }
   }
 
-  return {
-    rows: [],
-    page: DEFAULT_PAGE,
-    totalPages: null,
-    hasMore: false,
-  };
+  return null;
 }
 
 function buildQuery(page: number, limit: number): string {
@@ -357,6 +353,14 @@ export async function getMyContracts({
     try {
       const data = await invokeCandidate(candidate.api, path);
       const extracted = extractContracts(data);
+      // An unrecognised body must not read as an empty, complete list: a caller
+      // would then call every riven unlisted. Treat it as this route failing so
+      // the next one still gets its turn.
+      if (!extracted) {
+        lastError = new Error(`Unrecognised contracts response from ${candidate.name}.`);
+        log.warn(`[WFMContracts] ${candidate.api.toUpperCase()} ${path} returned an unknown shape`);
+        continue;
+      }
       const contracts = extracted.rows
         .map(normalizeContract)
         .filter((row): row is WfmContract => row != null);

@@ -64,6 +64,8 @@
   let typeFilter = $state("all");
   let gradeFilter = $state("all");
   let attrGradeFilter = $state("all");
+  // Remembered while the listings are unavailable, so the choice applies again
+  // once they load; the select shows "all" meanwhile, as the grid is unfiltered.
   let listedFilter = $state<RivenListedFilter>("all");
   let selectedRiven = $state<DecodedRiven | null>(null);
   let viewTab = $state<RivenViewTab>(restoreViewTab());
@@ -486,7 +488,8 @@
         <span class="text-xs text-text-muted">{$tr("rivens.filter.listing")}</span>
         <select
           class="shared-filter-select min-w-24"
-          bind:value={listedFilter}
+          value={listingFilterAvailable ? listedFilter : "all"}
+          onchange={(event) => (listedFilter = event.currentTarget.value as RivenListedFilter)}
           disabled={!listingFilterAvailable}
           data-riven-listed-select
         >
