@@ -97,3 +97,17 @@ describe("lookupTradedCatalogItem", () => {
     expect(mockLookupByName).toHaveBeenNthCalledWith(2, "Ash Prime Chassis");
   });
 });
+
+describe("veiled riven catalog lookup", () => {
+  beforeEach(() => mockLookupByName.mockReset());
+
+  it("finds the market's (Veiled) item for a riven traded by its type name", () => {
+    const veiled = { url_name: "rifle_riven_mod_(veiled)" } as ReturnType<
+      typeof wfmCatalog.lookupByName
+    >;
+    mockLookupByName.mockImplementation((name) =>
+      name === "Rifle Riven Mod (Veiled)" ? veiled : null,
+    );
+    expect(lookupTradedCatalogItem("Rifle Riven Mod (RIVEN RANK 0)")).toBe(veiled);
+  });
+});

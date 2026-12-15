@@ -17,10 +17,26 @@ import { isTradeDialogPending, onTradeDialogOpen } from "./tradeDialogWatch";
 const log = withScope("tradePriceCheck");
 
 async function checkTradePrice(trade: ParsedLogTrade, dialog: number): Promise<void> {
-  if (trade.type !== "sale" || !wfmSession.getToken()) return;
+  if (trade.type !== "sale") return;
+  // Each skip is logged: a missing warning is otherwise impossible to explain from a log.
+  if (!wfmSession.getToken()) {
+    log.info("[PriceCheck] Skipped - not logged in to warframe.market");
+    return;
+  }
   const { matches, complete } = await matchTradeToOrdersWithCoverage(trade);
+  if (!complete) {
+    log.info("[PriceCheck] Skipped - not every traded item matched a priced listing of yours");
+    return;
+  }
   const shortfall = priceShortfall(trade, matches, complete);
-  if (!shortfall) return;
+  if (!shortfall) {
+    log.info(
+      matches.length === 0
+        ? "[PriceCheck] Skipped - no listing of yours is priced for this trade"
+        : `[PriceCheck] Offer ${trade.platChange}p meets the listing price`,
+    );
+    return;
+  }
   if (!isTradeDialogPending(dialog)) {
     log.info("[PriceCheck] Offer below listing, but the dialog already closed");
     return;

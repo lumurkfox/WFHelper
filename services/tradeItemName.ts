@@ -1,4 +1,8 @@
-import { parseTradedItemName } from "../config/shared/tradeItemName";
+import {
+  isVeiledRivenName,
+  parseTradedItemName,
+  veiledRivenMarketName,
+} from "../config/shared/tradeItemName";
 import * as wfmCatalog from "./wfmCatalog";
 
 export function lookupTradedCatalogItem(
@@ -8,6 +12,7 @@ export function lookupTradedCatalogItem(
   if (!baseName) return null;
   return (
     wfmCatalog.lookupByName(baseName) ||
-    wfmCatalog.lookupByName(baseName.replace(/ Blueprint$/i, ""))
+    wfmCatalog.lookupByName(baseName.replace(/ Blueprint$/i, "")) ||
+    (isVeiledRivenName(baseName) ? wfmCatalog.lookupByName(veiledRivenMarketName(baseName)) : null)
   );
 }

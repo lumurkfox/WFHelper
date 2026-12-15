@@ -31,3 +31,13 @@ export function parseTradedItemName(displayName: string): ParsedTradedName {
     riven: { weapon: baseName.slice(0, cut).trim(), suffix: baseName.slice(cut + 1).trim() },
   };
 }
+
+/** "Rifle Riven Mod": a veiled riven, traded under the riven type's name. */
+export function isVeiledRivenName(baseName: string): boolean {
+  return VEILED_RIVEN.test(baseName.trim());
+}
+
+/** The warframe.market item a veiled riven is listed as: "Rifle Riven Mod (Veiled)". */
+export function veiledRivenMarketName(baseName: string): string {
+  return `${baseName.trim()} (Veiled)`;
+}

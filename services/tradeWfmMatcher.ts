@@ -5,8 +5,13 @@ import * as wfmSession from "./wfmSession";
 import * as wfmCatalog from "./wfmCatalog";
 import * as wfmContracts from "./wfmContracts";
 import { lookupTradedCatalogItem } from "./tradeItemName";
-import { parseTradedItemName } from "../config/shared/tradeItemName";
+import {
+  isVeiledRivenName,
+  parseTradedItemName,
+  veiledRivenMarketName,
+} from "../config/shared/tradeItemName";
 import { normalizeForSearch, normalizeForSlug } from "../config/shared/textNormalize";
+import { normalizeSubtype } from "../config/shared/wfmOrders";
 import type { TradeType, TradeDirection } from "../config/shared/statsTypes";
 import type { TradeMatchPayload } from "../config/shared/tradeMatch";
 
@@ -36,10 +41,19 @@ interface PreparedTradeItem {
   remaining: number;
 }
 
+function perTradeOf(order: NormalisedOrder): number {
+  return Math.max(1, order.perTrade ?? 1);
+}
+
 function closeableQuantity(order: NormalisedOrder, tradedQuantity: number): number {
   const available = Math.min(tradedQuantity, order.quantity || 1);
-  const perTrade = Math.max(1, order.perTrade ?? 1);
-  return available % perTrade === 0 ? available : 0;
+  return available % perTradeOf(order) === 0 ? available : 0;
+}
+
+// A localized client can store "Visi-crítacan"; the dialog spells it without the
+// accent, and the slug fold would turn the accented letter into a separator.
+function rivenSuffixKey(suffix: string): string | null {
+  return normalizeForSlug(suffix.normalize("NFD").replace(/\p{M}/gu, ""));
 }
 
 async function matchesTradeRank(order: NormalisedOrder, rank: number): Promise<boolean> {
@@ -105,20 +119,28 @@ export async function matchTradeToOrdersWithCoverage(
     };
   });
 
-  matches.push(...(await matchRivenContracts(preparedItems, trade)));
+  const rivenResult = await matchRivenContracts(preparedItems, trade);
+  matches.push(...rivenResult.matches);
+  // An auction that cannot be told from another of a different price has no price to judge.
+  const covered = () => ({
+    matches,
+    complete: !rivenResult.unpriced && preparedItems.every((item) => item.remaining < 1),
+  });
+  // Auctions may already cover every item; the sell orders are then not needed.
+  if (preparedItems.every((item) => item.remaining < 1)) return covered();
 
   let orders: { sell: NormalisedOrder[]; buy: NormalisedOrder[] };
   try {
     orders = await wfmOrders.getMyOrders();
   } catch (err) {
     log.warn("[Matcher] Failed to fetch orders:", String(err));
-    return partial(matches);
+    return covered();
   }
 
   const candidateOrders = trade.type === "sale" ? orders.sell : orders.buy;
   if (candidateOrders.length === 0) {
     log.info(`[Matcher] No ${trade.type === "sale" ? "sell" : "buy"} orders to match against`);
-    return partial(matches);
+    return covered();
   }
 
   const tradedCounts = new Map<string, number>();
@@ -145,23 +167,35 @@ export async function matchTradeToOrdersWithCoverage(
 
     const normalizedItem = normalizeName(prepared.parsed.baseName);
     if (!normalizedItem) continue;
+    // The dialog says "Rifle Riven Mod (RIVEN RANK 0)"; the market item is "Rifle Riven Mod (Veiled)".
+    const veiled = isVeiledRivenName(prepared.parsed.baseName);
+    const veiledName = veiled
+      ? normalizeName(veiledRivenMarketName(prepared.parsed.baseName))
+      : null;
 
     let matching = candidateOrders.filter((order: NormalisedOrder) => {
       if (_recentlyClosedOrders.has(order.id) || usedOrderIds.has(order.id)) return false;
 
       const orderItemName = normalizeName(String(order.itemName || ""));
-      if (orderItemName === normalizedItem) return true;
+      if (orderItemName === normalizedItem || orderItemName === veiledName) return true;
       if (prepared.slug && order.itemUrlName === prepared.slug) return true;
 
       return false;
     });
 
-    if (prepared.parsed.rank != null) {
+    // A veiled riven is always rank 0 and its listing carries no rank.
+    if (prepared.parsed.rank != null && !veiled) {
       const rank = prepared.parsed.rank;
       const rankMatches = await Promise.all(matching.map((order) => matchesTradeRank(order, rank)));
       matching = matching.filter((_, index) => rankMatches[index]);
     }
     if (matching.length === 0) continue;
+    // The trade log does not say whether the riven was revealed, so listings of
+    // both kinds are indistinguishable: better no match than the wrong one.
+    if (veiled && new Set(matching.map((order) => normalizeSubtype(order.subtype))).size > 1) {
+      log.info(`[Matcher] "${prepared.parsed.baseName}" is listed both unrevealed and revealed`);
+      continue;
+    }
 
     matching.sort((a: NormalisedOrder, b: NormalisedOrder) => {
       if (relevantItems.length === 1) {
@@ -189,6 +223,7 @@ export async function matchTradeToOrdersWithCoverage(
       itemThumb: bestMatch.itemThumb || null,
       quantity: closeQty,
       platinum: bestMatch.platinum || 0,
+      perTrade: perTradeOf(bestMatch),
       partner: trade.partner,
       type: trade.type,
     });
@@ -203,27 +238,29 @@ export async function matchTradeToOrdersWithCoverage(
         `(${candidateOrders.length} ${trade.type === "sale" ? "sell" : "buy"} order(s) checked)`,
     );
   }
-  return { matches, complete: preparedItems.every((item) => item.remaining < 1) };
+  return covered();
 }
 
 async function matchRivenContracts(
   items: PreparedTradeItem[],
   trade: ParsedTradeForMatching,
-): Promise<WfmTradeMatch[]> {
-  if (trade.type !== "sale") return [];
+): Promise<{ matches: WfmTradeMatch[]; unpriced: boolean }> {
+  const none = { matches: [], unpriced: false };
+  if (trade.type !== "sale") return none;
   const rivenItems = items.filter((item) => item.parsed.riven);
-  if (rivenItems.length === 0) return [];
+  if (rivenItems.length === 0) return none;
 
   let contracts: Awaited<ReturnType<typeof wfmContracts.getMyContracts>>["contracts"];
   try {
     contracts = (await wfmContracts.getMyContracts({ limit: CONTRACT_PAGE_LIMIT })).contracts;
   } catch (err) {
     log.warn("[Matcher] Failed to fetch riven auctions:", String(err));
-    return [];
+    return none;
   }
 
   const matches: WfmTradeMatch[] = [];
   const usedAuctionIds = new Set<string>();
+  let unpriced = false;
   for (const item of rivenItems) {
     const { baseName, riven } = item.parsed;
     if (!riven) continue;
@@ -236,11 +273,16 @@ async function matchRivenContracts(
         contract.weaponUrlName &&
         normalizeForSlug(contract.weaponUrlName) === weaponSlug,
     );
-    const suffixSlug = normalizeForSlug(riven.suffix);
+    const suffixSlug = rivenSuffixKey(riven.suffix);
     const exact = sameWeapon.filter(
-      (contract) => contract.rivenSuffix && normalizeForSlug(contract.rivenSuffix) === suffixSlug,
+      (contract) => contract.rivenSuffix && rivenSuffixKey(contract.rivenSuffix) === suffixSlug,
     );
-    const best = exact[0] || (sameWeapon.length === 1 ? sameWeapon[0] : null);
+    // A sole auction of the weapon stands in only when its roll is unknown: a
+    // known roll that differs is another riven.
+    const [sole] = sameWeapon;
+    const soleFits =
+      sameWeapon.length === 1 && (!suffixSlug || !rivenSuffixKey(sole.rivenSuffix ?? ""));
+    const best = exact[0] || (soleFits ? sole : null);
     if (!best) {
       log.info(
         `[Matcher] No riven auction matched "${baseName}" (${sameWeapon.length} for weapon)`,
@@ -248,6 +290,12 @@ async function matchRivenContracts(
       continue;
     }
 
+    // Same-named rivens at different prices cannot be told apart from the log.
+    const ambiguous = exact.some((contract) => contract.platinum !== best.platinum);
+    if (ambiguous) {
+      unpriced = true;
+      log.info(`[Matcher] Several "${baseName}" auctions ask different prices; not pricing it`);
+    }
     usedAuctionIds.add(best.id);
     item.remaining = Math.max(0, item.remaining - 1);
     matches.push({
@@ -258,11 +306,12 @@ async function matchRivenContracts(
       itemThumb: best.itemThumb,
       quantity: 1,
       platinum: rivenItems.length === 1 ? trade.platChange || best.platinum : best.platinum,
+      ...(ambiguous ? {} : { askPlatinum: best.platinum }),
       partner: trade.partner,
       type: trade.type,
     });
   }
-  return matches;
+  return { matches, unpriced };
 }
 
 interface SetMatchResult {
@@ -324,16 +373,16 @@ async function matchSetOrders(
     const best = orders.sort((a, b) => (a.quantity || 1) - (b.quantity || 1))[0];
     if (!best) continue;
 
-    for (const part of definition.parts) {
-      const consumed = setsCovered * part.quantityInSet;
-      availableCounts.set(part.slug, (availableCounts.get(part.slug) || 0) - consumed);
-      consumedCounts.set(part.slug, (consumedCounts.get(part.slug) || 0) + consumed);
-    }
-
     const closeQty = closeableQuantity(best, setsCovered);
     if (closeQty < 1) {
       for (const part of definition.parts) blockedSlugs.add(part.slug);
       continue;
+    }
+    // Parts count as consumed only for the sets the listing really closes.
+    for (const part of definition.parts) {
+      const consumed = closeQty * part.quantityInSet;
+      availableCounts.set(part.slug, (availableCounts.get(part.slug) || 0) - consumed);
+      consumedCounts.set(part.slug, (consumedCounts.get(part.slug) || 0) + consumed);
     }
     matches.push({
       kind: "order",
@@ -343,6 +392,7 @@ async function matchSetOrders(
       itemThumb: best.itemThumb || null,
       quantity: closeQty,
       platinum: best.platinum || 0,
+      perTrade: perTradeOf(best),
       partner: trade.partner,
       type: trade.type,
     });

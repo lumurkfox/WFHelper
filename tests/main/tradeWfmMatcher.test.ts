@@ -29,7 +29,11 @@ vi.mock("../../services/wfmContracts", () => ({
   closeContract: vi.fn(),
 }));
 
-import { matchTradeToOrders, closeMatchedOrder } from "../../services/tradeWfmMatcher";
+import {
+  matchTradeToOrders,
+  matchTradeToOrdersWithCoverage,
+  closeMatchedOrder,
+} from "../../services/tradeWfmMatcher";
 import * as wfmSession from "../../services/wfmSession";
 import * as wfmOrders from "../../services/wfmOrders";
 import * as wfmCatalog from "../../services/wfmCatalog";
@@ -802,6 +806,179 @@ describe("tradeWfmMatcher", () => {
       ).toMatchObject({ orderId: "bundle_order", quantity: 6 });
     });
 
+    it("carries the bundle size so the listing's price can be counted per bundle", async () => {
+      mockGetMyOrders.mockResolvedValue({
+        sell: [
+          {
+            id: "bundle_order",
+            orderType: "sell",
+            platinum: 30,
+            quantity: 6,
+            perTrade: 3,
+            visible: true,
+            modRank: null,
+            subtype: null,
+            itemId: null,
+            itemName: "Vitus Essence",
+            itemUrlName: "vitus_essence",
+            itemThumb: null,
+          },
+        ],
+        buy: [],
+      });
+
+      expect(
+        await matchOne({
+          partner: "Buyer",
+          platChange: 30,
+          type: "sale",
+          items: [{ displayName: "Vitus Essence", count: 3, direction: "given" }],
+        }),
+      ).toMatchObject({ orderId: "bundle_order", quantity: 3, platinum: 30, perTrade: 3 });
+    });
+
+    it("carries the bundle size of a set listing", async () => {
+      mockGetMyOrders.mockResolvedValue({
+        sell: [
+          {
+            id: "bundle_set",
+            orderType: "sell",
+            platinum: 60,
+            quantity: 4,
+            perTrade: 2,
+            visible: true,
+            modRank: null,
+            subtype: null,
+            itemId: null,
+            itemName: "Corinth Prime Set",
+            itemUrlName: "corinth_prime_set",
+            itemThumb: null,
+          },
+        ],
+        buy: [],
+      });
+      const partSlugs: Record<string, string> = {
+        "Corinth Prime Blueprint": "corinth_prime_blueprint",
+        "Corinth Prime Barrel": "corinth_prime_barrel",
+      };
+      mockLookupByName.mockImplementation((name: string) =>
+        partSlugs[name] ? catalogItem(partSlugs[name]) : null,
+      );
+      mockResolveSetMembership.mockResolvedValue(
+        resolvedSet(Object.values(partSlugs).map((slug) => ({ slug, quantityInSet: 1 }))),
+      );
+
+      const result = await matchTradeToOrdersWithCoverage({
+        partner: "Buyer",
+        platChange: 60,
+        type: "sale",
+        items: Object.keys(partSlugs).map((displayName) => ({
+          displayName,
+          count: 2,
+          direction: "given" as const,
+        })),
+      });
+
+      expect(result.matches).toHaveLength(1);
+      expect(result.matches[0]).toMatchObject({
+        orderId: "bundle_set",
+        quantity: 2,
+        platinum: 60,
+        perTrade: 2,
+      });
+    });
+
+    it("does not call a set-listed trade complete when the bundle size rejects it", async () => {
+      mockGetMyOrders.mockResolvedValue({
+        sell: [
+          {
+            id: "bundle_set",
+            orderType: "sell",
+            platinum: 60,
+            quantity: 4,
+            perTrade: 2,
+            visible: true,
+            modRank: null,
+            subtype: null,
+            itemId: null,
+            itemName: "Corinth Prime Set",
+            itemUrlName: "corinth_prime_set",
+            itemThumb: null,
+          },
+        ],
+        buy: [],
+      });
+      const partSlugs: Record<string, string> = {
+        "Corinth Prime Blueprint": "corinth_prime_blueprint",
+        "Corinth Prime Barrel": "corinth_prime_barrel",
+      };
+      mockLookupByName.mockImplementation((name: string) =>
+        partSlugs[name] ? catalogItem(partSlugs[name]) : null,
+      );
+      mockResolveSetMembership.mockResolvedValue(
+        resolvedSet(Object.values(partSlugs).map((slug) => ({ slug, quantityInSet: 1 }))),
+      );
+
+      const result = await matchTradeToOrdersWithCoverage({
+        partner: "Buyer",
+        platChange: 60,
+        type: "sale",
+        items: Object.keys(partSlugs).map((displayName) => ({
+          displayName,
+          count: 1,
+          direction: "given" as const,
+        })),
+      });
+
+      expect(result.matches).toEqual([]);
+      expect(result.complete).toBe(false);
+    });
+
+    it("leaves the parts of an unclosed set uncovered when the listing holds fewer sets", async () => {
+      mockGetMyOrders.mockResolvedValue({
+        sell: [
+          {
+            id: "one_set",
+            orderType: "sell",
+            platinum: 60,
+            quantity: 1,
+            visible: true,
+            modRank: null,
+            subtype: null,
+            itemId: null,
+            itemName: "Corinth Prime Set",
+            itemUrlName: "corinth_prime_set",
+            itemThumb: null,
+          },
+        ],
+        buy: [],
+      });
+      const partSlugs: Record<string, string> = {
+        "Corinth Prime Blueprint": "corinth_prime_blueprint",
+        "Corinth Prime Barrel": "corinth_prime_barrel",
+      };
+      mockLookupByName.mockImplementation((name: string) =>
+        partSlugs[name] ? catalogItem(partSlugs[name]) : null,
+      );
+      mockResolveSetMembership.mockResolvedValue(
+        resolvedSet(Object.values(partSlugs).map((slug) => ({ slug, quantityInSet: 1 }))),
+      );
+
+      const result = await matchTradeToOrdersWithCoverage({
+        partner: "Buyer",
+        platChange: 120,
+        type: "sale",
+        items: Object.keys(partSlugs).map((displayName) => ({
+          displayName,
+          count: 2,
+          direction: "given" as const,
+        })),
+      });
+
+      expect(result.matches).toHaveLength(1);
+      expect(result.complete).toBe(false);
+    });
+
     it("ignores items with wrong direction for sale trades", async () => {
       mockGetMyOrders.mockResolvedValue({
         sell: [
@@ -1290,6 +1467,37 @@ describe("tradeWfmMatcher", () => {
       expect((await matchOne(rivenSale))?.orderId).toBe("auction-solo");
     });
 
+    it("matches an auction whose suffix carries an accent the dialog lacks", async () => {
+      mockGetMyContracts.mockResolvedValue({
+        contracts: [
+          contract({
+            id: "auction-accent",
+            weaponUrlName: "rubico",
+            rivenSuffix: "Visio-Crítatis",
+          }),
+          contract({ id: "auction-other", weaponUrlName: "rubico", rivenSuffix: "croni-tempis" }),
+        ],
+        page: 1,
+        totalPages: null,
+        hasMore: false,
+      });
+
+      expect((await matchOne(rivenSale))?.orderId).toBe("auction-accent");
+    });
+
+    it("rejects the only auction when its accented roll differs", async () => {
+      mockGetMyContracts.mockResolvedValue({
+        contracts: [
+          contract({ id: "auction-other", weaponUrlName: "rubico", rivenSuffix: "Croní-Tempis" }),
+        ],
+        page: 1,
+        totalPages: null,
+        hasMore: false,
+      });
+
+      expect((await matchTradeToOrdersWithCoverage(rivenSale)).matches).toEqual([]);
+    });
+
     it("closes nothing when several rivens for the weapon are listed", async () => {
       mockGetMyContracts.mockResolvedValue({
         contracts: [
@@ -1304,6 +1512,153 @@ describe("tradeWfmMatcher", () => {
       expect(await matchOne(rivenSale)).toBeNull();
     });
 
+    it("does not take the only auction of the weapon when its roll differs", async () => {
+      mockGetMyContracts.mockResolvedValue({
+        contracts: [
+          contract({
+            id: "auction-other",
+            weaponUrlName: "rubico",
+            rivenSuffix: "croni-tempis",
+            platinum: 500,
+          }),
+        ],
+        page: 1,
+        totalPages: null,
+        hasMore: false,
+      });
+
+      const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+      expect(result.matches).toEqual([]);
+      expect(result.complete).toBe(false);
+    });
+
+    describe("same-named auctions", () => {
+      const twin = (id: string, platinum: number) =>
+        contract({ id, weaponUrlName: "rubico", rivenSuffix: "visio-critatis", platinum });
+      const listed = (...contracts: Contract[]) =>
+        mockGetMyContracts.mockResolvedValue({
+          contracts,
+          page: 1,
+          totalPages: null,
+          hasMore: false,
+        });
+
+      it.each([
+        { label: "cheaper first", ids: [100, 400] },
+        { label: "dearer first", ids: [400, 100] },
+      ])("leaves the riven unpriced when the prices differ, $label", async ({ ids }) => {
+        listed(twin("auction-a", ids[0]), twin("auction-b", ids[1]));
+
+        const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+        expect(result.complete).toBe(false);
+        expect(result.matches).toHaveLength(1);
+        expect(result.matches[0].orderId).toBe("auction-a");
+        expect(result.matches[0].askPlatinum).toBeUndefined();
+      });
+
+      it("prices the riven when the same-named auctions ask the same", async () => {
+        listed(twin("auction-a", 100), twin("auction-b", 100));
+
+        const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+        expect(result.complete).toBe(true);
+        expect(result.matches[0]).toMatchObject({ orderId: "auction-a", askPlatinum: 100 });
+      });
+    });
+
+    it("keeps the auction's asking price apart from the price traded", async () => {
+      mockGetMyContracts.mockResolvedValue({
+        contracts: [contract({ id: "auction-1", weaponUrlName: "rubico", platinum: 100 })],
+        page: 1,
+        totalPages: null,
+        hasMore: false,
+      });
+
+      const result = await matchOne({ ...rivenSale, platChange: 1 });
+
+      expect(result).toMatchObject({ platinum: 1, askPlatinum: 100 });
+    });
+
+    it("is complete when the auctions cover every item and no sell order exists", async () => {
+      mockGetMyContracts.mockResolvedValue({
+        contracts: [contract({ id: "auction-1", weaponUrlName: "rubico" })],
+        page: 1,
+        totalPages: null,
+        hasMore: false,
+      });
+
+      const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+      expect(result.matches).toHaveLength(1);
+      expect(result.complete).toBe(true);
+    });
+
+    it("is complete when the auctions cover every item and the order fetch fails", async () => {
+      mockGetMyOrders.mockRejectedValue(new Error("offline"));
+      mockGetMyContracts.mockResolvedValue({
+        contracts: [contract({ id: "auction-1", weaponUrlName: "rubico" })],
+        page: 1,
+        totalPages: null,
+        hasMore: false,
+      });
+
+      expect((await matchTradeToOrdersWithCoverage(rivenSale)).complete).toBe(true);
+    });
+
+    it("skips the order fetch when the auctions cover every item", async () => {
+      mockGetMyContracts.mockResolvedValue({
+        contracts: [contract({ id: "auction-1", weaponUrlName: "rubico" })],
+        page: 1,
+        totalPages: null,
+        hasMore: false,
+      });
+
+      await matchTradeToOrdersWithCoverage(rivenSale);
+
+      expect(mockGetMyOrders).not.toHaveBeenCalled();
+    });
+
+    it("still fetches orders when an item is left beside the auctions", async () => {
+      mockGetMyContracts.mockResolvedValue({
+        contracts: [contract({ id: "auction-1", weaponUrlName: "rubico" })],
+        page: 1,
+        totalPages: null,
+        hasMore: false,
+      });
+
+      await matchTradeToOrdersWithCoverage({
+        ...rivenSale,
+        items: [
+          ...rivenSale.items,
+          { displayName: "Ammo Drum", count: 1, direction: "given" as const },
+        ],
+      });
+
+      expect(mockGetMyOrders).toHaveBeenCalledTimes(1);
+    });
+
+    it("is incomplete when a non-riven item has no orders to match", async () => {
+      mockGetMyContracts.mockResolvedValue({
+        contracts: [contract({ id: "auction-1", weaponUrlName: "rubico" })],
+        page: 1,
+        totalPages: null,
+        hasMore: false,
+      });
+      const mixed = {
+        ...rivenSale,
+        items: [
+          ...rivenSale.items,
+          { displayName: "Ammo Drum", count: 1, direction: "given" as const },
+        ],
+      };
+
+      expect((await matchTradeToOrdersWithCoverage(mixed)).complete).toBe(false);
+      mockGetMyOrders.mockRejectedValue(new Error("offline"));
+      expect((await matchTradeToOrdersWithCoverage(mixed)).complete).toBe(false);
+    });
+
     it("ignores auctions when the riven was bought, not sold", async () => {
       await matchOne({
         ...rivenSale,
@@ -1312,6 +1667,64 @@ describe("tradeWfmMatcher", () => {
       });
 
       expect(mockGetMyContracts).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("veiled rivens", () => {
+    const veiledSale = {
+      partner: "Buyer",
+      platChange: 1,
+      type: "sale" as const,
+      items: [
+        {
+          displayName: "Rifle Riven Mod (RIVEN RANK 0)",
+          count: 1,
+          direction: "given" as const,
+        },
+      ],
+    };
+    const veiledOrder = (id: string, subtype: string | null) => ({
+      id,
+      orderType: "sell",
+      platinum: 150,
+      quantity: 1,
+      visible: true,
+      modRank: null,
+      subtype,
+      itemId: "veiled-item",
+      itemName: "Rifle Riven Mod (Veiled)",
+      itemUrlName: "rifle_riven_mod_(veiled)",
+      itemThumb: null,
+    });
+
+    it("matches the only (Veiled) listing", async () => {
+      mockGetMyOrders.mockResolvedValue({ sell: [veiledOrder("v-1", "unrevealed")], buy: [] });
+
+      const result = await matchTradeToOrdersWithCoverage(veiledSale);
+
+      expect(result.matches.map((match) => match.orderId)).toEqual(["v-1"]);
+      expect(result.complete).toBe(true);
+    });
+
+    it("matches several (Veiled) listings that share a subtype", async () => {
+      mockGetMyOrders.mockResolvedValue({
+        sell: [veiledOrder("v-1", null), veiledOrder("v-2", null)],
+        buy: [],
+      });
+
+      expect(await matchOne(veiledSale)).not.toBeNull();
+    });
+
+    it("matches nothing when unrevealed and revealed listings both exist", async () => {
+      mockGetMyOrders.mockResolvedValue({
+        sell: [veiledOrder("v-1", "unrevealed"), veiledOrder("v-2", "revealed")],
+        buy: [],
+      });
+
+      const result = await matchTradeToOrdersWithCoverage(veiledSale);
+
+      expect(result.matches).toEqual([]);
+      expect(result.complete).toBe(false);
     });
   });
 

@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import { priceShortfall } from "../../config/shared/tradePrice";
 import type { TradeMatchPayload } from "../../config/shared/tradeMatch";
 
-function listing(itemName: string, platinum: number, quantity = 1): TradeMatchPayload {
+function listing(
+  itemName: string,
+  platinum: number,
+  quantity = 1,
+  perTrade?: number,
+): TradeMatchPayload {
   return {
     kind: "order",
     orderId: itemName,
@@ -12,6 +17,7 @@ function listing(itemName: string, platinum: number, quantity = 1): TradeMatchPa
     itemThumb: null,
     quantity,
     platinum,
+    ...(perTrade === undefined ? {} : { perTrade }),
     partner: "Buyer",
     type: "sale",
   };
@@ -35,6 +41,14 @@ describe("priceShortfall", () => {
       itemName: "Acceltra Prime Set +1",
       listedPlatinum: 76,
     });
+  });
+
+  it("prices a bundled listing per bundle, not per unit", () => {
+    const bundle = [listing("Vitus Essence", 30, 3, 3)];
+    expect(priceShortfall(sale(30), bundle, true)).toBeNull();
+    expect(priceShortfall(sale(29), bundle, true)).toMatchObject({ listedPlatinum: 30 });
+    // Two bundles of the same listing.
+    expect(priceShortfall(sale(60), [listing("Vitus Essence", 30, 6, 3)], true)).toBeNull();
   });
 
   it("stays quiet at or above the listing", () => {
