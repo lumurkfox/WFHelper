@@ -495,6 +495,7 @@
   "rivens.filter.listed": "Eingestellt",
   "rivens.filter.unlisted": "Nicht eingestellt",
   "rivens.filter.listingSignedOut": "Melde dich im Markt-Tab an, um Rivens nach deinen warframe.market-Angeboten zu filtern.",
+  "rivens.filter.listingUnavailable": "Deine warframe.market-Angebote wurden nicht geladen. Drücke Aktualisieren, um es erneut zu versuchen.",
   "rivens.tab.finder": "Riven-Finder",
   "rivens.tab.unveiled": "Enthüllt",
   "rivens.tab.unveiledCount": "Enthüllt ({count})",

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { contractInventoryMatch, matchRivenListings } from "../../../src/lib/marketContract.js";
+import {
+  contractInventoryMatch,
+  matchRivenListings,
+  unresolvedListedRivens,
+} from "../../../src/lib/marketContract.js";
 
 function contract(overrides: Partial<Parameters<typeof contractInventoryMatch>[0]> = {}) {
   return {
@@ -524,5 +528,29 @@ describe("matchRivenListings", () => {
     const mine = owned({ polarity: "AP_ATTACK" });
     const matched = matchRivenListings([mine], [auction({ polarity: "naramon" })]);
     expect(matched.get("riven-1")?.id).toBe("auction-1");
+  });
+
+  // The matcher leaves indistinguishable copies unmarked when auctions are
+  // scarce, but one of them may still be the listed one.
+  it("reports twins an auction cannot tell apart as unresolved", () => {
+    const twins = [owned(), owned({ itemId: "riven-2" })];
+    const listings = [auction()];
+    expect(matchRivenListings(twins, listings).size).toBe(0);
+    expect(unresolvedListedRivens(twins, listings)).toEqual(new Set(["riven-1", "riven-2"]));
+  });
+
+  it("does not report a cleanly matched riven as unresolved", () => {
+    const twins = [owned(), owned({ itemId: "riven-2" })];
+    const listings = [auction(), auction({ id: "auction-2" })];
+    expect(matchRivenListings(twins, listings).size).toBe(2);
+    expect(unresolvedListedRivens(twins, listings).size).toBe(0);
+  });
+
+  it("does not report a riven no auction could belong to", () => {
+    const mine = [owned(), owned({ itemId: "riven-2", rivenName: "Rubico Croni-ampitis" })];
+    const listings = [auction()];
+    expect(matchRivenListings(mine, listings).get("riven-1")?.id).toBe("auction-1");
+    expect(unresolvedListedRivens(mine, listings).size).toBe(0);
+    expect(unresolvedListedRivens(mine, []).size).toBe(0);
   });
 });

@@ -1,4 +1,4 @@
-import { get } from "svelte/store";
+import { get, readonly, writable } from "svelte/store";
 
 import { invoke } from "./ipc.js";
 import { isIpcError } from "./ipcGuards.js";
@@ -23,6 +23,21 @@ let inFlight: Promise<boolean> | null = null;
 // the store, so any other writer moving the stamp retires the mark by itself.
 let completedAt: { at: number; user: string | null } | null = null;
 
+const rivenListingsCompleteState = writable(false);
+/**
+ * True once the user's whole riven auction list is in the store. A rivens view
+ * that reads listings before then would call every riven unlisted.
+ */
+export const rivenListingsComplete = readonly(rivenListingsCompleteState);
+
+// A sign-out or an account switch leaves the previous account's mark behind.
+marketSession.subscribe((session) => {
+  if (!session.loggedIn || (completedAt && completedAt.user !== session.userName)) {
+    completedAt = null;
+    rivenListingsCompleteState.set(false);
+  }
+});
+
 export function beginContractsWrite(): number {
   return reserveContractsWrite();
 }
@@ -44,6 +59,7 @@ export function commitContracts(token: number, next: WfmContractsResult): boolea
  */
 export function invalidateRivenContractsRefresh(): void {
   completedAt = null;
+  rivenListingsCompleteState.set(false);
   invalidateContractsFreshness();
 }
 
@@ -67,7 +83,10 @@ async function fetchAllContracts(user: string | null): Promise<boolean> {
     const result = await invoke("wfmGetContracts", { page, limit: PAGE_SIZE });
     // A failed page leaves the previous listings in place; a half-written store
     // would blank the markers on every riven past the failure.
-    if (isIpcError(result)) return false;
+    if (isIpcError(result)) {
+      rivenListingsCompleteState.set(false);
+      return false;
+    }
 
     for (const contract of result.contracts) byId.set(contract.id, contract);
     lastPage = result.page;
@@ -86,6 +105,7 @@ async function fetchAllContracts(user: string | null): Promise<boolean> {
   // is no longer what the store holds, so it may not claim the list is complete.
   if (published && !hasMore) {
     completedAt = { at: get(marketViewState).contractsLastFetch, user };
+    rivenListingsCompleteState.set(true);
   }
   return true;
 }
@@ -105,18 +125,24 @@ export function ensureRivenContractsLoaded(force = false): Promise<boolean> {
         const session = await invoke("wfmGetSession");
         if (!session.loggedIn) {
           completedAt = null;
+          rivenListingsCompleteState.set(false);
           return true;
         }
         marketSession.set(session);
       } catch {
+        rivenListingsCompleteState.set(false);
         return true;
       }
     }
     const user = get(marketSession).userName;
-    if (!force && hasFreshFullList(user)) return true;
+    if (!force && hasFreshFullList(user)) {
+      rivenListingsCompleteState.set(true);
+      return true;
+    }
     try {
       return await fetchAllContracts(user);
     } catch {
+      rivenListingsCompleteState.set(false);
       return false;
     }
   };

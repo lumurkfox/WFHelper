@@ -10,6 +10,7 @@ import {
   commitContracts,
   ensureRivenContractsLoaded,
   invalidateRivenContractsRefresh,
+  rivenListingsComplete,
 } from "../../../src/lib/marketContractsSync.js";
 import { handleWfmNotification } from "../../../src/lib/wfmNotifications.js";
 import {
@@ -241,5 +242,74 @@ describe("ensureRivenContractsLoaded", () => {
 
     expect(mocks.invoke).toHaveBeenCalledTimes(2);
     expect(listedIds()).toEqual(["b"]);
+  });
+
+  // The Rivens filter reads this flag; before a whole list is in, "not listed"
+  // would hold for every riven.
+  describe("rivenListingsComplete", () => {
+    it("is false before any load", () => {
+      signIn();
+      expect(get(rivenListingsComplete)).toBe(false);
+    });
+
+    it("is true after a whole list loads", async () => {
+      signIn();
+      mocks.invoke
+        .mockResolvedValueOnce(contractPage(["a"], 1, true))
+        .mockResolvedValueOnce(contractPage(["b"], 2, false));
+      await ensureRivenContractsLoaded();
+      expect(get(rivenListingsComplete)).toBe(true);
+    });
+
+    it("stays true when the cached whole list answers a read", async () => {
+      signIn();
+      mocks.invoke.mockResolvedValue(contractPage(["a"], 1, false));
+      await ensureRivenContractsLoaded();
+      await ensureRivenContractsLoaded();
+      expect(mocks.invoke).toHaveBeenCalledTimes(1);
+      expect(get(rivenListingsComplete)).toBe(true);
+    });
+
+    // The Market tab may have paged the whole list already, so no request is
+    // needed, but the flag still has to say the list is complete.
+    it("is true when a fresh whole list is already in the store", async () => {
+      signIn();
+      marketContracts.set(contractPage(["a"], 1, false));
+      marketViewState.update((state) => ({ ...state, contractsLastFetch: Date.now() }));
+      expect(get(rivenListingsComplete)).toBe(false);
+      await ensureRivenContractsLoaded();
+      expect(mocks.invoke).not.toHaveBeenCalled();
+      expect(get(rivenListingsComplete)).toBe(true);
+    });
+
+    it("is false after a page fails", async () => {
+      signIn();
+      mocks.invoke.mockResolvedValueOnce(contractPage(["a"], 1, false));
+      await ensureRivenContractsLoaded();
+      mocks.invoke.mockResolvedValueOnce({ error: "warframe.market is down" });
+      await expect(ensureRivenContractsLoaded(true)).resolves.toBe(false);
+      expect(get(rivenListingsComplete)).toBe(false);
+    });
+
+    it("is false after the listings are invalidated", async () => {
+      signIn();
+      mocks.invoke.mockResolvedValue(contractPage(["a"], 1, false));
+      await ensureRivenContractsLoaded();
+      invalidateRivenContractsRefresh();
+      expect(get(rivenListingsComplete)).toBe(false);
+    });
+
+    it("is false when signed out", async () => {
+      signIn();
+      mocks.invoke.mockResolvedValue(contractPage(["a"], 1, false));
+      await ensureRivenContractsLoaded();
+      clearMarketAccountState();
+      expect(get(rivenListingsComplete)).toBe(false);
+
+      mocks.invoke.mockReset();
+      mocks.invoke.mockResolvedValue({ loggedIn: false, userName: null, platform: "pc" });
+      await ensureRivenContractsLoaded();
+      expect(get(rivenListingsComplete)).toBe(false);
+    });
   });
 });

@@ -1475,6 +1475,7 @@
   "rivens.filter.listed": "Listed",
   "rivens.filter.unlisted": "Not listed",
   "rivens.filter.listingSignedOut": "Sign in on the Market tab to filter rivens by your warframe.market listings.",
+  "rivens.filter.listingUnavailable": "Your warframe.market listings haven't loaded. Press Refresh to try again.",
   "rivens.tab.finder": "Riven Finder",
   "rivens.tab.unveiled": "Unveiled",
   "rivens.tab.unveiledCount": "Unveiled ({count})",

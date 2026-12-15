@@ -10,10 +10,15 @@
   import { compareSharedFilterSort, matchesSharedFilters } from "../lib/filters.js";
   import { attrGradeColor, gradeColor } from "../lib/rivenGradeColors.js";
   import { rivenDissolveHint } from "../lib/rivens/dissolve.js";
-  import { matchRivenListings, rivenNameSuffix } from "../lib/marketContract.js";
+  import {
+    matchRivenListings,
+    rivenNameSuffix,
+    unresolvedListedRivens,
+  } from "../lib/marketContract.js";
   import {
     ensureRivenContractsLoaded,
     invalidateRivenContractsRefresh,
+    rivenListingsComplete,
   } from "../lib/marketContractsSync.js";
   import { rivenChatTag, rivenWtsLine } from "../lib/rivenChatTag.js";
   import { groupVeiledRivens } from "../lib/veiledRivenGroups.js";
@@ -92,8 +97,11 @@
     { value: "listed", label: $tr("rivens.filter.listed") },
     { value: "unlisted", label: $tr("rivens.filter.unlisted") },
   ]);
-  // Signed out, no riven can show as listed, so the filter would only hide them all.
-  const listingFilterAvailable = $derived($marketSession.loggedIn);
+  // Signed out, or before the whole auction list has loaded, a riven cannot be
+  // told apart from an unlisted one, so the filter would only mislead.
+  const listingFilterAvailable = $derived(
+    $marketSession.loggedIn && $rivenListingsComplete && !$marketContracts.hasMore,
+  );
   const VIEW_TABS = $derived([
     { key: "unveiled", label: $tr("rivens.tab.unveiled") },
     { key: "veiled", label: $tr("rivens.tab.veiled") },
@@ -145,7 +153,13 @@
     }
     if (listingFilterAvailable && listedFilter !== "all") {
       const wantListed = listedFilter === "listed";
-      list = list.filter((r) => listingByRiven.has(r.itemId) === wantListed);
+      // A copy the matcher could not pin to an auction may be listed, so it is
+      // never offered as safe to list.
+      list = list.filter((r) =>
+        wantListed
+          ? listingByRiven.has(r.itemId)
+          : !listingByRiven.has(r.itemId) && !unresolvedListings.has(r.itemId),
+      );
     }
     list = [...list].sort((a, b) =>
       compareSharedFilterSort(filterableRiven(a), filterableRiven(b), $rivenFilters),
@@ -161,6 +175,7 @@
   );
 
   const listingByRiven = $derived(matchRivenListings(rivens, $marketContracts.contracts));
+  const unresolvedListings = $derived(unresolvedListedRivens(rivens, $marketContracts.contracts));
 
   // The buyout is what a buyer can take.
   function listingPlatinum(contract: WfmContract): number {
@@ -463,7 +478,9 @@
         class:opacity-60={!listingFilterAvailable}
         title={listingFilterAvailable
           ? $tr("rivens.filter.listing")
-          : $tr("rivens.filter.listingSignedOut")}
+          : $marketSession.loggedIn
+            ? $tr("rivens.filter.listingUnavailable")
+            : $tr("rivens.filter.listingSignedOut")}
         data-riven-listed-filter
       >
         <span class="text-xs text-text-muted">{$tr("rivens.filter.listing")}</span>
