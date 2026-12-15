@@ -176,4 +176,50 @@ test.describe("Riven, arbitration and trade windows follow the language", () => 
     await expect(toast.locator("#trade-badge")).toHaveText("Sale");
     expect(await toast.title()).toBe("Trade Notification");
   });
+  test("the trade toast names the riven left open and still fits its window", async () => {
+    await switchTo("en");
+    await callMain(
+      "tradeNotificationIpc",
+      "showTradeNotification",
+      {
+        kind: "order",
+        orderId: "test-order",
+        itemName: "Braton Prime Receiver",
+        itemUrlName: "braton_prime_receiver",
+        itemThumb: null,
+        quantity: 1,
+        platinum: 42,
+        partner: "Tenno",
+        type: "sale",
+        leftOpen: ["Rubico Visio-Critatis"],
+      },
+      "closed",
+    );
+
+    const toast = await overlayWindow(harness, "trade-notification.html");
+    const line = toast.locator("#left-open-line");
+
+    await expect(line).toHaveText("Close manually: Rubico Visio-Critatis", { timeout: 30_000 });
+    await expect(line).toBeVisible();
+    // The window is a fixed size, so the last line has to end inside it, also
+    // with the +rep prompt under it. The prompt needs a global hotkey, which the
+    // harness cannot bind, so it is laid out here the way the renderer does.
+    await toast.evaluate(() => {
+      const rep = document.getElementById("rep-line")!;
+      rep.textContent = "Press Ctrl+Alt+Shift+F11 to +1 rep Tenno";
+      rep.className = "offer";
+      rep.hidden = false;
+    });
+    const fit = await toast.evaluate(() => ({
+      bottom: document.getElementById("notification")!.getBoundingClientRect().bottom,
+      windowHeight: window.innerHeight,
+    }));
+    await toast.screenshot({ path: test.info().outputPath("trade-toast-left-open.png") });
+    expect(fit.bottom).toBeLessThanOrEqual(fit.windowHeight);
+
+    await switchTo("de");
+    await expect(line).toHaveText("Manuell schließen: Rubico Visio-Critatis", {
+      timeout: 30_000,
+    });
+  });
 });

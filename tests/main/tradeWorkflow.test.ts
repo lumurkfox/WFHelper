@@ -9,7 +9,7 @@ const h = vi.hoisted(() => ({
   sendDesktopNotification: vi.fn(),
   recordTradeFromLog: vi.fn(),
   markTradeWfmClosed: vi.fn(),
-  matchTradeToOrders: vi.fn(),
+  matchTradeToOrdersWithCoverage: vi.fn(),
   closeMatchedOrder: vi.fn(),
   getToken: vi.fn(),
 }));
@@ -30,7 +30,7 @@ vi.mock("../../services/tradeTracker", () => ({
 }));
 
 vi.mock("../../services/tradeWfmMatcher", () => ({
-  matchTradeToOrders: h.matchTradeToOrders,
+  matchTradeToOrdersWithCoverage: h.matchTradeToOrdersWithCoverage,
   closeMatchedOrder: h.closeMatchedOrder,
 }));
 
@@ -146,7 +146,7 @@ describe("trade workflow notification routing", () => {
       partner: "Buyer",
       type: "sale",
     };
-    h.matchTradeToOrders.mockResolvedValue([match]);
+    h.matchTradeToOrdersWithCoverage.mockResolvedValue({ matches: [match], leftOpen: [] });
     h.closeMatchedOrder.mockResolvedValue(true);
 
     workflow.handleConfirmedTrade({} as ParsedLogTrade);
@@ -160,6 +160,29 @@ describe("trade workflow notification routing", () => {
     );
   });
 
+  it("carries the riven left open into the desktop notification", async () => {
+    const { workflow } = await setup({
+      tradeNotificationOverlayEnabled: false,
+      tradeDesktopNotificationsEnabled: true,
+      autoCloseWfmOrders: true,
+    });
+    h.getToken.mockReturnValue("token");
+    h.matchTradeToOrdersWithCoverage.mockResolvedValue({
+      matches: [],
+      leftOpen: ["Rubico Visio-Critatis"],
+    });
+
+    workflow.handleConfirmedTrade({} as ParsedLogTrade);
+    await flushPromises();
+    await flushPromises();
+
+    expect(h.sendDesktopNotification).toHaveBeenCalledWith(
+      "No Listing Matched",
+      "Ash Prime Chassis 45p with Buyer · Close manually: Rubico Visio-Critatis",
+      "trade",
+    );
+  });
+
   it("separates a thrown order lookup from a checked no-match", async () => {
     const { workflow } = await setup({
       tradeNotificationOverlayEnabled: true,
@@ -167,7 +190,7 @@ describe("trade workflow notification routing", () => {
       autoCloseWfmOrders: true,
     });
     h.getToken.mockReturnValue("token");
-    h.matchTradeToOrders.mockRejectedValue(new Error("warframe.market unreachable"));
+    h.matchTradeToOrdersWithCoverage.mockRejectedValue(new Error("warframe.market unreachable"));
 
     workflow.handleConfirmedTrade({} as ParsedLogTrade);
     await flushPromises();

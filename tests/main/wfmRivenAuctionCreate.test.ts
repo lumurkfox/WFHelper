@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { request } from "../../services/wfmClient";
 import * as wfmRivenSearch from "../../services/wfmRivenSearch";
+import { auctionChangeCount } from "../../services/wfmContracts";
 
 vi.mock("../../services/wfmClient", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../services/wfmClient")>();
@@ -60,5 +61,15 @@ describe("createRivenAuction request body", () => {
 
     const body = requestMock.mock.calls[0][2]?.json as Record<string, unknown>;
     expect(body.minimal_reputation).toBe(25);
+  });
+
+  it("counts a creation as an auction change, even when the call fails", async () => {
+    const before = auctionChangeCount();
+    await wfmRivenSearch.createRivenAuction(baseOpts());
+    expect(auctionChangeCount()).toBe(before + 1);
+
+    requestMock.mockRejectedValueOnce(new Error("offline"));
+    await wfmRivenSearch.createRivenAuction(baseOpts());
+    expect(auctionChangeCount()).toBe(before + 2);
   });
 });

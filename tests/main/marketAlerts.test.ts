@@ -37,6 +37,9 @@ vi.mock("../../services/wfmClient", () => ({
   }),
 }));
 
+// The riven search tells the auction list when it changes; the list is not under test.
+vi.mock("../../services/wfmContracts", () => ({ noteAuctionChange: vi.fn() }));
+
 vi.mock("../../services/wfmScheduler", () => ({
   getWfmSchedulerHealth: mocks.healthMock,
 }));

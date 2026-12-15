@@ -48,7 +48,8 @@ it("preserves all editable trade leaves through payload and locale refreshes", a
       },
       overlayTheme: { bootstrapOverlayTheme() {}, applyThemeVars() {} },
       overlayI18n: {
-        t: (key: string) => key,
+        t: (key: string, params?: { names?: string }) =>
+          params?.names ? `${key}:${params.names}` : key,
         onApply: (callback: () => void) => (repaint = callback),
         load: async () => true,
       },
@@ -82,5 +83,34 @@ it("preserves all editable trade leaves through payload and locale refreshes", a
     expect(new Set([...nodes.values()].flatMap((node) => node.dataset.rewardField ?? []))).toEqual(
       new Set(getOverlayDescriptor("tradeNotification").fields),
     );
+    expect(get("left-open-line").hidden).toBe(true);
   }
+
+  for (const status of ["closed", "no-match"]) {
+    show({
+      status,
+      match: {
+        type: "sale",
+        quantity: 1,
+        platinum: 45,
+        itemName: "Ash Prime Chassis",
+        leftOpen: ["Rubico Visio-Critatis", "Soma Croni-Tempis"],
+      },
+      timing: { visibleMs: 5000, fadeMs: 400 },
+    });
+    expect(get("left-open-line").hidden).toBe(false);
+    expect(get("left-open-line").textContent).toBe(
+      "overlay.trade.leftOpen:Rubico Visio-Critatis, Soma Croni-Tempis",
+    );
+    // A repaint after a language change keeps the line.
+    repaint();
+    expect(get("left-open-line").hidden).toBe(false);
+  }
+  show({
+    status: "closed",
+    match: { type: "sale", quantity: 1, platinum: 45, itemName: "Ash Prime Chassis" },
+    timing: { visibleMs: 5000, fadeMs: 400 },
+  });
+  expect(get("left-open-line").hidden).toBe(true);
+  expect(get("left-open-line").textContent).toBe("");
 });

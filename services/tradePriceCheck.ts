@@ -23,15 +23,15 @@ async function checkTradePrice(trade: ParsedLogTrade, dialog: number): Promise<v
     log.info("[PriceCheck] Skipped - not logged in to warframe.market");
     return;
   }
-  const { matches, complete } = await matchTradeToOrdersWithCoverage(trade);
+  const { matches, priceOnly, complete } = await matchTradeToOrdersWithCoverage(trade);
   if (!complete) {
     log.info("[PriceCheck] Skipped - not every traded item matched a priced listing of yours");
     return;
   }
-  const shortfall = priceShortfall(trade, matches, complete);
+  const shortfall = priceShortfall(trade, [...matches, ...priceOnly], complete);
   if (!shortfall) {
     log.info(
-      matches.length === 0
+      matches.length + priceOnly.length === 0
         ? "[PriceCheck] Skipped - no listing of yours is priced for this trade"
         : `[PriceCheck] Offer ${trade.platChange}p meets the listing price`,
     );

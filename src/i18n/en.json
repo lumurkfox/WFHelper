@@ -1285,6 +1285,7 @@
   "overlay.riven.waitingForScan": "Waiting for scan...",
   "overlay.riven.weaponMissing": "Couldn't read the weapon name, so there are no grades. Use the rescan button to retry.",
   "overlay.trade.closingFailed": "Closing Failed",
+  "overlay.trade.leftOpen": "Close manually: {names}",
   "overlay.trade.listingClosed": "Listing Closed",
   "overlay.trade.noListingMatched": "No Listing Matched",
   "overlay.trade.priceLow": "⚠ Below listing ({listed}p)",

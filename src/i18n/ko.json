@@ -1206,6 +1206,7 @@
   "overlay.riven.waitingForScan": "스캔 대기 중...",
   "overlay.riven.weaponMissing": "무기 이름을 읽지 못해 등급이 없습니다. 다시 스캔 버튼으로 재시도하세요.",
   "overlay.trade.closingFailed": "마감 실패",
+  "overlay.trade.leftOpen": "직접 마감하세요: {names}",
   "overlay.trade.listingClosed": "등록 마감됨",
   "overlay.trade.noListingMatched": "일치하는 등록 없음",
   "overlay.trade.repAlready": "{partner}에게 이미 평판 줌",

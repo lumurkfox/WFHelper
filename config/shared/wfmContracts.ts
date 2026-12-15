@@ -36,6 +36,8 @@ export interface WfmContractsResult {
   contracts: WfmContract[];
   page: number;
   totalPages: number | null;
+  /** How many auctions the account has in all, when the response says. */
+  total?: number | null;
   hasMore: boolean;
 }
 

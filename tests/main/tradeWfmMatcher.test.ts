@@ -27,13 +27,10 @@ vi.mock("../../services/wfmCatalog", () => ({
 vi.mock("../../services/wfmContracts", () => ({
   getMyContracts: vi.fn(),
   closeContract: vi.fn(),
+  auctionChangeCount: vi.fn(),
 }));
 
-import {
-  matchTradeToOrders,
-  matchTradeToOrdersWithCoverage,
-  closeMatchedOrder,
-} from "../../services/tradeWfmMatcher";
+import { matchTradeToOrdersWithCoverage, closeMatchedOrder } from "../../services/tradeWfmMatcher";
 import * as wfmSession from "../../services/wfmSession";
 import * as wfmOrders from "../../services/wfmOrders";
 import * as wfmCatalog from "../../services/wfmCatalog";
@@ -47,6 +44,11 @@ const mockLookupItemDetails = vi.mocked(wfmCatalog.lookupItemDetails);
 const mockResolveSetMembership = vi.mocked(wfmCatalog.resolveSetMembership);
 const mockGetMyContracts = vi.mocked(wfmContracts.getMyContracts);
 const mockCloseContract = vi.mocked(wfmContracts.closeContract);
+const mockAuctionChangeCount = vi.mocked(wfmContracts.auctionChangeCount);
+
+async function matchTradeToOrders(trade: Parameters<typeof matchTradeToOrdersWithCoverage>[0]) {
+  return (await matchTradeToOrdersWithCoverage(trade)).matches;
+}
 
 type Contract = Awaited<ReturnType<typeof wfmContracts.getMyContracts>>["contracts"][number];
 
@@ -1534,37 +1536,627 @@ describe("tradeWfmMatcher", () => {
     });
 
     describe("same-named auctions", () => {
-      const twin = (id: string, platinum: number) =>
-        contract({ id, weaponUrlName: "rubico", rivenSuffix: "visio-critatis", platinum });
-      const listed = (...contracts: Contract[]) =>
-        mockGetMyContracts.mockResolvedValue({
-          contracts,
-          page: 1,
-          totalPages: null,
-          hasMore: false,
+      const twin = (id: string, platinum: number, modRank: number | null = 0) =>
+        contract({
+          id,
+          weaponUrlName: "rubico",
+          rivenSuffix: "visio-critatis",
+          platinum,
+          modRank,
         });
+      const page = (contracts: Contract[], hasMore: boolean) => ({
+        contracts,
+        page: 1,
+        totalPages: null,
+        hasMore,
+      });
+      const listed = (...contracts: Contract[]) =>
+        mockGetMyContracts.mockResolvedValue(page(contracts, false));
+      const rankedSale = (rank: number) => ({
+        ...rivenSale,
+        items: [
+          { ...rivenSale.items[0], displayName: `Rubico Visio-Critatis (RIVEN RANK ${rank})` },
+        ],
+      });
 
       it.each([
         { label: "cheaper first", ids: [100, 400] },
         { label: "dearer first", ids: [400, 100] },
-      ])("leaves the riven unpriced when the prices differ, $label", async ({ ids }) => {
+      ])("closes nothing and prices nothing when the prices differ, $label", async ({ ids }) => {
         listed(twin("auction-a", ids[0]), twin("auction-b", ids[1]));
 
         const result = await matchTradeToOrdersWithCoverage(rivenSale);
 
         expect(result.complete).toBe(false);
-        expect(result.matches).toHaveLength(1);
-        expect(result.matches[0].orderId).toBe("auction-a");
-        expect(result.matches[0].askPlatinum).toBeUndefined();
+        expect(result.matches).toEqual([]);
+        expect(result.priceOnly).toEqual([]);
       });
 
-      it("prices the riven when the same-named auctions ask the same", async () => {
+      it("prices but never closes the riven when the same-named auctions ask the same", async () => {
         listed(twin("auction-a", 100), twin("auction-b", 100));
 
         const result = await matchTradeToOrdersWithCoverage(rivenSale);
 
         expect(result.complete).toBe(true);
-        expect(result.matches[0]).toMatchObject({ orderId: "auction-a", askPlatinum: 100 });
+        expect(result.matches).toEqual([]);
+        expect(result.priceOnly[0]).toMatchObject({ orderId: "auction-a", askPlatinum: 100 });
+        expect(await matchTradeToOrders(rivenSale)).toEqual([]);
+      });
+
+      it("closes nothing for twins listed at ranks 8 and 0 when a rank-0 riven sold", async () => {
+        listed(twin("auction-rank-8", 400, 8), twin("auction-rank-0", 100, 0));
+
+        const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+        expect(result.matches).toEqual([]);
+        expect(result.complete).toBe(false);
+        expect(await matchTradeToOrders(rivenSale)).toEqual([]);
+      });
+
+      it("closes a lone same-named auction whatever its rank, which may be stale", async () => {
+        listed(twin("auction-rank-0", 100, 0));
+
+        const result = await matchTradeToOrdersWithCoverage(rankedSale(8));
+
+        expect(result.matches).toHaveLength(1);
+        expect(result.matches[0]).toMatchObject({ orderId: "auction-rank-0", askPlatinum: 100 });
+        expect(result.complete).toBe(true);
+      });
+
+      it("matches the sole auction of the weapon with an unknown roll whatever its rank", async () => {
+        mockGetMyContracts.mockResolvedValue(
+          page(
+            [
+              contract({
+                id: "auction-solo",
+                weaponUrlName: "rubico",
+                rivenSuffix: null,
+                modRank: 0,
+              }),
+            ],
+            false,
+          ),
+        );
+
+        const result = await matchTradeToOrdersWithCoverage(rankedSale(8));
+
+        expect(result.matches).toHaveLength(1);
+        expect(result.matches[0].orderId).toBe("auction-solo");
+      });
+
+      describe("three same-named auctions, two units sold", () => {
+        const twoUnits = {
+          ...rivenSale,
+          items: [{ ...rivenSale.items[0], count: 2 }],
+        };
+        const three = () => [
+          twin("auction-a", 100, null),
+          twin("auction-b", 100, 0),
+          twin("auction-c", 400, 8),
+        ];
+
+        it("closes nothing and gives the same result whichever order they come back in", async () => {
+          listed(...three());
+          const forward = await matchTradeToOrdersWithCoverage(twoUnits);
+          listed(...three().reverse());
+          const backward = await matchTradeToOrdersWithCoverage(twoUnits);
+
+          expect(forward.matches).toEqual([]);
+          expect(forward.priceOnly).toEqual([]);
+          expect(forward.complete).toBe(false);
+          expect(backward).toEqual(forward);
+        });
+
+        it("closes nothing across two traded entries, in either order", async () => {
+          const twoEntries = {
+            ...rivenSale,
+            items: [
+              { ...rivenSale.items[0], displayName: "Rubico Visio-Critatis (RIVEN RANK 0)" },
+              { ...rivenSale.items[0], displayName: "Rubico Visio-Critatis (RIVEN RANK 8)" },
+            ],
+          };
+          listed(...three());
+          const forward = await matchTradeToOrdersWithCoverage(twoEntries);
+          listed(...three().reverse());
+          const backward = await matchTradeToOrdersWithCoverage(twoEntries);
+
+          expect(forward.matches).toEqual([]);
+          expect(forward.complete).toBe(false);
+          expect(backward).toEqual(forward);
+        });
+
+        it("prices the traded units from the shared price when all three ask the same", async () => {
+          listed(
+            twin("auction-b", 100, 0),
+            twin("auction-a", 100, null),
+            twin("auction-c", 100, 8),
+          );
+
+          const result = await matchTradeToOrdersWithCoverage(twoUnits);
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toHaveLength(1);
+          expect(result.priceOnly[0]).toMatchObject({ orderId: "auction-a", askPlatinum: 100 });
+          expect(result.priceOnly[0].quantity).toBe(2);
+          expect(result.complete).toBe(true);
+        });
+      });
+
+      describe("an auction with an unknown roll of the same weapon", () => {
+        const unknownRoll = (id: string, platinum: number) =>
+          contract({ id, weaponUrlName: "rubico", rivenSuffix: null, platinum });
+
+        it("is not closed beside an exact auction, and is not priced when the prices differ", async () => {
+          listed(twin("auction-exact", 100), unknownRoll("auction-unknown", 400));
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toEqual([]);
+          expect(result.complete).toBe(false);
+          expect(await matchTradeToOrders(rivenSale)).toEqual([]);
+        });
+
+        it("is not closed beside an exact auction, but is priced when the prices match", async () => {
+          listed(unknownRoll("auction-unknown", 100), twin("auction-exact", 100));
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toHaveLength(1);
+          expect(result.priceOnly[0]).toMatchObject({ askPlatinum: 100 });
+          expect(result.complete).toBe(true);
+          expect(mockGetMyOrders).not.toHaveBeenCalled();
+        });
+
+        it("counts when it sits on page 2, at different prices", async () => {
+          mockGetMyContracts
+            .mockResolvedValueOnce(page([twin("auction-exact", 100)], true))
+            .mockResolvedValueOnce({
+              ...page([unknownRoll("auction-unknown", 400)], false),
+              page: 2,
+            });
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toEqual([]);
+          expect(result.complete).toBe(false);
+        });
+
+        it("counts when it sits on page 2, at the same price", async () => {
+          mockGetMyContracts
+            .mockResolvedValueOnce(page([twin("auction-exact", 100)], true))
+            .mockResolvedValueOnce({
+              ...page([unknownRoll("auction-unknown", 100)], false),
+              page: 2,
+            });
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toHaveLength(1);
+          expect(result.complete).toBe(true);
+        });
+
+        describe("two rolls of the weapon competing for the unknown auctions", () => {
+          const croni = (id: string, platinum: number) =>
+            contract({
+              id,
+              weaponUrlName: "rubico",
+              rivenSuffix: "croni-tempis",
+              platinum,
+            });
+          const bothRolls = (order: "visio-first" | "croni-first") => {
+            const items = [
+              { ...rivenSale.items[0], displayName: "Rubico Visio-Critatis (RIVEN RANK 0)" },
+              { ...rivenSale.items[0], displayName: "Rubico Croni-Tempis (RIVEN RANK 0)" },
+            ];
+            return {
+              ...rivenSale,
+              items: order === "visio-first" ? items : [...items].reverse(),
+            };
+          };
+
+          it.each(["visio-first", "croni-first"] as const)(
+            "prices neither roll when two need the one unknown auction (%s)",
+            async (order) => {
+              listed(twin("visio-1", 100), croni("croni-1", 100), unknownRoll("unknown-1", 100));
+              // Two of each roll sold: each needs the one unknown auction as its
+              // second, and it cannot be both.
+              const sale = bothRolls(order);
+              sale.items = sale.items.map((item) => ({ ...item, count: 2 }));
+
+              const result = await matchTradeToOrdersWithCoverage(sale);
+
+              expect(result.matches).toEqual([]);
+              expect(result.priceOnly).toEqual([]);
+              expect(result.complete).toBe(false);
+            },
+          );
+
+          it.each(["visio-first", "croni-first"] as const)(
+            "prices both rolls when each sold one against its own auction (%s)",
+            async (order) => {
+              listed(twin("visio-1", 100), croni("croni-1", 100), unknownRoll("unknown-1", 100));
+
+              const result = await matchTradeToOrdersWithCoverage(bothRolls(order));
+
+              expect(result.matches).toEqual([]);
+              expect(result.priceOnly).toHaveLength(2);
+              expect(result.complete).toBe(true);
+            },
+          );
+
+          it.each(["visio-first", "croni-first"] as const)(
+            "prices both rolls when the unknown auctions cover what they overflow by (%s)",
+            async (order) => {
+              listed(
+                twin("visio-1", 100),
+                croni("croni-1", 100),
+                unknownRoll("unknown-1", 100),
+                unknownRoll("unknown-2", 100),
+              );
+              const sale = bothRolls(order);
+              sale.items = sale.items.map((item) => ({ ...item, count: 2 }));
+
+              const result = await matchTradeToOrdersWithCoverage(sale);
+
+              expect(result.priceOnly).toHaveLength(2);
+              expect(result.complete).toBe(true);
+            },
+          );
+        });
+
+        it("still closes a lone exact auction when no other auction of the weapon is unknown", async () => {
+          listed(twin("auction-exact", 100));
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toHaveLength(1);
+          expect(result.matches[0].orderId).toBe("auction-exact");
+        });
+      });
+
+      describe("more units traded than same-named auctions", () => {
+        const copies = (...counts: number[]) => ({
+          ...rivenSale,
+          items: counts.map((count, index) => ({
+            ...rivenSale.items[0],
+            displayName: `Rubico Visio-Critatis (RIVEN RANK ${index * 8})`,
+            count,
+          })),
+        });
+
+        it("leaves three copies traded against two same-price twins unpriced", async () => {
+          listed(twin("auction-a", 100), twin("auction-b", 100));
+
+          const result = await matchTradeToOrdersWithCoverage(copies(3));
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toEqual([]);
+          expect(result.complete).toBe(false);
+          expect(mockGetMyOrders).not.toHaveBeenCalled();
+        });
+
+        it("prices two copies traded against two same-price twins", async () => {
+          listed(twin("auction-a", 100), twin("auction-b", 100));
+
+          const result = await matchTradeToOrdersWithCoverage(copies(2));
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toHaveLength(1);
+          expect(result.priceOnly[0].quantity).toBe(2);
+          expect(result.complete).toBe(true);
+        });
+
+        it("leaves split entries that sum past the twins unpriced", async () => {
+          listed(twin("auction-a", 100), twin("auction-b", 100));
+
+          const result = await matchTradeToOrdersWithCoverage(copies(2, 1));
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toEqual([]);
+          expect(result.complete).toBe(false);
+          expect(mockGetMyOrders).not.toHaveBeenCalled();
+        });
+
+        it("prices split entries that sum to the twins", async () => {
+          listed(twin("auction-a", 100), twin("auction-b", 100));
+
+          const result = await matchTradeToOrdersWithCoverage(copies(1, 1));
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toHaveLength(2);
+          expect(result.complete).toBe(true);
+        });
+      });
+
+      it("never asks for orders when only an ambiguous riven was traded", async () => {
+        listed(twin("auction-a", 100), twin("auction-b", 100));
+        await matchTradeToOrdersWithCoverage(rivenSale);
+
+        listed(twin("auction-a", 100), twin("auction-b", 400));
+        await matchTradeToOrdersWithCoverage(rivenSale);
+
+        expect(mockGetMyOrders).not.toHaveBeenCalled();
+      });
+
+      describe("rivens left open for the seller to close", () => {
+        it.each([
+          { label: "the same price", prices: [100, 100] },
+          { label: "different prices", prices: [100, 400] },
+        ])("names the riven when its twins ask $label", async ({ prices }) => {
+          listed(twin("auction-a", prices[0]), twin("auction-b", prices[1]));
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toEqual([]);
+          expect(result.leftOpen).toEqual(["Rubico Visio-Critatis"]);
+        });
+
+        it("names it once when the riven is traded in two entries", async () => {
+          listed(twin("auction-a", 100), twin("auction-b", 100));
+
+          const result = await matchTradeToOrdersWithCoverage({
+            ...rivenSale,
+            items: [
+              { ...rivenSale.items[0], displayName: "Rubico Visio-Critatis (RIVEN RANK 0)" },
+              { ...rivenSale.items[0], displayName: "Rubico Visio-Critatis (RIVEN RANK 8)" },
+            ],
+          });
+
+          expect(result.leftOpen).toEqual(["Rubico Visio-Critatis"]);
+        });
+
+        it("names nothing when the riven's auction is closed", async () => {
+          listed(twin("auction-only", 100));
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toHaveLength(1);
+          expect(result.leftOpen).toEqual([]);
+        });
+
+        it("names nothing when not logged in", async () => {
+          mockGetToken.mockReturnValue(null);
+
+          expect((await matchTradeToOrdersWithCoverage(rivenSale)).leftOpen).toEqual([]);
+        });
+
+        it("names the riven when a later page could not be read", async () => {
+          mockGetMyContracts
+            .mockResolvedValueOnce(page([twin("auction-a", 100)], true))
+            .mockRejectedValueOnce(new Error("offline"));
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.leftOpen).toEqual(["Rubico Visio-Critatis"]);
+        });
+      });
+
+      describe("across pages", () => {
+        const other = (id: string) =>
+          contract({ id, weaponUrlName: "rubico", rivenSuffix: "croni-tempis" });
+
+        it("does not close the first-page auction blindly when its twin is on page 2", async () => {
+          mockGetMyContracts
+            .mockResolvedValueOnce(page([twin("auction-a", 100)], true))
+            .mockResolvedValueOnce({ ...page([twin("auction-b", 400)], false), page: 2 });
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toEqual([]);
+          expect(result.complete).toBe(false);
+          expect(mockGetMyContracts).toHaveBeenNthCalledWith(
+            1,
+            expect.objectContaining({ page: 1 }),
+          );
+          expect(mockGetMyContracts).toHaveBeenNthCalledWith(
+            2,
+            expect.objectContaining({ page: 2 }),
+          );
+        });
+
+        it("finds and closes a unique auction that sits on page 2", async () => {
+          mockGetMyContracts
+            .mockResolvedValueOnce(page([other("auction-other")], true))
+            .mockResolvedValueOnce({ ...page([twin("auction-late", 250)], false), page: 2 });
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toHaveLength(1);
+          expect(result.matches[0]).toMatchObject({ orderId: "auction-late", askPlatinum: 250 });
+          expect(result.complete).toBe(true);
+        });
+
+        describe("a list that changed while it was read", () => {
+          // A twin that sits on page 2 at the same price would be priced, so a
+          // read that is not trusted shows up as an unpriced, closed-nothing result.
+          const twoPages = (during: () => void) => {
+            mockGetMyContracts
+              .mockResolvedValueOnce(page([twin("auction-a", 100)], true))
+              .mockImplementationOnce(async () => {
+                during();
+                return { ...page([twin("auction-b", 100)], false), page: 2 };
+              });
+          };
+
+          it("prices the twins when nothing changed between the pages", async () => {
+            mockAuctionChangeCount.mockReturnValue(4);
+            twoPages(() => {});
+
+            const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+            expect(result.priceOnly).toHaveLength(1);
+            expect(result.complete).toBe(true);
+          });
+
+          it("trusts nothing when an auction was closed through the app between the pages", async () => {
+            let changes = 4;
+            mockAuctionChangeCount.mockImplementation(() => changes);
+            twoPages(() => (changes += 1));
+
+            const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+            expect(result.matches).toEqual([]);
+            expect(result.priceOnly).toEqual([]);
+            expect(result.complete).toBe(false);
+            expect(result.leftOpen).toEqual(["Rubico Visio-Critatis"]);
+          });
+
+          it("does not close a lone auction when the list changed while it was read", async () => {
+            let changes = 0;
+            mockAuctionChangeCount.mockImplementation(() => changes);
+            mockGetMyContracts.mockImplementationOnce(async () => {
+              changes += 1;
+              return page([twin("auction-only", 100)], false);
+            });
+
+            const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+            expect(result.matches).toEqual([]);
+            expect(result.complete).toBe(false);
+          });
+        });
+
+        describe("the total the API reports", () => {
+          const withTotal = (contracts: Contract[], total: number) => ({
+            ...page(contracts, false),
+            total,
+          });
+
+          it("trusts a read that adds up to the reported total", async () => {
+            mockGetMyContracts
+              .mockResolvedValueOnce({ ...page([twin("auction-a", 100)], true), total: 2 })
+              .mockResolvedValueOnce({ ...withTotal([twin("auction-b", 100)], 2), page: 2 });
+
+            const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+            expect(result.priceOnly).toHaveLength(1);
+            expect(result.complete).toBe(true);
+          });
+
+          it("trusts nothing when the reported total is more than was read", async () => {
+            mockGetMyContracts
+              .mockResolvedValueOnce({ ...page([twin("auction-a", 100)], true), total: 3 })
+              .mockResolvedValueOnce({ ...withTotal([twin("auction-b", 100)], 3), page: 2 });
+
+            const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+            expect(result.matches).toEqual([]);
+            expect(result.priceOnly).toEqual([]);
+            expect(result.complete).toBe(false);
+          });
+
+          it("trusts nothing when the reported total is less than was read", async () => {
+            mockGetMyContracts.mockResolvedValue(
+              withTotal([twin("auction-a", 100), twin("auction-b", 100)], 1),
+            );
+
+            const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+            expect(result.priceOnly).toEqual([]);
+            expect(result.complete).toBe(false);
+          });
+
+          it("trusts nothing when the pages disagree about the total", async () => {
+            mockGetMyContracts
+              .mockResolvedValueOnce({ ...page([twin("auction-a", 100)], true), total: 2 })
+              .mockResolvedValueOnce({ ...withTotal([twin("auction-b", 100)], 3), page: 2 });
+
+            const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+            expect(result.priceOnly).toEqual([]);
+            expect(result.complete).toBe(false);
+          });
+        });
+
+        it("stops as soon as a page says there is no more", async () => {
+          mockGetMyContracts.mockResolvedValue(page([twin("auction-a", 100)], false));
+
+          await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(mockGetMyContracts).toHaveBeenCalledTimes(1);
+        });
+
+        it("does not close or price when a later page fails", async () => {
+          mockGetMyContracts
+            .mockResolvedValueOnce(page([twin("auction-a", 100)], true))
+            .mockRejectedValueOnce(new Error("offline"));
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toEqual([]);
+          expect(result.complete).toBe(false);
+        });
+
+        it("does not close or price when a later page comes back unrecognised", async () => {
+          mockGetMyContracts
+            .mockResolvedValueOnce(page([twin("auction-a", 100)], true))
+            .mockRejectedValueOnce(new Error("Unrecognised contracts response for page 2."));
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toEqual([]);
+          expect(result.complete).toBe(false);
+        });
+
+        it("does not close or price when a later page is not the page asked for", async () => {
+          mockGetMyContracts
+            .mockResolvedValueOnce(page([twin("auction-a", 100)], true))
+            .mockResolvedValueOnce(page([other("auction-other")], false));
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toEqual([]);
+          expect(result.complete).toBe(false);
+        });
+
+        // Echoes the page asked for, so the paging guards are not what stops it.
+        const endlessPages = () => {
+          let served = 0;
+          mockGetMyContracts.mockImplementation(async (query?: { page?: number }) => {
+            const asked = query?.page ?? 1;
+            // A guard so a missing cap fails the test instead of hanging it.
+            if (++served > 50) throw new Error("page cap not enforced");
+            return {
+              contracts: [other(`auction-${asked}`)],
+              page: asked,
+              totalPages: null,
+              hasMore: true,
+            };
+          });
+        };
+
+        it("does not trust a list that never reaches its last page", async () => {
+          endlessPages();
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(mockGetMyContracts).toHaveBeenCalledTimes(10);
+          expect(result.matches).toEqual([]);
+          expect(result.priceOnly).toEqual([]);
+          expect(result.complete).toBe(false);
+        });
+
+        it("trusts a list whose page 10 is the last", async () => {
+          mockGetMyContracts.mockImplementation(async (query?: { page?: number }) =>
+            (query?.page ?? 1) === 10
+              ? { ...page([twin("auction-late", 250)], false), page: 10 }
+              : { ...page([other(`auction-${query?.page ?? 1}`)], true), page: query?.page ?? 1 },
+          );
+
+          const result = await matchTradeToOrdersWithCoverage(rivenSale);
+
+          expect(mockGetMyContracts).toHaveBeenCalledTimes(10);
+          expect(result.matches).toHaveLength(1);
+          expect(result.matches[0]).toMatchObject({ orderId: "auction-late", askPlatinum: 250 });
+          expect(result.complete).toBe(true);
+        });
       });
     });
 

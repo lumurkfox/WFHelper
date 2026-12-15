@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const hoisted = vi.hoisted(() => ({
   info: vi.fn(),
   onOpen: null as ((trade: unknown, dialog: number) => void) | null,
-  coverage: { matches: [] as unknown[], complete: true },
+  coverage: { matches: [] as unknown[], priceOnly: [] as unknown[], complete: true },
   show: vi.fn(),
 }));
 
@@ -36,7 +36,7 @@ describe("price check log", () => {
   beforeEach(() => {
     hoisted.info.mockReset();
     hoisted.show.mockReset();
-    hoisted.coverage = { matches: [], complete: true };
+    hoisted.coverage = { matches: [], priceOnly: [], complete: true };
     registerTradePriceCheck();
   });
 
@@ -52,6 +52,7 @@ describe("price check log", () => {
   it("logs a priced trade at or above its listing as meeting the price", async () => {
     hoisted.coverage = {
       matches: [{ kind: "order", platinum: 40, quantity: 1 }],
+      priceOnly: [],
       complete: true,
     };
 

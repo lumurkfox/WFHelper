@@ -171,3 +171,35 @@ describe("signed-in account profile slug", () => {
     expect(v1Paths()).toContain("/profile/trade_partner/auctions?limit=40");
   });
 });
+
+describe("auction totals", () => {
+  it("passes the total the response reports on to the caller", async () => {
+    client.request.mockImplementation(async () => ({
+      payload: { auctions: [], current_page: 1, last_page: 1, total: 12 },
+    }));
+    const { contracts } = await signedInAs("Trade Partner");
+
+    await expect(contracts.getMyContracts()).resolves.toMatchObject({ total: 12 });
+  });
+});
+
+describe("unrecognised auction pages", () => {
+  beforeEach(() => {
+    client.request.mockImplementation(async () => ({ payload: { unexpected: true } }));
+  });
+
+  it("reads an unrecognised first page as an empty list", async () => {
+    const { contracts } = await signedInAs("Trade Partner");
+
+    await expect(contracts.getMyContracts()).resolves.toMatchObject({
+      contracts: [],
+      hasMore: false,
+    });
+  });
+
+  it("refuses an unrecognised later page instead of calling it the end of the list", async () => {
+    const { contracts } = await signedInAs("Trade Partner");
+
+    await expect(contracts.getMyContracts({ page: 2 })).rejects.toThrow(/page 2/);
+  });
+});

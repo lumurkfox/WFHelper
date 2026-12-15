@@ -36,9 +36,12 @@ export function tradeNotificationText(
   const priced = (match.type === "sale" || match.type === "purchase") && match.platinum > 0;
   const platinum = priced ? ` ${match.platinum}p` : "";
   const partner = match.partner ? ` · ${match.partner}` : "";
+  const leftOpen = match.leftOpen?.length
+    ? ` · ${mainMessage("overlay.trade.leftOpen", "Close manually: {names}", { names: match.leftOpen.join(", ") })}`
+    : "";
   return {
     title: key ? mainMessage(key, title) : title,
-    body: `${quantity}${localizedTradeItemName(match.itemName)}${platinum}${partner}`,
+    body: `${quantity}${localizedTradeItemName(match.itemName)}${platinum}${partner}${leftOpen}`,
   };
 }
 

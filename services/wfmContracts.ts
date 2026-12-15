@@ -24,14 +24,32 @@ const SKIPPABLE_HTTP_STATUSES = new Set([301, 302, 303, 400, 404, 405]);
 
 let _resolvedEndpointName: string | null = null;
 
+// Goes up each time the app closes, removes or creates an auction, so a caller
+// that reads the list page by page can tell the list moved underneath it.
+let _auctionChanges = 0;
+
+/** Record that the seller's auction list just changed through the app. */
+export function noteAuctionChange(): void {
+  _auctionChanges += 1;
+}
+
+/** How many auction changes the app has made so far. */
+export function auctionChangeCount(): number {
+  return _auctionChanges;
+}
+
 interface PageInfo {
   page: number;
   totalPages: number | null;
+  /** How many auctions the account has in all, when the response says. */
+  total: number | null;
   hasMore: boolean;
 }
 
 interface ExtractedContracts extends PageInfo {
   rows: Record<string, unknown>[];
+  /** False when the body held no recognisable list: an empty page, but not a real one. */
+  recognised: boolean;
 }
 
 interface EndpointCandidate {
@@ -178,7 +196,7 @@ function normalizeContract(raw: unknown): WfmContract | null {
 
 function parsePageInfo(container: unknown): PageInfo {
   if (!container || typeof container !== "object") {
-    return { page: DEFAULT_PAGE, totalPages: null, hasMore: false };
+    return { page: DEFAULT_PAGE, totalPages: null, total: null, hasMore: false };
   }
   const c = container as Record<string, unknown>;
 
@@ -195,6 +213,14 @@ function parsePageInfo(container: unknown): PageInfo {
     toFiniteNumber(c.lastPage) ||
     null;
 
+  const total =
+    toFiniteNumber(c.total) ??
+    toFiniteNumber(c.total_count) ??
+    toFiniteNumber(c.totalCount) ??
+    toFiniteNumber(c.total_items) ??
+    toFiniteNumber(c.totalItems) ??
+    null;
+
   const hasMore =
     typeof c.has_more === "boolean"
       ? c.has_more
@@ -204,7 +230,7 @@ function parsePageInfo(container: unknown): PageInfo {
           ? (page ?? DEFAULT_PAGE) < (totalPages ?? 0)
           : false;
 
-  return { page: page ?? DEFAULT_PAGE, totalPages, hasMore };
+  return { page: page ?? DEFAULT_PAGE, totalPages, total, hasMore };
 }
 
 function extractContracts(data: unknown): ExtractedContracts {
@@ -214,30 +240,48 @@ function extractContracts(data: unknown): ExtractedContracts {
 
   for (const candidate of candidates) {
     if (Array.isArray(candidate)) {
-      return { rows: candidate as Record<string, unknown>[], ...parsePageInfo(root) };
+      return {
+        rows: candidate as Record<string, unknown>[],
+        recognised: true,
+        ...parsePageInfo(root),
+      };
     }
 
     if (!candidate || typeof candidate !== "object") continue;
     const c = candidate as Record<string, unknown>;
 
     if (Array.isArray(c.contracts)) {
-      return { rows: c.contracts as Record<string, unknown>[], ...parsePageInfo(c) };
+      return {
+        rows: c.contracts as Record<string, unknown>[],
+        recognised: true,
+        ...parsePageInfo(c),
+      };
     }
     if (Array.isArray(c.auctions)) {
-      return { rows: c.auctions as Record<string, unknown>[], ...parsePageInfo(c) };
+      return {
+        rows: c.auctions as Record<string, unknown>[],
+        recognised: true,
+        ...parsePageInfo(c),
+      };
     }
     if (Array.isArray(c.items)) {
-      return { rows: c.items as Record<string, unknown>[], ...parsePageInfo(c) };
+      return { rows: c.items as Record<string, unknown>[], recognised: true, ...parsePageInfo(c) };
     }
     if (Array.isArray(c.results)) {
-      return { rows: c.results as Record<string, unknown>[], ...parsePageInfo(c) };
+      return {
+        rows: c.results as Record<string, unknown>[],
+        recognised: true,
+        ...parsePageInfo(c),
+      };
     }
   }
 
   return {
     rows: [],
+    recognised: false,
     page: DEFAULT_PAGE,
     totalPages: null,
+    total: null,
     hasMore: false,
   };
 }
@@ -357,6 +401,11 @@ export async function getMyContracts({
     try {
       const data = await invokeCandidate(candidate.api, path);
       const extracted = extractContracts(data);
+      // A first page that reads as empty is an account with no auctions; a later
+      // page that does is a truncated list, which a caller must not take as the end.
+      if (!extracted.recognised && safePage > 1) {
+        throw new Error(`Unrecognised contracts response for page ${safePage}.`);
+      }
       const contracts = extracted.rows
         .map(normalizeContract)
         .filter((row): row is WfmContract => row != null);
@@ -369,6 +418,7 @@ export async function getMyContracts({
         contracts,
         page: extracted.page,
         totalPages: extracted.totalPages,
+        total: extracted.total,
         hasMore: extracted.hasMore,
       };
     } catch (err: unknown) {
@@ -409,7 +459,12 @@ export async function getMyContracts({
 export async function closeContract(contractId: string): Promise<void> {
   if (!contractId) throw new Error("closeContract: contractId is required.");
   log.info(`[WFMContracts] PUT /auctions/entry/${contractId}/close`);
-  await request("PUT", `/auctions/entry/${encodeURIComponent(contractId)}/close`);
+  try {
+    await request("PUT", `/auctions/entry/${encodeURIComponent(contractId)}/close`);
+  } finally {
+    // A failed call may still have taken effect, so it counts as a change too.
+    noteAuctionChange();
+  }
 }
 
 export const __test__ = {

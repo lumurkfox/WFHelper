@@ -3,6 +3,18 @@ import { describe, expect, it } from "vitest";
 import { __test__ } from "../../services/wfmContracts";
 
 describe("wfmContracts normalization", () => {
+  it.each([
+    { label: "total", body: { total: 7 } },
+    { label: "total_count", body: { total_count: 7 } },
+    { label: "totalCount", body: { totalCount: 7 } },
+  ])("reads the account's auction total from $label", ({ body }) => {
+    expect(__test__.extractContracts({ data: { contracts: [], ...body } }).total).toBe(7);
+  });
+
+  it("reports no total when the response carries none", () => {
+    expect(__test__.extractContracts({ data: { contracts: [] } }).total).toBeNull();
+  });
+
   it("normalizes v2 contracts payload rows and pagination", () => {
     const payload = {
       data: {
@@ -152,10 +164,20 @@ describe("wfmContracts normalization", () => {
     const extracted = __test__.extractContracts({ data: { unexpected: true } });
     expect(extracted).toEqual({
       rows: [],
+      recognised: false,
       page: 1,
+      total: null,
       totalPages: null,
       hasMore: false,
     });
+  });
+
+  it("marks a recognised empty list as recognised, unlike an unknown shape", () => {
+    expect(__test__.extractContracts({ payload: { auctions: [] } }).recognised).toBe(true);
+    expect(__test__.extractContracts({ data: { contracts: [] } }).recognised).toBe(true);
+    expect(__test__.extractContracts([]).recognised).toBe(true);
+    expect(__test__.extractContracts({ payload: {} }).recognised).toBe(false);
+    expect(__test__.extractContracts(null).recognised).toBe(false);
   });
 
   it("tries the known auction endpoints before dead contract probes", () => {

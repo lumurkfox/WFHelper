@@ -10,6 +10,7 @@ import type {
 } from "./wfmTypes";
 import { unwrapWfmResponse, WfmApiError } from "./wfmTypes";
 import * as wfmClient from "./wfmClient";
+import { noteAuctionChange } from "./wfmContracts";
 
 const log = withScope("wfmRivenSearch");
 
@@ -309,6 +310,9 @@ export async function createRivenAuction(
     log.warn(`[WfmRivenSearch] Create auction failed for "${opts.weaponSlug}":`, msg);
     log.warn(`[WfmRivenSearch] Request body:`, JSON.stringify(body));
     return { ok: false, error: msg };
+  } finally {
+    // The list a trade match is reading may have shifted, even when the call failed.
+    noteAuctionChange();
   }
 }
 
@@ -329,6 +333,8 @@ export async function deleteRivenAuction(
     const error = err instanceof Error ? err.message : String(err);
     log.warn(`[WfmRivenSearch] PUT ${path} failed:`, error);
     return { ok: false, error };
+  } finally {
+    noteAuctionChange();
   }
 }
 

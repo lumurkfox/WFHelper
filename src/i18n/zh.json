@@ -1273,6 +1273,7 @@
   "overlay.riven.waitingForScan": "等待扫描...",
   "overlay.riven.weaponMissing": "无法读取武器名称，因此没有评级。请用重新扫描按钮重试。",
   "overlay.trade.closingFailed": "关闭失败",
+  "overlay.trade.leftOpen": "请手动关闭：{names}",
   "overlay.trade.listingClosed": "挂单已关闭",
   "overlay.trade.noListingMatched": "没有匹配的挂单",
   "overlay.trade.priceLow": "⚠ 低于挂单价 ({listed}p)",

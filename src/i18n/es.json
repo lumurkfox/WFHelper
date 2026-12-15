@@ -1179,6 +1179,7 @@
   "overlay.riven.waitingForScan": "Esperando escaneo...",
   "overlay.riven.weaponMissing": "No se pudo leer el nombre del arma, así que no hay valoraciones. Usa el botón de reescanear para reintentar.",
   "overlay.trade.closingFailed": "Error al cerrar",
+  "overlay.trade.leftOpen": "Cierra manualmente: {names}",
   "overlay.trade.listingClosed": "Anuncio cerrado",
   "overlay.trade.noListingMatched": "Ningún anuncio coincidente",
   "overlay.trade.priceLow": "⚠ Por debajo del anuncio ({listed}p)",

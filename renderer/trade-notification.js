@@ -31,6 +31,7 @@
   const platAmount = document.getElementById("plat-amount");
   const partnerName = document.getElementById("partner-name");
   const repLine = document.getElementById("rep-line");
+  const leftOpenLine = document.getElementById("left-open-line");
 
   let dismissTimer = null;
   let fadeTimer = null;
@@ -98,6 +99,15 @@
     }
 
     partnerName.textContent = match.partner || "";
+
+    const leftOpen = match.leftOpen;
+    if (Array.isArray(leftOpen) && leftOpen.length > 0) {
+      leftOpenLine.textContent = t("overlay.trade.leftOpen", { names: leftOpen.join(", ") });
+      leftOpenLine.hidden = false;
+    } else {
+      leftOpenLine.textContent = "";
+      leftOpenLine.hidden = true;
+    }
 
     const rep = payload.rep;
     if (rep && rep.partner && rep.hotkey) {

@@ -132,8 +132,8 @@ const SECOND: DisplayStub = {
   bounds: { x: 1920, y: 0, width: 2560, height: 1440 },
   workArea: { x: 1920, y: 0, width: 2560, height: 1400 },
 };
-// 370x104 canvas at the toast's 1.5 zoom.
-const TOAST = { width: 555, height: 156 };
+// The toast window: 370x120 at the toast's 1.5 zoom.
+const TOAST = { width: 555, height: 180 };
 
 // Native Wayland keeps the toast mapped while it is logically hidden.
 vi.mock("../../ipc/overlay/keepMapped", () => ({

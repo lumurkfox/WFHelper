@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { request, requestV2 } from "../../services/wfmClient";
 import { WfmApiError } from "../../services/wfmTypes";
 import { deleteRivenAuction } from "../../services/wfmRivenSearch";
+import { auctionChangeCount, closeContract } from "../../services/wfmContracts";
 
 vi.mock("../../services/wfmClient", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../services/wfmClient")>();
@@ -29,6 +30,28 @@ describe("deleteRivenAuction", () => {
     expect(requestMock).toHaveBeenCalledWith("PUT", "/auctions/entry/a1/close");
     expect(requestMock).toHaveBeenCalledTimes(1);
     expect(requestV2Mock).not.toHaveBeenCalled();
+  });
+
+  it("counts the removal as an auction change, even when the call fails", async () => {
+    const before = auctionChangeCount();
+    requestMock.mockResolvedValueOnce(null);
+    await deleteRivenAuction("a6");
+    expect(auctionChangeCount()).toBe(before + 1);
+
+    requestMock.mockRejectedValueOnce(apiError("WFMClient", "Not found", 404));
+    await deleteRivenAuction("a7");
+    expect(auctionChangeCount()).toBe(before + 2);
+  });
+
+  it("counts a close through the contracts route as an auction change", async () => {
+    const before = auctionChangeCount();
+    requestMock.mockResolvedValueOnce(null);
+    await closeContract("a8");
+    expect(auctionChangeCount()).toBe(before + 1);
+
+    requestMock.mockRejectedValueOnce(apiError("WFMClient", "Not found", 404));
+    await expect(closeContract("a9")).rejects.toThrow();
+    expect(auctionChangeCount()).toBe(before + 2);
   });
 
   it("encodes the auction id", async () => {

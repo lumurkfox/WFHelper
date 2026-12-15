@@ -26,8 +26,15 @@ export function handleConfirmedTrade(trade: ParsedLogTrade): void {
   void (async () => {
     // The in-game toast is what records history and raises the OS notification,
     // so with the toast switched off this path owns the desktop notification.
-    const notify = (status: TradeNotificationStatus, match?: TradeMatchPayload | null) => {
-      const payload = match ?? summarizeTrade(event);
+    const notify = (
+      status: TradeNotificationStatus,
+      match?: TradeMatchPayload | null,
+      leftOpen: string[] = [],
+    ) => {
+      const payload = {
+        ...(match ?? summarizeTrade(event)),
+        ...(leftOpen.length > 0 ? { leftOpen } : {}),
+      };
       if (isTradeNotificationOverlayEnabled(ctx.overlaySettings)) {
         tradeNotificationIpc.showTradeNotification(payload, status);
         return;
@@ -43,9 +50,9 @@ export function handleConfirmedTrade(trade: ParsedLogTrade): void {
     }
 
     try {
-      const matches = await tradeWfmMatcher.matchTradeToOrders(trade);
+      const { matches, leftOpen } = await tradeWfmMatcher.matchTradeToOrdersWithCoverage(trade);
       if (matches.length === 0) {
-        notify("no-match");
+        notify("no-match", null, leftOpen);
         return;
       }
 
@@ -54,7 +61,7 @@ export function handleConfirmedTrade(trade: ParsedLogTrade): void {
         if (await tradeWfmMatcher.closeMatchedOrder(match)) closed.push(match);
       }
       if (closed.length === 0) {
-        notify("close-failed", matches[0]);
+        notify("close-failed", matches[0], leftOpen);
         return;
       }
 
@@ -67,7 +74,7 @@ export function handleConfirmedTrade(trade: ParsedLogTrade): void {
         });
       }
 
-      notify("closed", summarizeMatches(closed, event.platChange));
+      notify("closed", summarizeMatches(closed, event.platChange), leftOpen);
     } catch (err) {
       // Not "no-match": nothing was compared, so the rep offer must not treat
       // this as proof the trade went through warframe.market.

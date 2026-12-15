@@ -29,6 +29,8 @@ type WfmTradeMatch = TradeMatchPayload;
 const _recentlyClosedOrders = new Map<string, number>();
 const CLOSE_DEDUP_MS = 30_000;
 const CONTRACT_PAGE_LIMIT = 100;
+// A hard stop so a paging bug on the WFM side cannot spin the fetch forever.
+const CONTRACT_PAGE_CAP = 10;
 
 function normalizeName(name: string): string {
   return normalizeForSearch(name.replace(/ Blueprint$/i, ""));
@@ -81,15 +83,29 @@ function cleanupRecentlyClosed(): void {
   }
 }
 
-export async function matchTradeToOrders(trade: ParsedTradeForMatching): Promise<WfmTradeMatch[]> {
-  return (await matchTradeToOrdersWithCoverage(trade)).matches;
+interface MatchCoverage {
+  /** Listings identified as the ones sold: safe to close. */
+  matches: WfmTradeMatch[];
+  /** Auctions that cannot be told apart but ask the same price: good for judging
+   *  the offer, never for closing. */
+  priceOnly: WfmTradeMatch[];
+  /** Whether the matches and price-only auctions cover every traded item. */
+  complete: boolean;
+  /** Riven items whose auctions were left open for the seller to close by hand. */
+  leftOpen: string[];
 }
 
-/** The matches, and whether they cover every traded item (for the price check). */
+/** The matches, what was left open, and whether they cover every traded item
+ *  (for the price check). */
 export async function matchTradeToOrdersWithCoverage(
   trade: ParsedTradeForMatching,
-): Promise<{ matches: WfmTradeMatch[]; complete: boolean }> {
-  const partial = (matches: WfmTradeMatch[]) => ({ matches, complete: false });
+): Promise<MatchCoverage> {
+  const partial = (matches: WfmTradeMatch[]) => ({
+    matches,
+    priceOnly: [],
+    complete: false,
+    leftOpen: [],
+  });
   if (!wfmSession.getToken()) {
     log.info("[Matcher] Skipping - not logged in to WFM");
     return partial([]);
@@ -124,6 +140,8 @@ export async function matchTradeToOrdersWithCoverage(
   // An auction that cannot be told from another of a different price has no price to judge.
   const covered = () => ({
     matches,
+    priceOnly: rivenResult.priceOnly,
+    leftOpen: rivenResult.leftOpen,
     complete: !rivenResult.unpriced && preparedItems.every((item) => item.remaining < 1),
   });
   // Auctions may already cover every item; the sell orders are then not needed.
@@ -241,48 +259,206 @@ export async function matchTradeToOrdersWithCoverage(
   return covered();
 }
 
+type Contract = Awaited<ReturnType<typeof wfmContracts.getMyContracts>>["contracts"][number];
+
+/** Every auction of the seller, following the pages. `complete` is false when a
+ *  later page failed, the cap was hit, or the list moved while it was read, so a
+ *  twin may be hiding or counted twice. */
+async function fetchMyContracts(): Promise<{ contracts: Contract[]; complete: boolean } | null> {
+  const byId = new Map<string, Contract>();
+  const incomplete = () => ({ contracts: [...byId.values()], complete: false });
+  // Closing, removing or creating an auction shifts every later one a page back.
+  const changesBefore = wfmContracts.auctionChangeCount();
+  const totals = new Set<number>();
+  for (let page = 1; page <= CONTRACT_PAGE_CAP; page++) {
+    let result: Awaited<ReturnType<typeof wfmContracts.getMyContracts>>;
+    try {
+      result = await wfmContracts.getMyContracts({ page, limit: CONTRACT_PAGE_LIMIT });
+    } catch (err) {
+      log.warn(`[Matcher] Failed to fetch riven auctions (page ${page}):`, String(err));
+      return page === 1 ? null : incomplete();
+    }
+    // A page that is not the one asked for would repeat or skip auctions.
+    if (page > 1 && result.page !== page) {
+      log.warn(`[Matcher] Asked for riven auction page ${page}, got ${result.page}`);
+      return incomplete();
+    }
+    if (typeof result.total === "number") totals.add(result.total);
+    const known = byId.size;
+    for (const contract of result.contracts) byId.set(contract.id, contract);
+    if (!result.hasMore) {
+      if (wfmContracts.auctionChangeCount() !== changesBefore) {
+        log.warn("[Matcher] An auction was closed or created while the list was read");
+        return incomplete();
+      }
+      // A total that disagrees with what was read means an auction was skipped
+      // or seen twice, or the list changed through some other client.
+      if (totals.size > 1 || (totals.size === 1 && !totals.has(byId.size))) {
+        log.warn(
+          `[Matcher] Riven auctions read ${byId.size}, the API reports ${[...totals].join("/")}`,
+        );
+        return incomplete();
+      }
+      return { contracts: [...byId.values()], complete: true };
+    }
+    if (byId.size === known) {
+      log.warn(`[Matcher] Riven auction page ${page} added nothing but claims more pages`);
+      return incomplete();
+    }
+  }
+  log.warn(`[Matcher] Riven auctions exceed ${CONTRACT_PAGE_CAP} pages`);
+  return incomplete();
+}
+
+/** The riven names of the items, once each. */
+function openNames(items: PreparedTradeItem[]): string[] {
+  return [...new Set(items.map((item) => item.parsed.baseName))];
+}
+
 async function matchRivenContracts(
   items: PreparedTradeItem[],
   trade: ParsedTradeForMatching,
-): Promise<{ matches: WfmTradeMatch[]; unpriced: boolean }> {
-  const none = { matches: [], unpriced: false };
+): Promise<{
+  matches: WfmTradeMatch[];
+  priceOnly: WfmTradeMatch[];
+  unpriced: boolean;
+  leftOpen: string[];
+}> {
+  const none = { matches: [], priceOnly: [], unpriced: false, leftOpen: [] };
   if (trade.type !== "sale") return none;
   const rivenItems = items.filter((item) => item.parsed.riven);
   if (rivenItems.length === 0) return none;
 
-  let contracts: Awaited<ReturnType<typeof wfmContracts.getMyContracts>>["contracts"];
-  try {
-    contracts = (await wfmContracts.getMyContracts({ limit: CONTRACT_PAGE_LIMIT })).contracts;
-  } catch (err) {
-    log.warn("[Matcher] Failed to fetch riven auctions:", String(err));
-    return none;
+  const fetched = await fetchMyContracts();
+  if (!fetched) return none;
+  if (!fetched.complete) {
+    // A twin on a page that could not be read would make any pick a guess, and
+    // its price could differ: neither close nor price on a partial view.
+    log.info("[Matcher] Riven auctions only partly read; not matching rivens");
+    return { ...none, unpriced: true, leftOpen: openNames(rivenItems) };
   }
+  const { contracts } = fetched;
 
   const matches: WfmTradeMatch[] = [];
+  const priceOnly: WfmTradeMatch[] = [];
+  let leftOpen: string[] = [];
   const usedAuctionIds = new Set<string>();
   let unpriced = false;
-  for (const item of rivenItems) {
-    const { baseName, riven } = item.parsed;
-    if (!riven) continue;
 
-    const weaponSlug = normalizeForSlug(riven.weapon);
-    const sameWeapon = contracts.filter(
+  const weaponContracts = (weaponSlug: string | null) =>
+    contracts.filter(
       (contract) =>
         !_recentlyClosedOrders.has(contract.id) &&
         !usedAuctionIds.has(contract.id) &&
         contract.weaponUrlName &&
         normalizeForSlug(contract.weaponUrlName) === weaponSlug,
     );
-    const suffixSlug = rivenSuffixKey(riven.suffix);
-    const exact = sameWeapon.filter(
+  const exactContracts = (sameWeapon: Contract[], suffixSlug: string | null) =>
+    sameWeapon.filter(
       (contract) => contract.rivenSuffix && rivenSuffixKey(contract.rivenSuffix) === suffixSlug,
     );
+
+  // Same-named auctions (same weapon and roll name) cannot be told apart from the
+  // log: the listed rank may be stale or set above the riven's own, so nothing
+  // else identifies the one sold. An auction of the weapon whose roll is unknown
+  // may be the one sold as well, so it counts beside them. They are settled
+  // together, before any item reserves an auction, so the order of items and
+  // auctions changes nothing.
+  interface TwinGroup {
+    weapon: string | null;
+    twins: Contract[];
+    exactCount: number;
+    unknownRoll: Contract[];
+    items: PreparedTradeItem[];
+  }
+  const twinsOf = (item: PreparedTradeItem) => {
+    const riven = item.parsed.riven;
+    if (!riven) return null;
+    const weapon = normalizeForSlug(riven.weapon);
+    const sameWeapon = weaponContracts(weapon);
+    const exact = exactContracts(sameWeapon, rivenSuffixKey(riven.suffix));
+    if (exact.length === 0) return null;
+    const unknownRoll = sameWeapon.filter(
+      (contract) => !rivenSuffixKey(contract.rivenSuffix ?? ""),
+    );
+    const twins = [...exact, ...unknownRoll];
+    return twins.length > 1 ? { weapon, twins, exactCount: exact.length, unknownRoll } : null;
+  };
+  const inTwinGroup = new Set<PreparedTradeItem>();
+  const twinGroups = new Map<string, TwinGroup>();
+  for (const item of rivenItems) {
+    const found = twinsOf(item);
+    if (!found || !item.parsed.riven) continue;
+    const key = `${found.weapon}|${rivenSuffixKey(item.parsed.riven.suffix)}`;
+    const group: TwinGroup = twinGroups.get(key) ?? { ...found, items: [] };
+    group.items.push(item);
+    inTwinGroup.add(item);
+    twinGroups.set(key, group);
+  }
+  const demandOf = (group: TwinGroup) =>
+    group.items.reduce((sum, item) => sum + Math.max(1, item.remaining), 0);
+  // Every roll of a weapon may fall back on the same unknown-roll auctions, so
+  // each group is checked alone and the weapon's groups together: two rolls
+  // cannot both claim the one unknown auction.
+  const unknownDemand = new Map<string | null, number>();
+  for (const group of twinGroups.values()) {
+    const excess = Math.max(0, demandOf(group) - group.exactCount);
+    unknownDemand.set(group.weapon, (unknownDemand.get(group.weapon) ?? 0) + excess);
+  }
+  for (const group of twinGroups.values()) {
+    const { twins, items: groupItems } = group;
+    // Priced or not, no auction of a twin group is closed.
+    leftOpen = [...leftOpen, ...openNames(groupItems)];
+    const [first] = [...twins].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const sameAsk = twins.every((contract) => contract.platinum === first.platinum);
+    // More units than auctions: some are not these auctions, so no price fits.
+    const oversold =
+      demandOf(group) > twins.length ||
+      (group.unknownRoll.length > 0 &&
+        (unknownDemand.get(group.weapon) ?? 0) > group.unknownRoll.length);
+    for (const item of groupItems) {
+      const { baseName } = item.parsed;
+      const units = item.remaining;
+      // Settled: the early return before the order lookup still happens.
+      item.remaining = 0;
+      if (!sameAsk || oversold) {
+        unpriced = true;
+        log.info(
+          oversold
+            ? `[Matcher] More "${baseName}" traded than auctions listed; not pricing it`
+            : `[Matcher] Several "${baseName}" auctions ask different prices; not pricing it`,
+        );
+        continue;
+      }
+      log.info(`[Matcher] Several "${baseName}" auctions ask the same price; not closing one`);
+      priceOnly.push({
+        kind: "contract",
+        orderId: first.id,
+        itemName: baseName,
+        itemUrlName: first.weaponUrlName,
+        itemThumb: first.itemThumb,
+        quantity: Math.max(1, units),
+        platinum: rivenItems.length === 1 ? trade.platChange || first.platinum : first.platinum,
+        askPlatinum: first.platinum,
+        partner: trade.partner,
+        type: trade.type,
+      });
+    }
+  }
+
+  for (const item of rivenItems) {
+    const { baseName, riven } = item.parsed;
+    if (!riven || inTwinGroup.has(item) || item.remaining < 1) continue;
+
+    const sameWeapon = weaponContracts(normalizeForSlug(riven.weapon));
+    const suffixSlug = rivenSuffixKey(riven.suffix);
+    const [exact] = exactContracts(sameWeapon, suffixSlug);
     // A sole auction of the weapon stands in only when its roll is unknown: a
     // known roll that differs is another riven.
     const [sole] = sameWeapon;
     const soleFits =
       sameWeapon.length === 1 && (!suffixSlug || !rivenSuffixKey(sole.rivenSuffix ?? ""));
-    const best = exact[0] || (soleFits ? sole : null);
+    const best = exact || (soleFits ? sole : null);
     if (!best) {
       log.info(
         `[Matcher] No riven auction matched "${baseName}" (${sameWeapon.length} for weapon)`,
@@ -290,12 +466,6 @@ async function matchRivenContracts(
       continue;
     }
 
-    // Same-named rivens at different prices cannot be told apart from the log.
-    const ambiguous = exact.some((contract) => contract.platinum !== best.platinum);
-    if (ambiguous) {
-      unpriced = true;
-      log.info(`[Matcher] Several "${baseName}" auctions ask different prices; not pricing it`);
-    }
     usedAuctionIds.add(best.id);
     item.remaining = Math.max(0, item.remaining - 1);
     matches.push({
@@ -306,12 +476,12 @@ async function matchRivenContracts(
       itemThumb: best.itemThumb,
       quantity: 1,
       platinum: rivenItems.length === 1 ? trade.platChange || best.platinum : best.platinum,
-      ...(ambiguous ? {} : { askPlatinum: best.platinum }),
+      askPlatinum: best.platinum,
       partner: trade.partner,
       type: trade.type,
     });
   }
-  return { matches, unpriced };
+  return { matches, priceOnly, unpriced, leftOpen: [...new Set(leftOpen)] };
 }
 
 interface SetMatchResult {

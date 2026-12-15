@@ -125,5 +125,7 @@ export function tradeNotificationBody(match: TradeMatchPayload): string {
   const priced = (match.type === "sale" || match.type === "purchase") && match.platinum > 0;
   const platinum = priced ? ` ${match.platinum}p` : "";
   const partner = match.partner ? ` with ${match.partner}` : "";
-  return `${quantity}${match.itemName}${platinum}${partner}`;
+  // English here by design: the Korean text lives with the main-process messages.
+  const leftOpen = match.leftOpen?.length ? ` · Close manually: ${match.leftOpen.join(", ")}` : "";
+  return `${quantity}${match.itemName}${platinum}${partner}${leftOpen}`;
 }

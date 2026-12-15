@@ -47,6 +47,17 @@ describe("Korean notification text", () => {
     });
   });
 
+  it("adds the riven left open to the desktop text, in English and in Korean", () => {
+    const open = { ...SALE, leftOpen: ["Rubico Visio-Critatis"] };
+    expect(tradeNotificationText("closed", open).body).toBe(
+      "Titania Prime Blueprint 10p with Buyer · Close manually: Rubico Visio-Critatis",
+    );
+    setOverlayLocale("ko");
+    expect(tradeNotificationText("closed", open).body).toBe(
+      "티타니아 프라임 설계도 10p · Buyer · 직접 마감하세요: Rubico Visio-Critatis",
+    );
+  });
+
   it("writes trade and whisper notifications in Korean for the Korean UI", () => {
     setOverlayLocale("ko");
     expect(tradeNotificationText("closed", SALE)).toEqual({

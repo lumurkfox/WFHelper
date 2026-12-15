@@ -195,6 +195,18 @@ body.layout-preview #notification {
   text-overflow: ellipsis;
 }
 
+#left-open-line {
+  margin-top: 3px;
+  padding-top: 3px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(251, 146, 60, 0.95);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 #rep-line {
   margin-top: 3px;
   padding-top: 3px;
@@ -204,6 +216,13 @@ body.layout-preview #notification {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Under the left-open line the two read as one footer, with a single rule. */
+#left-open-line:not([hidden]) + #rep-line {
+  margin-top: 0;
+  padding-top: 2px;
+  border-top: none;
 }
 
 #rep-line.offer {

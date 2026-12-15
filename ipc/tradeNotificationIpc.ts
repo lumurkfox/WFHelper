@@ -37,7 +37,8 @@ import { app, BrowserWindow, screen } from "electron";
 
 const SCALE = 1.5;
 const WIN_W = 370 * SCALE;
-const WIN_H = 104 * SCALE;
+// Tall enough for the status, item, price rows plus the left-open and rep lines.
+const WIN_H = 120 * SCALE;
 const MARGIN = 16;
 const NOTIFICATION_FILE = path.join(app.getAppPath(), "renderer", "trade-notification.html");
 

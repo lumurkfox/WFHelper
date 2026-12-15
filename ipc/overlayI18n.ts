@@ -103,6 +103,7 @@ const OVERLAY_MESSAGE_KEYS = [
   "overlay.riven.waitingForScan",
   "overlay.riven.weaponMissing",
   "overlay.trade.closingFailed",
+  "overlay.trade.leftOpen",
   "overlay.trade.listingClosed",
   "overlay.trade.noListingMatched",
   "overlay.trade.priceLow",

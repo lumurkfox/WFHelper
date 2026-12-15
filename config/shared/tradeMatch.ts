@@ -17,6 +17,8 @@ export interface TradeMatchPayload {
   type: TradeType;
   /** "price-low" only: what the matched listings ask in total. */
   listedPlatinum?: number;
+  /** Rivens of the trade whose auctions stayed open and need closing by hand. */
+  leftOpen?: string[];
 }
 
 /** Listing closed, nothing matched, close rejected, lookup threw, or never checked. */
