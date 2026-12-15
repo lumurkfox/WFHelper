@@ -188,18 +188,62 @@ describe("unrecognised auction pages", () => {
     client.request.mockImplementation(async () => ({ payload: { unexpected: true } }));
   });
 
-  it("reads an unrecognised first page as an empty list", async () => {
+  it("refuses an unrecognised first page instead of reading it as no auctions", async () => {
     const { contracts } = await signedInAs("Trade Partner");
 
-    await expect(contracts.getMyContracts()).resolves.toMatchObject({
-      contracts: [],
-      hasMore: false,
-    });
+    await expect(contracts.getMyContracts()).rejects.toThrow(/unrecognised contracts response/i);
   });
 
   it("refuses an unrecognised later page instead of calling it the end of the list", async () => {
     const { contracts } = await signedInAs("Trade Partner");
 
-    await expect(contracts.getMyContracts({ page: 2 })).rejects.toThrow(/page 2/);
+    await expect(contracts.getMyContracts({ page: 2 })).rejects.toThrow(
+      /unrecognised contracts response/i,
+    );
+  });
+});
+
+describe("contracts response shape", () => {
+  it("fails when no route returns a recognisable envelope", async () => {
+    client.request.mockImplementation(async () => ({ payload: { unexpected: true } }));
+    meSlug = "trade-partner";
+    const { session, contracts } = await signedInAs("Trade Partner");
+    await session.getPublicStatus();
+
+    await expect(contracts.getMyContracts()).rejects.toThrow(/unrecognised contracts response/i);
+  });
+
+  it("moves past a route with an unrecognised envelope to the next one", async () => {
+    client.request.mockImplementation(async (_method: string, requestPath: string) =>
+      requestPath.startsWith("/profile/auctions")
+        ? { payload: { unexpected: true } }
+        : { payload: { auctions: [{ id: "a1" }], current_page: 1, last_page: 1 } },
+    );
+    meSlug = "trade-partner";
+    const { session, contracts } = await signedInAs("Trade Partner");
+    await session.getPublicStatus();
+
+    const result = await contracts.getMyContracts();
+
+    expect(result.contracts.map((contract) => contract.id)).toEqual(["a1"]);
+    expect(v1Paths()).toEqual([
+      "/profile/auctions?limit=40",
+      "/profile/trade-partner/auctions?limit=40",
+    ]);
+  });
+
+  it("returns zero contracts for a recognised empty collection", async () => {
+    client.request.mockImplementation(async () => ({
+      payload: { auctions: [], current_page: 1, last_page: 1 },
+    }));
+    const { contracts } = await signedInAs("Trade Partner");
+
+    await expect(contracts.getMyContracts()).resolves.toEqual({
+      contracts: [],
+      page: 1,
+      totalPages: 1,
+      total: null,
+      hasMore: false,
+    });
   });
 });

@@ -10,10 +10,15 @@
   import { compareSharedFilterSort, matchesSharedFilters } from "../lib/filters.js";
   import { attrGradeColor, gradeColor } from "../lib/rivenGradeColors.js";
   import { rivenDissolveHint } from "../lib/rivens/dissolve.js";
-  import { matchRivenListings, rivenNameSuffix } from "../lib/marketContract.js";
+  import {
+    matchRivenListings,
+    rivenNameSuffix,
+    unresolvedListedRivens,
+  } from "../lib/marketContract.js";
   import {
     ensureRivenContractsLoaded,
     invalidateRivenContractsRefresh,
+    rivenListingsComplete,
   } from "../lib/marketContractsSync.js";
   import { rivenChatTag, rivenWtsLine } from "../lib/rivenChatTag.js";
   import { groupVeiledRivens } from "../lib/veiledRivenGroups.js";
@@ -29,7 +34,7 @@
   import { inventoryData, itemDb, rivenStatNames } from "../stores/data.js";
   import { sharedFilters } from "../stores/filters.js";
   import { rivenCardSize } from "../stores/rivenCardSize.js";
-  import { marketContracts } from "../stores/market.js";
+  import { marketContracts, marketSession } from "../stores/market.js";
   import { addToast } from "../stores/toasts.js";
   import { readStorage, writeStorage } from "../lib/persistence.js";
   import { tr } from "../lib/i18n.js";
@@ -43,6 +48,7 @@
 
   type RivenSortKey = "name" | "disposition" | "rerolls" | "grade" | "attr_grade";
   type RivenViewTab = "unveiled" | "veiled" | "finder";
+  type RivenListedFilter = "all" | "listed" | "unlisted";
 
   const VIEW_TAB_KEY = "wf_rivens_tab";
 
@@ -58,6 +64,9 @@
   let typeFilter = $state("all");
   let gradeFilter = $state("all");
   let attrGradeFilter = $state("all");
+  // Remembered while the listings are unavailable, so the choice applies again
+  // once they load; the select shows "all" meanwhile, as the grid is unfiltered.
+  let listedFilter = $state<RivenListedFilter>("all");
   let selectedRiven = $state<DecodedRiven | null>(null);
   let viewTab = $state<RivenViewTab>(restoreViewTab());
   let listingsRefreshing = $state(false);
@@ -84,6 +93,16 @@
       value,
       label: value === "all" ? $tr("common.all") : $tr(RIVEN_ATTR_GRADE_KEYS[value]),
     })),
+  );
+  const LISTED_OPTIONS: Array<{ value: RivenListedFilter; label: string }> = $derived([
+    { value: "all", label: $tr("common.all") },
+    { value: "listed", label: $tr("rivens.filter.listed") },
+    { value: "unlisted", label: $tr("rivens.filter.unlisted") },
+  ]);
+  // Signed out, or before the whole auction list has loaded, a riven cannot be
+  // told apart from an unlisted one, so the filter would only mislead.
+  const listingFilterAvailable = $derived(
+    $marketSession.loggedIn && $rivenListingsComplete && !$marketContracts.hasMore,
   );
   const VIEW_TABS = $derived([
     { key: "unveiled", label: $tr("rivens.tab.unveiled") },
@@ -134,6 +153,16 @@
     if (attrGradeFilter !== "all") {
       list = list.filter((r) => r.attributeGrade === attrGradeFilter);
     }
+    if (listingFilterAvailable && listedFilter !== "all") {
+      const wantListed = listedFilter === "listed";
+      // A copy the matcher could not pin to an auction may be listed, so it is
+      // never offered as safe to list.
+      list = list.filter((r) =>
+        wantListed
+          ? listingByRiven.has(r.itemId)
+          : !listingByRiven.has(r.itemId) && !unresolvedListings.has(r.itemId),
+      );
+    }
     list = [...list].sort((a, b) =>
       compareSharedFilterSort(filterableRiven(a), filterableRiven(b), $rivenFilters),
     );
@@ -148,6 +177,7 @@
   );
 
   const listingByRiven = $derived(matchRivenListings(rivens, $marketContracts.contracts));
+  const unresolvedListings = $derived(unresolvedListedRivens(rivens, $marketContracts.contracts));
 
   // The buyout is what a buyer can take.
   function listingPlatinum(contract: WfmContract): number {
@@ -440,6 +470,30 @@
           data-riven-attr-grade-select
         >
           {#each ATTR_GRADE_OPTIONS as option (option.value)}
+            <option value={option.value}>{option.label}</option>
+          {/each}
+        </select>
+      </label>
+
+      <label
+        class="flex shrink-0 items-center gap-1.5"
+        class:opacity-60={!listingFilterAvailable}
+        title={listingFilterAvailable
+          ? $tr("rivens.filter.listing")
+          : $marketSession.loggedIn
+            ? $tr("rivens.filter.listingUnavailable")
+            : $tr("rivens.filter.listingSignedOut")}
+        data-riven-listed-filter
+      >
+        <span class="text-xs text-text-muted">{$tr("rivens.filter.listing")}</span>
+        <select
+          class="shared-filter-select min-w-24"
+          value={listingFilterAvailable ? listedFilter : "all"}
+          onchange={(event) => (listedFilter = event.currentTarget.value as RivenListedFilter)}
+          disabled={!listingFilterAvailable}
+          data-riven-listed-select
+        >
+          {#each LISTED_OPTIONS as option (option.value)}
             <option value={option.value}>{option.label}</option>
           {/each}
         </select>
