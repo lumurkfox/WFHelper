@@ -68,6 +68,10 @@ const ALLOWED_TWINS = new Set([
   "mods.rarity.common",
   "mods.rarity.uncommon",
   "mods.rarity.rare",
+  // Riven listing filter: a filter label and state, worded apart from the market
+  // badge and the workbench heading in Spanish, Korean and Chinese.
+  "rivens.filter.listing",
+  "rivens.filter.unlisted",
 ]);
 
 function sourceFiles(dir: string, out: string[] = []): string[] {

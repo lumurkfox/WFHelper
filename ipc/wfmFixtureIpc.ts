@@ -187,6 +187,8 @@ export function registerWfmFixtures(): boolean {
   });
   handleAuthorized(WFM_GET_CONTRACTS, assertMainRendererSender, async () => {
     syncFixtureFromDisk();
+    // The live route fails the same way once the account is gone.
+    if (!session.loggedIn) return { error: "Not logged in to Warframe.market." };
     return {
       contracts: orders.contracts.map((entry) => ({ ...entry })),
       page: 1,

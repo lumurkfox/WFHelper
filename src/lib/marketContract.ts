@@ -245,19 +245,16 @@ function candidateRivens(
   return pool;
 }
 
-/**
- * Maps each owned riven to the auction listing it, taking only forced pairs. An
- * unmarked riven costs a badge; a wrong mark can remove the wrong listing.
- */
-export function matchRivenListings<C extends ListedContract>(
+function resolveRivenListings<C extends ListedContract>(
   rivens: readonly ListedRiven[],
   contracts: readonly C[],
-): Map<string, C> {
+): { matched: Map<string, C>; candidateIds: Set<string> } {
   const matched = new Map<string, C>();
   const claimed = new Set<string>();
   const open = contracts
     .map((contract) => ({ contract, candidates: candidateRivens(contract, rivens), done: false }))
     .filter((entry) => entry.candidates.length > 0);
+  const candidateIds = new Set(open.flatMap((entry) => entry.candidates.map((r) => r.itemId)));
 
   const claim = (riven: ListedRiven, contract: C): void => {
     claimed.add(riven.itemId);
@@ -317,7 +314,41 @@ export function matchRivenListings<C extends ListedContract>(
     group.rivens.forEach((riven, index) => claim(riven, group.entries[index].contract));
   }
 
-  return matched;
+  return { matched, candidateIds };
+}
+
+/**
+ * Maps each owned riven to the auction listing it, taking only forced pairs. An
+ * unmarked riven costs a badge; a wrong mark can remove the wrong listing.
+ */
+export function matchRivenListings<C extends ListedContract>(
+  rivens: readonly ListedRiven[],
+  contracts: readonly C[],
+): Map<string, C> {
+  return resolveRivenListings(rivens, contracts).matched;
+}
+
+/**
+ * The rivens some auction may belong to but matchRivenListings left unmarked,
+ * such as identical copies with fewer auctions than copies. They may be listed.
+ */
+export function unresolvedListedRivens(
+  rivens: readonly ListedRiven[],
+  contracts: readonly ListedContract[],
+): Set<string> {
+  const { matched, candidateIds } = resolveRivenListings(rivens, contracts);
+  // An auction with neither a suffix nor stats has nothing to match a riven by,
+  // so it narrows to nothing; yet it still names a weapon, and any copy of that
+  // weapon may be the listed one. matchRivenListings stays out of it: a guess
+  // there would put a badge on the wrong riven.
+  for (const contract of contracts) {
+    const slug = normalizeWfmSlugKey(contract.weaponUrlName);
+    if (!slug || foldName(contract.rivenSuffix ?? "") || contract.stats.length > 0) continue;
+    for (const riven of rivens) {
+      if (sameWeapon(slug, riven.weaponName ?? "")) candidateIds.add(riven.itemId);
+    }
+  }
+  return new Set([...candidateIds].filter((id) => !matched.has(id)));
 }
 
 const slugLabelCache = new WeakMap<Readonly<Record<string, string>>, Map<string, string>>();

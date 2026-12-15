@@ -401,10 +401,13 @@ export async function getMyContracts({
     try {
       const data = await invokeCandidate(candidate.api, path);
       const extracted = extractContracts(data);
-      // A first page that reads as empty is an account with no auctions; a later
-      // page that does is a truncated list, which a caller must not take as the end.
-      if (!extracted.recognised && safePage > 1) {
-        throw new Error(`Unrecognised contracts response for page ${safePage}.`);
+      // An unrecognised body must not read as an empty, complete list: a caller
+      // would then call every riven unlisted. Treat it as this route failing so
+      // the next one still gets its turn.
+      if (!extracted.recognised) {
+        lastError = new Error(`Unrecognised contracts response from ${candidate.name}.`);
+        log.warn(`[WFMContracts] ${candidate.api.toUpperCase()} ${path} returned an unknown shape`);
+        continue;
       }
       const contracts = extracted.rows
         .map(normalizeContract)
