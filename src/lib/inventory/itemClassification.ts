@@ -334,11 +334,41 @@ export function isMarketListedMissionKey(internalName: string, marketListed: boo
 /** A mod or arcane the catalog lists under its own game reference is tradable.
  *  The bundled item data has no entry at all for a freshly added one and calls
  *  158 listed mods untradable outright, so the listing is the better authority. */
-export function isCatalogListedRankedItem(
+function isCatalogListedRankedItem(
   group: string | null | undefined,
   marketListed: boolean,
 ): boolean {
   return marketListed && isRankedGroup(group);
+}
+
+/** DE's crafted-item recipes live under Types/Recipes, tradable parts and crafted components alike. */
+export function isRecipePath(internalName: string): boolean {
+  return /\/Types\/Recipes\//i.test(internalName);
+}
+
+/**
+ * Whether the item is sellable stock. For recipe paths the catalog is the authority:
+ * warframe.market lists the exact uniqueName it trades (frame parts only as
+ * ...Blueprint, weapon parts bare), so a crafted ...Component never shows as sellable.
+ * Without a loaded catalog, or off the recipe paths, the item data decides.
+ */
+export function isCatalogTradable(args: {
+  internalName: string;
+  group: string | null | undefined;
+  /** warframe.market lists the item under this game reference. */
+  marketListed: boolean;
+  /** The catalog has loaded; an empty one says nothing about any item. */
+  catalogLoaded: boolean;
+  /** The item data's own verdict, used wherever the catalog has no say. */
+  fallback: boolean;
+}): boolean {
+  const { internalName, group, marketListed, catalogLoaded, fallback } = args;
+  if (isRecipePath(internalName)) return catalogLoaded ? marketListed : fallback;
+  return (
+    isMarketListedMissionKey(internalName, marketListed) ||
+    isCatalogListedRankedItem(group, marketListed) ||
+    fallback
+  );
 }
 
 export function shouldHide(

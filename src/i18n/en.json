@@ -2554,6 +2554,8 @@
   "syndicates.searchOfferings": "Search offerings",
   "syndicates.noRank": "No rank needed",
   "syndicates.hideOwned": "Hide owned",
+  "syndicates.sort.platPerStanding": "Plat / standing",
+  "syndicates.platPerStanding": "{value}p / 1k standing",
   "syndicates.reachRank": "Reach Rank {level}",
   "syndicates.noMatch": "No offerings match “{query}”",
   "syndicates.noFilterMatch": "No offerings match these filters",

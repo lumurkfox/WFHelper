@@ -17,8 +17,9 @@ import {
   deriveGroup,
   inferCategory,
   isFocusUpgrade,
-  isCatalogListedRankedItem,
+  isCatalogTradable,
   isMarketListedMissionKey,
+  isRecipePath,
   canonicalBuildPartName,
   isResourceItem,
 } from "./inventory/itemClassification.js";
@@ -90,7 +91,7 @@ export function parseInventory(
     let group = deriveGroup(sourceKey, internalName, dbEntry, resolved);
     // With the catalog loaded, an unlisted recipe row is a crafted component nobody
     // can sell, and a display-name collision would still price it in the parts tab.
-    const recipePath = /\/Types\/Recipes\//i.test(internalName);
+    const recipePath = isRecipePath(internalName);
     if (group === "all_parts" && recipePath && marketGameRefs.size > 0 && !marketListed) {
       group = "misc";
     }
@@ -161,16 +162,13 @@ export function parseInventory(
       ? `${internalName}#b${instanceId ?? modular.partNames.join("|")}`
       : toRankedInstanceKey(internalName, group, rank, maxRank);
 
-    // For recipe paths the catalog is the authority: WFM lists the exact uniqueName
-    // it trades (frame parts only as ...Blueprint, weapon parts bare), so a crafted
-    // ...Component never shows as sellable.
-    const catalogTradable = recipePath
-      ? marketGameRefs.size > 0
-        ? marketListed
-        : (dbEntry.tradable ?? resolved.isPrime ?? false)
-      : isMarketListedMissionKey(internalName, marketListed) ||
-        isCatalogListedRankedItem(group, marketListed) ||
-        (dbEntry.tradable ?? resolved.isPrime ?? false);
+    const catalogTradable = isCatalogTradable({
+      internalName,
+      group,
+      marketListed,
+      catalogLoaded: marketGameRefs.size > 0,
+      fallback: dbEntry.tradable ?? resolved.isPrime ?? false,
+    });
 
     const rawXp = Number(entry.XP || 0);
     if (

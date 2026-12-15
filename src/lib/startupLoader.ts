@@ -34,6 +34,10 @@ const WFM_ITEMS_RETRY_MAX_MS = 300_000;
 /** Becomes true after startup attempts to restore the persisted price cache. */
 export const startupPriceCacheReady = writable(false);
 
+/** Becomes true once the first market catalog load has finished, whether or not it
+    brought items; the catalog can still arrive later through the retry. */
+export const wfmItemsLoadAttempted = writable(false);
+
 let itemDbPull: Promise<void> | null = null;
 let lastSavedHotset: string | null = null;
 
@@ -115,6 +119,7 @@ export function initStartup(options: StartupOptions = {}): StartupHandle {
   };
 
   startupPriceCacheReady.set(false);
+  wfmItemsLoadAttempted.set(false);
 
   // Before any view mounts: a lazily mounted view reads these stores on its
   // first paint and would otherwise show defaults for the user's saved settings.
@@ -218,6 +223,8 @@ export function initStartup(options: StartupOptions = {}): StartupHandle {
       } catch (e) {
         log.error("[Startup] getWfmItems failed:", e);
         scheduleWfmItemsRetry(WFM_ITEMS_RETRY_BASE_MS);
+      } finally {
+        if (!disposed) wfmItemsLoadAttempted.set(true);
       }
     })();
 

@@ -9,11 +9,26 @@
   import { buildWikiUrl } from "../../lib/wikiUrl.js";
   import { buildParsedItemFromDb } from "../../lib/parsedItemFromDb.js";
   import { isOwned, OFFERING_CATEGORY_LABELS } from "../../lib/syndicates/detail.js";
+  import { formatPerThousand, type OfferingValue } from "../../lib/syndicates/offeringValue.js";
   import { componentOwnership, itemDb, usableInventory } from "../../stores/data.js";
   import { activeItem } from "../../stores/modals.js";
   import ItemImage from "../ItemImage.svelte";
+  import MarketMetricStrip from "../MarketMetricStrip.svelte";
 
-  let { item }: { item: SyndicateOffering | SyndicateVendorItem } = $props();
+  let {
+    item,
+    value,
+    showRank = false,
+    locked = false,
+  }: {
+    item: SyndicateOffering | SyndicateVendorItem;
+    /** Market value of what the row sells; absent for items nobody trades. */
+    value?: OfferingValue | undefined;
+    /** Name the required rank on the row, for lists that are not grouped by rank. */
+    showRank?: boolean;
+    /** The player has not reached the required rank. */
+    locked?: boolean;
+  } = $props();
   const path = $derived(storeItemPath(item.itemType || item.storeItem));
   const entry = $derived($itemDb[path]);
   const owned = $derived(isOwned($usableInventory, item));
@@ -39,9 +54,11 @@
 <button
   type="button"
   data-offering={item.itemType}
+  data-locked={locked || undefined}
   onclick={open}
   title={entry ? undefined : $tr("wiki.openOnWikiTitle")}
   class="grid w-full cursor-pointer grid-cols-[40px_minmax(0,1fr)_11rem] items-center gap-3 rounded-[var(--radius-md)] border border-border-subtle bg-bg-surface p-2 text-left text-sm text-text-primary hover:border-accent"
+  class:opacity-70={locked}
 >
   <span class="flex size-10 items-center justify-center" aria-hidden="true">
     {#if item.iconUrl}
@@ -86,6 +103,13 @@
             >{$tr("syndicates.purchaseLimit", { count: item.purchaseLimit })}</span
           >{/if}
       {/if}
+      {#if showRank && "category" in item && item.requiredRank !== null}<span
+          data-offering-rank-required
+          class={locked ? "text-warning" : undefined}
+          >{locked
+            ? $tr("syndicates.reachRank", { level: item.requiredRank })
+            : $tr("browse.rankValue", { value: item.requiredRank })}</span
+        >{/if}
       {#if owned}<span data-owned class="rounded-full border border-success px-2 text-success"
           >{$tr("common.owned")}</span
         >{/if}
@@ -116,6 +140,25 @@
       </span>
     {:else if "creditsCost" in item && standing <= 0}
       <span>{$tr("syndicates.freeOffering")}</span>
+    {/if}
+    {#if value}
+      <span data-offering-value class="flex flex-col items-end">
+        <MarketMetricStrip
+          platinum={value.plat === null ? null : value.plat.toLocaleString($locale)}
+          state={value.loading ? "loading" : "no-data"}
+          showDucats={false}
+          size="compact"
+          justify="end"
+          wrap={false}
+        />
+        {#if value.perThousand !== null}
+          <span data-offering-per-standing class="text-xs text-text-secondary"
+            >{$tr("syndicates.platPerStanding", {
+              value: formatPerThousand(value.perThousand, $locale),
+            })}</span
+          >
+        {/if}
+      </span>
     {/if}
   </span>
 </button>

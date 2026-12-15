@@ -2534,6 +2534,8 @@
   "syndicates.searchOfferings": "Angebote durchsuchen",
   "syndicates.noRank": "Kein Rang erforderlich",
   "syndicates.hideOwned": "Bereits im Besitz ausblenden",
+  "syndicates.sort.platPerStanding": "Plat / Ansehen",
+  "syndicates.platPerStanding": "{value}p / 1k Ansehen",
   "syndicates.reachRank": "Rang {level} erreichen",
   "syndicates.noMatch": "Keine Angebote für „{query}“",
   "syndicates.noFilterMatch": "Keine Angebote für diese Filter",

@@ -2533,6 +2533,8 @@
   "syndicates.searchOfferings": "搜索供品",
   "syndicates.noRank": "无等级要求",
   "syndicates.hideOwned": "隐藏已拥有的物品",
+  "syndicates.sort.platPerStanding": "白金 / 声望",
+  "syndicates.platPerStanding": "{value}p / 1k 声望",
   "syndicates.reachRank": "达到等级 {level}",
   "syndicates.noMatch": "没有与“{query}”匹配的供品",
   "syndicates.noFilterMatch": "没有符合筛选条件的供品",

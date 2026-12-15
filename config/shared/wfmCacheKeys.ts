@@ -2,6 +2,18 @@ export function rendererPriceCacheKey(slug: string, rank: number | null): string
   return rank == null ? slug : `${slug}:rank-v3:r${rank}`;
 }
 
+/**
+ * What a purchase or an unranked reward delivers: the rank-0 listing, else the bare
+ * slug. The backend snapshot stores a ranked slug's rank-0 price under the bare slug
+ * too, so a snapshot without the rank-0 key still carries it.
+ */
+export function rankZeroOrBarePrice(
+  slug: string,
+  priceOf: (cacheKey: string) => number | null,
+): number | null {
+  return priceOf(rendererPriceCacheKey(slug, 0)) ?? priceOf(rendererPriceCacheKey(slug, null));
+}
+
 export function rendererOrderSummaryCacheKey(slug: string, rank: number | null): string | null {
   return rank == null ? null : `${slug}:r${rank}`;
 }

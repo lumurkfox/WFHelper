@@ -15,6 +15,7 @@ import {
   shouldHide,
   inferCategory,
   deriveGroup,
+  isCatalogTradable,
 } from "../../../../src/lib/inventory/itemClassification.js";
 import type { ResolvedItem } from "../../../../src/lib/inventory/itemClassification.js";
 import type { ItemDbEntry } from "../../../../src/types/inventory.js";
@@ -516,5 +517,40 @@ describe("deriveGroup", () => {
         resolved("Fish A"),
       ),
     ).toBe("misc");
+  });
+});
+
+describe("isCatalogTradable", () => {
+  const part = "/Lotus/Types/Recipes/Weapons/WeaponParts/ArchSwordShieldAegis";
+  const frame = "/Lotus/Types/Recipes/WarframeRecipes/ExampleComponent";
+  const base = { group: "all_parts", catalogLoaded: true, marketListed: false, fallback: false };
+
+  it("lets a loaded catalog decide for recipe paths, whatever the item data says", () => {
+    expect(isCatalogTradable({ ...base, internalName: part, marketListed: true })).toBe(true);
+    expect(isCatalogTradable({ ...base, internalName: frame, fallback: true })).toBe(false);
+  });
+
+  it("falls back to the item data for recipe paths while the catalog is empty", () => {
+    expect(
+      isCatalogTradable({ ...base, internalName: part, catalogLoaded: false, fallback: true }),
+    ).toBe(true);
+    expect(isCatalogTradable({ ...base, internalName: part, catalogLoaded: false })).toBe(false);
+  });
+
+  it("trusts a catalog listing for mods, arcanes and mission keys, and the item data elsewhere", () => {
+    const other = "/Lotus/Types/Items/MiscItems/Gallium";
+    expect(
+      isCatalogTradable({ ...base, internalName: other, group: "mods", marketListed: true }),
+    ).toBe(true);
+    expect(isCatalogTradable({ ...base, internalName: other, marketListed: true })).toBe(false);
+    expect(
+      isCatalogTradable({
+        ...base,
+        internalName: "/Lotus/Types/Keys/ExampleKey",
+        group: "misc",
+        marketListed: true,
+      }),
+    ).toBe(true);
+    expect(isCatalogTradable({ ...base, internalName: other, fallback: true })).toBe(true);
   });
 });

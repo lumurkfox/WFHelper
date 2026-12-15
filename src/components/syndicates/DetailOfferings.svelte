@@ -11,9 +11,20 @@
     OFFERING_CATEGORY_LABELS,
     offeringTypeCounts,
   } from "../../lib/syndicates/detail.js";
+  import {
+    isOfferingLocked,
+    offeringKey,
+    offeringMarketItems,
+    offeringValues,
+    sortOfferingsByValue,
+    type OfferingSort,
+  } from "../../lib/syndicates/offeringValue.js";
   import type { SyndicateCard } from "../../lib/syndicates/overview.js";
-  import { usableInventory } from "../../stores/data.js";
+  import { itemDb, usableInventory, wfmItems } from "../../stores/data.js";
+  import { offeringPriceSource } from "../../stores/offeringPrices.js";
+  import { syndicateOfferingSort } from "../../stores/syndicateOfferingSort.js";
   import SearchBox from "../SearchBox.svelte";
+  import SegmentedControl from "../SegmentedControl.svelte";
   import OfferingRow from "./OfferingRow.svelte";
 
   let { entry, card }: { entry: SyndicateWikiEntry; card: SyndicateCard } = $props();
@@ -46,6 +57,26 @@
     }),
   );
   const groups = $derived(groupOfferingsByRank(filtered, entry.ranks, playerRank, $locale));
+
+  // Values come from the renderer's price cache only: nothing here asks the market.
+  const marketRows = $derived(offeringMarketItems(entry.offerings, $itemDb, $wfmItems));
+  const values = $derived(offeringValues(entry.offerings, marketRows, $offeringPriceSource));
+  const sortOptions = $derived([
+    { value: "rank" as const, label: $tr("common.rank") },
+    { value: "plat" as const, label: $tr("common.platinum") },
+    { value: "platPerStanding" as const, label: $tr("syndicates.sort.platPerStanding") },
+  ]);
+  const byValue = $derived(
+    $syndicateOfferingSort === "rank"
+      ? []
+      : sortOfferingsByValue(
+          filtered,
+          $syndicateOfferingSort,
+          (item) => values.get(offeringKey(item)),
+          (item) => item.requiredRank,
+        ),
+  );
+  const hasLadder = $derived(entry.ranks.length > 0);
 
   function clear() {
     query = "";
@@ -100,7 +131,7 @@
       </label>
     {/if}
   </div>
-  <div class="flex flex-wrap gap-1">
+  <div class="flex flex-wrap items-center gap-1">
     <button
       type="button"
       data-offerings-type="all"
@@ -119,60 +150,95 @@
         </button>
       {/if}
     {/each}
+    <div
+      data-offerings-sort
+      class="ml-auto flex items-center gap-2 pl-2 text-xs text-text-secondary"
+      role="group"
+      aria-label={$tr("common.sort")}
+    >
+      {$tr("common.sort")}
+      <SegmentedControl
+        value={$syndicateOfferingSort}
+        options={sortOptions}
+        onChange={(value: OfferingSort) => syndicateOfferingSort.set(value)}
+      />
+    </div>
   </div>
 
-  {#each groups as group}
-    <section
-      data-offerings-group={group.rank ?? "none"}
-      data-locked={group.locked || undefined}
-      class="grid gap-2"
-    >
-      {#if entry.ranks.length}
-        <h3 class="m-0 flex items-center gap-3 text-sm font-semibold text-text-heading">
-          {#if group.rank === null}
-            {$tr("syndicates.noRank")}
-          {:else}
-            {group.title
-              ? $tr("syndicates.rankTitle", { level: group.rank, title: group.title })
-              : $tr("browse.rankValue", { value: group.rank })}
-            {#if group.locked}
-              <span class="flex items-center gap-1 text-xs text-text-secondary">
-                <svg
-                  aria-hidden="true"
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <rect x="5" y="10" width="14" height="11" rx="2" /><path
-                    d="M8 10V7a4 4 0 0 1 8 0v3"
-                  />
-                </svg>
-                {$tr("syndicates.reachRank", { level: group.rank })}
-              </span>
-            {/if}
-          {/if}
-        </h3>
-      {/if}
-      <div
-        class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,24rem),1fr))] gap-2"
-        class:opacity-70={group.locked}
-      >
-        {#each group.items as item}
-          <OfferingRow {item} />
-        {/each}
-      </div>
-    </section>
-  {:else}
+  {#snippet empty()}
     <div data-offerings-empty class="flex items-center gap-3 py-4 text-sm text-text-secondary">
       {query.trim()
         ? $tr("syndicates.noMatch", { query: query.trim() })
         : $tr("syndicates.noFilterMatch")}
       <button type="button" data-offerings-clear onclick={clear}>{$tr("syndicates.clear")}</button>
     </div>
-  {/each}
+  {/snippet}
+
+  {#if $syndicateOfferingSort === "rank"}
+    {#each groups as group}
+      <section
+        data-offerings-group={group.rank ?? "none"}
+        data-locked={group.locked || undefined}
+        class="grid gap-2"
+      >
+        {#if entry.ranks.length}
+          <h3 class="m-0 flex items-center gap-3 text-sm font-semibold text-text-heading">
+            {#if group.rank === null}
+              {$tr("syndicates.noRank")}
+            {:else}
+              {group.title
+                ? $tr("syndicates.rankTitle", { level: group.rank, title: group.title })
+                : $tr("browse.rankValue", { value: group.rank })}
+              {#if group.locked}
+                <span class="flex items-center gap-1 text-xs text-text-secondary">
+                  <svg
+                    aria-hidden="true"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                  >
+                    <rect x="5" y="10" width="14" height="11" rx="2" /><path
+                      d="M8 10V7a4 4 0 0 1 8 0v3"
+                    />
+                  </svg>
+                  {$tr("syndicates.reachRank", { level: group.rank })}
+                </span>
+              {/if}
+            {/if}
+          </h3>
+        {/if}
+        <div
+          class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,24rem),1fr))] gap-2"
+          class:opacity-70={group.locked}
+        >
+          {#each group.items as item}
+            <OfferingRow {item} value={values.get(offeringKey(item))} />
+          {/each}
+        </div>
+      </section>
+    {:else}
+      {@render empty()}
+    {/each}
+  {:else if byValue.length}
+    <div
+      data-offerings-sorted={$syndicateOfferingSort}
+      class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,24rem),1fr))] gap-2"
+    >
+      {#each byValue as item}
+        <OfferingRow
+          {item}
+          value={values.get(offeringKey(item))}
+          showRank={hasLadder}
+          locked={isOfferingLocked(item.requiredRank, hasLadder, playerRank)}
+        />
+      {/each}
+    </div>
+  {:else}
+    {@render empty()}
+  {/if}
 </div>
 
 <style>

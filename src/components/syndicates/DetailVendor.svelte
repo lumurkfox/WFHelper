@@ -11,7 +11,13 @@
     vendorGroupTiming,
     vendorsFor,
   } from "../../lib/syndicates/detail.js";
-  import { inventoryData } from "../../stores/data.js";
+  import {
+    offeringKey,
+    offeringMarketItems,
+    offeringValues,
+  } from "../../lib/syndicates/offeringValue.js";
+  import { inventoryData, itemDb, wfmItems } from "../../stores/data.js";
+  import { offeringPriceSource } from "../../stores/offeringPrices.js";
   import ItemImage from "../ItemImage.svelte";
   import ThemedPanel from "../ThemedPanel.svelte";
   import OfferingRow from "./OfferingRow.svelte";
@@ -19,6 +25,12 @@
   let { data, tag }: { data: SyndicateWikiData; tag: string } = $props();
   const vendors = $derived(vendorsFor(data, tag));
   const clock = clockStore(1000);
+  const stock = $derived(
+    vendors.flatMap((vendor) => vendor.groups.flatMap((group) => group.items)),
+  );
+  // Values come from the renderer's price cache only: nothing here asks the market.
+  const marketRows = $derived(offeringMarketItems(stock, $itemDb, $wfmItems));
+  const values = $derived(offeringValues(stock, marketRows, $offeringPriceSource));
 </script>
 
 <div class="grid gap-4">
@@ -88,7 +100,7 @@
             </div>
             <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,24rem),1fr))] gap-2">
               {#each group.items as item}
-                <OfferingRow {item} />
+                <OfferingRow {item} value={values.get(offeringKey(item))} />
               {/each}
             </div>
           </section>

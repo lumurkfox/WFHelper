@@ -8,14 +8,20 @@ import {
   selectKeys,
   setSelectionAlert,
 } from "../../../src/stores/inventorySelection.js";
-import { itemDb, parsedItems } from "../../../src/stores/data.js";
-import { initStartup, refreshItemDatabase } from "../../../src/lib/startupLoader.js";
+import { itemDb, parsedItems, wfmItems } from "../../../src/stores/data.js";
+import {
+  initStartup,
+  refreshItemDatabase,
+  wfmItemsLoadAttempted,
+} from "../../../src/lib/startupLoader.js";
 import type { ParsedItem } from "../../../src/types/inventory.js";
 
 const ipc = vi.hoisted(() => ({
   calls: [] as string[],
   notify: (): Promise<void> => Promise.resolve(),
   itemDatabase: (): Promise<unknown> => Promise.resolve({}),
+  wfmItems: (): Promise<unknown> =>
+    Promise.resolve({ boltor: { url_name: "boltor", item_name: "Boltor" } }),
 }));
 
 const hotset = vi.hoisted(() => ({
@@ -36,7 +42,7 @@ vi.mock("../../../src/lib/ipc.js", () => ({
         return Promise.resolve({ error: "not in this test" });
       // Non-empty so startup does not schedule a catalog retry timer.
       case "getWfmItems":
-        return Promise.resolve({ boltor: { url_name: "boltor", item_name: "Boltor" } });
+        return ipc.wfmItems();
       default:
         return Promise.resolve(null);
     }
@@ -287,6 +293,42 @@ describe("item database pulls", () => {
     await refresh;
     expect(itemDbCalls()).toBe(2);
     expect(Object.keys(get(itemDb))).toEqual(["/Lotus/Test/Retry"]);
+  });
+});
+
+describe("market catalog load attempt", () => {
+  let dispose: (() => void) | null = null;
+
+  beforeEach(() => {
+    wfmItems.set({});
+  });
+
+  afterEach(() => {
+    dispose?.();
+    dispose = null;
+    ipc.wfmItems = () => Promise.resolve({ boltor: { url_name: "boltor", item_name: "Boltor" } });
+  });
+
+  it("is marked once the first load brought the catalog", async () => {
+    dispose = initStartup().dispose;
+    expect(get(wfmItemsLoadAttempted)).toBe(false);
+    await flush();
+    expect(get(wfmItemsLoadAttempted)).toBe(true);
+  });
+
+  it("is marked when the first load failed, with the catalog still empty", async () => {
+    ipc.wfmItems = () => Promise.reject(new Error("market down"));
+    dispose = initStartup().dispose;
+    await flush();
+    expect(get(wfmItemsLoadAttempted)).toBe(true);
+    expect(Object.keys(get(wfmItems))).toEqual([]);
+  });
+
+  it("is marked when the first load came back empty", async () => {
+    ipc.wfmItems = () => Promise.resolve({});
+    dispose = initStartup().dispose;
+    await flush();
+    expect(get(wfmItemsLoadAttempted)).toBe(true);
   });
 });
 

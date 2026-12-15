@@ -3,7 +3,7 @@ import { aggregateComponentOwnership } from "../../config/shared/componentOwners
 import { withoutFoundryPending } from "../../config/shared/foundryPending.js";
 import { parseInventory } from "../lib/inventory.js";
 import { parseFoundry } from "../lib/inventory/foundryResources.js";
-import { gameRefKey } from "../lib/marketNaming.js";
+import { marketGameRefSet } from "../lib/marketNaming.js";
 import { hideFoundryClaims } from "./preferences.js";
 import type { WfmItemsLookup } from "../types/ipc.js";
 import type { SyndicateNames } from "../../config/shared/syndicateTypes.js";
@@ -45,11 +45,7 @@ let _marketRefsCache: ReadonlySet<string> = new Set();
  *  and the market side goes equally quiet, so the two degrade together. */
 const marketGameRefs = derived(wfmItems, ($wfm): ReadonlySet<string> => {
   if ($wfm === _marketRefsWfmRef) return _marketRefsCache;
-  const refs = new Set<string>();
-  for (const item of Object.values($wfm)) {
-    const key = gameRefKey(item.gameRef);
-    if (key) refs.add(key);
-  }
+  const refs = marketGameRefSet($wfm);
   _marketRefsWfmRef = $wfm;
   _marketRefsCache = refs;
   return refs;

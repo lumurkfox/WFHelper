@@ -5,7 +5,7 @@ import type {
 } from "../../config/shared/missionRewardsTypes.js";
 import { MISSION_TYPE_LABELS } from "../../config/shared/missionTypes.js";
 import { sanitizeWfmSlug, titleCase } from "../../config/shared/textNormalize.js";
-import { rendererPriceCacheKey } from "../../config/shared/wfmCacheKeys.js";
+import { rankZeroOrBarePrice } from "../../config/shared/wfmCacheKeys.js";
 import { accessDeniedKeys } from "./accessDenied.js";
 import type { MessageKey, Translator } from "./i18n.js";
 import { getLookupByGameRef, getLookupByName } from "./inventoryMarket.js";
@@ -48,7 +48,7 @@ function marketSlug(uniqueName: string, name: string, lookup: WfmItemsLookup): s
 // Rewards arrive unranked, so a rank-0 price wins over the bare slug, which
 // tracks whichever rank sold last.
 function cachedPlatinum(slug: string, priceOf: RewardRowSources["priceOf"]): number | null {
-  return priceOf(rendererPriceCacheKey(slug, 0)) ?? priceOf(rendererPriceCacheKey(slug, null));
+  return rankZeroOrBarePrice(slug, priceOf);
 }
 
 function buildRow(item: MissionRewardItem, sources: RewardRowSources): RewardRow {
