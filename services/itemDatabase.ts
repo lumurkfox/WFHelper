@@ -20,7 +20,7 @@ import {
   type ModInfo,
 } from "../config/shared/modInfo";
 import { readPepDict, readPepExport, readWfcdItems, type WfcdItem } from "./bundledGameData";
-import { hasRelicDropData, isRelicVaulted } from "./relicVaulting";
+import { hasRelicDropData, isRelicRefinementName, isRelicVaulted } from "./relicVaulting";
 import { getGameLocale, isLocalizingNames, localizeName } from "./gameLocale";
 import { composeKeylessPrimeName } from "./primeNameFallback";
 import { borrowedIconUrl, readBoosterIconSources, UNLISTED_ITEMS } from "./itemIconFallbacks";
@@ -938,6 +938,71 @@ function inheritBlueprintDisplayFromResults(): void {
   if (icons > 0) log.info(`[ItemDB] Inherited ${icons} blueprint icons from their crafted item`);
 }
 
+// A Prime part is vaulted when no relic that still drops carries it. The @wfcd/items flag goes
+// stale after vault rotations, in both directions, so parts and sets follow the relic drop lists
+// the way relics do. Items with no relic-dropped part keep their flag.
+function applyRelicVaultState(): void {
+  let items: WfcdItem[];
+  try {
+    items = readWfcdItems(WFCD_ITEM_CATEGORIES);
+  } catch {
+    return;
+  }
+  const relics = items.filter(
+    (item) => item.category === "Relics" && isRelicRefinementName(item.name),
+  );
+  const sourceHasDrops = hasRelicDropData(relics);
+  if (!sourceHasDrops) return;
+
+  // Reward uniqueName -> whether any relic carrying it still drops.
+  const stillDrops = new Map<string, boolean>();
+  for (const relic of relics) {
+    const drops = !isRelicVaulted(relic, sourceHasDrops);
+    for (const reward of relic.rewards || []) {
+      const rewardUniqueName = reward.item?.uniqueName;
+      // Requiem and Vanguard rewards (Kuva, Orokin Cell, Forma) are shared resources, not parts.
+      if (!rewardUniqueName || !/Prime/.test(rewardUniqueName + (reward.item?.name ?? "")))
+        continue;
+      stillDrops.set(rewardUniqueName, (stillDrops.get(rewardUniqueName) ?? false) || drops);
+    }
+  }
+
+  const setVaulted = (uniqueNames: Iterable<string>, vaulted: boolean): void => {
+    for (const uniqueName of uniqueNames) {
+      const entry = itemsByUniqueName[uniqueName];
+      if (entry) entry.vaulted = vaulted;
+      const wfcdEntry = wfcdItemsByUniqueName[uniqueName];
+      if (wfcdEntry) wfcdEntry.vaulted = vaulted;
+    }
+  };
+
+  let changed = 0;
+  for (const item of items) {
+    if (!item.uniqueName || item.category === "Relics") continue;
+
+    const partStates: boolean[] = [];
+    for (const comp of item.components || []) {
+      if (!comp.uniqueName) continue;
+      const ids = [comp.uniqueName, ...buildComponentAliasUniqueNames(comp.uniqueName)];
+      const matched = ids.filter((id) => stillDrops.has(id));
+      if (matched.length === 0) continue;
+      const vaulted = !matched.some((id) => stillDrops.get(id));
+      partStates.push(vaulted);
+      setVaulted(ids, vaulted);
+    }
+
+    const own = stillDrops.get(item.uniqueName);
+    if (own !== undefined) partStates.push(!own);
+    if (partStates.length === 0) continue;
+
+    // A set is vaulted only when every relic-dropped part is.
+    const vaulted = partStates.every(Boolean);
+    if (Boolean(item.vaulted) !== vaulted) changed++;
+    setVaulted([item.uniqueName], vaulted);
+  }
+  if (changed > 0) log.info(`[ItemDB] Relic drops changed vault state of ${changed} items`);
+}
+
 // Bundled sentinel weapons have no relic drops for WFCD to derive vaulting from.
 function inheritSentinelWeaponVaulting(): void {
   for (const [weapon, sentinel] of sentinelWeapons) {
@@ -990,6 +1055,7 @@ export function buildDatabase(): void {
   const pepCount = loadPublicExportPlus();
   buildRecipeIndex();
   const wfcdCount = loadWfcdItems();
+  applyRelicVaultState();
   shareModInfoBySameName();
   inheritSentinelWeaponVaulting();
   inheritCompanionFrameVaulting();
