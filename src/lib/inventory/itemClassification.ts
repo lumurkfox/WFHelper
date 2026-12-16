@@ -68,6 +68,9 @@ export function resolveItem(
   internalName: string,
   itemDb: Record<string, ItemDbEntry>,
 ): ResolvedItem {
+  // TODO: a row under an alternate part spelling (...LinkBlueprint for ...Link) misses here and
+  // gets fallback name, ducats and vault state. Resolve it at this boundary, not with extra
+  // lookup keys: Foundry readiness and componentResolution enumerate the lookup.
   const dbEntry = itemDb[internalName];
   if (dbEntry?.name) {
     const name = sanitizeDisplayName(dbEntry.name);

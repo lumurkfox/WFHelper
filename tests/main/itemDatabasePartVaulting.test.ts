@@ -8,8 +8,6 @@ vi.mock("../../services/bundledGameData", async (importOriginal) => ({
 }));
 
 import * as itemDb from "../../services/itemDatabase";
-import { parseInventory } from "../../src/lib/inventory";
-import type { ItemDbEntry } from "../../src/types/inventory";
 
 const WEAPON_PARTS = "/Lotus/Types/Recipes/Weapons/WeaponParts";
 const FRAME_RECIPES = "/Lotus/Types/Recipes/WarframeRecipes";
@@ -222,28 +220,6 @@ describe("itemDatabase.applyRelicRewardVaulting", () => {
     expect(itemDb.getRendererLookup()[ALPHA_BARREL]?.vaulted).toBe(false);
     itemDb.applyRelicRewardVaulting([reward(ALPHA_BARREL, true)]);
     expect(itemDb.getRendererLookup()[ALPHA_BARREL]?.vaulted).toBe(true);
-  });
-
-  it("gives an inventory row spelled ...Blueprint the bare part's state", () => {
-    // The set lists the bare part; the inventory holds it as ...Blueprint.
-    const owned = `${ALPHA_BARREL}Blueprint`;
-    const parse = () =>
-      parseInventory(
-        { MiscItems: [{ ItemType: owned, ItemCount: 1 }] },
-        itemDb.getRendererLookup() as unknown as Record<string, ItemDbEntry>,
-      ).find((item) => item.internalName === owned);
-
-    expect(itemDb.lookupItem(owned)).toBeNull();
-    expect(itemDb.getRendererLookup()[owned]?.name).toBe(
-      itemDb.getRendererLookup()[ALPHA_BARREL]?.name,
-    );
-    expect(parse()?.vaulted).toBe(false);
-
-    itemDb.applyRelicRewardVaulting([reward(ALPHA_BARREL, true)]);
-    expect(parse()?.vaulted).toBe(true);
-
-    itemDb.applyRelicRewardVaulting([]);
-    expect(parse()?.vaulted).toBe(false);
   });
 
   it("vaults Venari with her frame, and unvaults her with it", () => {

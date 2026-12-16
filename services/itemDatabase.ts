@@ -3,7 +3,7 @@
 import crypto from "node:crypto";
 import path from "node:path";
 
-import { componentUniqueNameAliases, isInfestedMechPart } from "../config/shared/componentNames";
+import { isInfestedMechPart } from "../config/shared/componentNames";
 import { fallbackNameFromUniqueName, sanitizeDisplayName } from "../config/shared/displayName";
 import { wfcdDropOrderKey } from "../config/shared/dropOrder";
 import { normalizeErrorMessage } from "../config/shared/errors";
@@ -1385,15 +1385,6 @@ export function getRendererLookup(): Record<string, RendererItemEntry> {
         ? { buildsProduct: resultTypeByBlueprint[key] }
         : {}),
     };
-  }
-  // An inventory row can spell a part another way than its set does, e.g. ...LinkBlueprint
-  // for ...Link. Such a key shares the part's entry unless the database holds its own.
-  for (const [key, item] of Object.entries(itemsByUniqueName)) {
-    const entry = lookup[key];
-    if (!item.componentOf || !entry) continue;
-    for (const alias of componentUniqueNameAliases(key)) {
-      if (!(alias in lookup)) lookup[alias] = entry;
-    }
   }
   rendererLookup = { locale, lookup };
   return lookup;
