@@ -210,6 +210,15 @@ export const BUILTIN_TASKS: readonly BuiltinTrackerDef[] = [
     labelKey: "dailies.task.yonta",
   },
   {
+    // Natahgasa's Tau relay shop (Fornax Rank 5); its stock limits reset weekly.
+    id: "natahgasa",
+    period: "weekly",
+    target: 1,
+    wiki: "Natahgasa",
+    group: "vendors",
+    labelKey: "dailies.task.natahgasa",
+  },
+  {
     id: "tenetMelee",
     period: "tenet",
     target: 1,
