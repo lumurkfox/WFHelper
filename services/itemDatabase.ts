@@ -233,6 +233,12 @@ let reusableBlueprints = new Set<string>();
 let marketCreditsByResultType: Record<string, number | null> = {};
 /** resultTypes whose blueprint is a clan dojo research project. */
 let dojoResearchResultTypes = new Set<string>();
+/** Parent item -> the part uniqueNames WFCD lists for it. */
+let wfcdPartsByParent = new Map<string, Set<string>>();
+/** Vault state as built, so a relic pass can be undone. */
+let baseVaulted = new Map<ItemEntry, boolean>();
+/** Entries the last relic pass changed. */
+let relicVaultTouched = new Set<ItemEntry>();
 
 function loadDict(): Readonly<Record<string, string>> {
   let failure = "file missing";
@@ -461,6 +467,9 @@ function loadWfcdItems(): number {
       if (item.components) {
         for (const comp of item.components) {
           if (comp.uniqueName) {
+            let parts = wfcdPartsByParent.get(item.uniqueName);
+            if (!parts) wfcdPartsByParent.set(item.uniqueName, (parts = new Set()));
+            parts.add(comp.uniqueName);
             const componentLooksLikePart = isLikelyBuildComponent(comp.uniqueName, comp.name);
             const componentAliasUniqueNames = buildComponentAliasUniqueNames(comp.uniqueName);
             const componentUsesBlueprintAlias = componentAliasUniqueNames.length > 0;
@@ -938,24 +947,144 @@ function inheritBlueprintDisplayFromResults(): void {
   if (icons > 0) log.info(`[ItemDB] Inherited ${icons} blueprint icons from their crafted item`);
 }
 
+interface VaultInheritance {
+  moved: (source: ItemEntry) => boolean;
+  assign: (entry: ItemEntry, vaulted: boolean) => void;
+}
+
 // Bundled sentinel weapons have no relic drops for WFCD to derive vaulting from.
-function inheritSentinelWeaponVaulting(): void {
+// At build a weapon only gains vaulted. After a relic pass it takes the state of a sentinel
+// whose own state moved off the build, in either direction.
+function inheritSentinelWeaponVaulting(update?: VaultInheritance): void {
   for (const [weapon, sentinel] of sentinelWeapons) {
     const entry = itemsByUniqueName[weapon];
-    if (entry && itemsByUniqueName[sentinel]?.vaulted) entry.vaulted = true;
+    const source = itemsByUniqueName[sentinel];
+    if (!entry || !source) continue;
+    if (!update) {
+      if (source.vaulted) entry.vaulted = true;
+    } else if (update.moved(source)) {
+      update.assign(entry, Boolean(source.vaulted));
+    }
   }
 }
 
 // Venari drops from no relic, so WFCD never vaults her.
 const COMPANION_FRAME_PATTERN = /^\/Lotus\/Powersuits\/([^/]+)\/Kavat\/\1(Prime)?KavatPowerSuit$/;
 
-function inheritCompanionFrameVaulting(): void {
+function inheritCompanionFrameVaulting(update?: VaultInheritance): void {
   for (const [uniqueName, entry] of Object.entries(itemsByUniqueName)) {
     const match = COMPANION_FRAME_PATTERN.exec(uniqueName);
     if (!match) continue;
     const frame = itemsByUniqueName[`/Lotus/Powersuits/${match[1]}/${match[1]}${match[2] ?? ""}`];
-    if (frame?.vaulted) entry.vaulted = true;
+    if (!frame) continue;
+    if (!update) {
+      if (frame.vaulted) entry.vaulted = true;
+    } else if (update.moved(frame)) {
+      update.assign(entry, Boolean(frame.vaulted));
+    }
   }
+}
+
+/** The uniqueNames a part can appear under: itself, its blueprint alias, and the reverse. */
+function partUniqueNameVariants(uniqueName: string): string[] {
+  const variants = [uniqueName, ...buildComponentAliasUniqueNames(uniqueName)];
+  if (/Blueprint$/i.test(uniqueName)) {
+    variants.push(uniqueName.replace(/Blueprint$/i, "Component"));
+    if (/\/Types\/Recipes\//i.test(uniqueName))
+      variants.push(uniqueName.replace(/Blueprint$/i, ""));
+  }
+  return variants;
+}
+
+// A parent's parts: WFCD components plus the recipe that builds it. The recipe reaches
+// parents WFCD does not load, such as the Kavasa Prime Kubrow Collar.
+function collectPartsByParent(): Map<string, Set<string>> {
+  const parts = new Map<string, Set<string>>();
+  for (const [parent, ids] of wfcdPartsByParent) parts.set(parent, new Set(ids));
+  for (const [resultType, recipe] of Object.entries(recipesByResultType)) {
+    if (!itemsByUniqueName[resultType]?.isPrime) continue;
+    let ids = parts.get(resultType);
+    if (!ids) parts.set(resultType, (ids = new Set()));
+    if (recipe.blueprintUniqueName) ids.add(recipe.blueprintUniqueName);
+    for (const ingredient of recipe.ingredients) ids.add(ingredient.uniqueName);
+  }
+  return parts;
+}
+
+/**
+ * Sets Prime part and set vault state from the relic planner's rewards. A reward is vaulted
+ * only while every relic that drops it is, and a set only while every relic-dropped part is.
+ * Each call starts from the vault state as built, so a later call with other rewards, or none,
+ * undoes this one. Returns true when an item's vault state changed.
+ */
+export function applyRelicRewardVaulting(
+  rewards: ReadonlyArray<{ name: string; uniqueName: string | null; vaulted: boolean }>,
+): boolean {
+  // Value each touched entry had before this call.
+  const prior = new Map<ItemEntry, boolean>();
+  for (const entry of relicVaultTouched) {
+    prior.set(entry, Boolean(entry.vaulted));
+    entry.vaulted = baseVaulted.get(entry) ?? entry.vaulted;
+  }
+  const touched = new Set<ItemEntry>();
+  relicVaultTouched = touched;
+
+  const assign = (entry: ItemEntry, vaulted: boolean): void => {
+    if (!baseVaulted.has(entry)) return;
+    if (!prior.has(entry)) prior.set(entry, Boolean(entry.vaulted));
+    entry.vaulted = vaulted;
+    touched.add(entry);
+  };
+  const assignAll = (uniqueName: string, vaulted: boolean): void => {
+    for (const map of [itemsByUniqueName, wfcdItemsByUniqueName]) {
+      const entry = map[uniqueName];
+      if (entry) assign(entry, vaulted);
+    }
+  };
+
+  // Variant uniqueName -> whether every reward carrying it is vaulted.
+  const rewardVaulted = new Map<string, boolean>();
+  for (const reward of rewards) {
+    // Requiem and Vanguard rewards (Kuva, Orokin Cell, Forma) are shared resources, not parts.
+    if (!reward.uniqueName || !/Prime/.test(`${reward.name}${reward.uniqueName}`)) continue;
+    for (const id of partUniqueNameVariants(reward.uniqueName)) {
+      rewardVaulted.set(id, (rewardVaulted.get(id) ?? true) && reward.vaulted);
+    }
+  }
+  const partState = (uniqueName: string): boolean | undefined => {
+    let state: boolean | undefined;
+    for (const id of partUniqueNameVariants(uniqueName)) {
+      const vaulted = rewardVaulted.get(id);
+      if (vaulted !== undefined) state = (state ?? true) && vaulted;
+    }
+    return state;
+  };
+
+  for (const [id, vaulted] of rewardVaulted) assignAll(id, vaulted);
+
+  for (const [parent, parts] of collectPartsByParent()) {
+    const states: boolean[] = [];
+    for (const part of [parent, ...parts]) {
+      const state = partState(part);
+      if (state !== undefined) states.push(state);
+    }
+    if (states.length > 0) assignAll(parent, states.every(Boolean));
+  }
+
+  const update: VaultInheritance = {
+    moved: (source) =>
+      touched.has(source) && Boolean(source.vaulted) !== Boolean(baseVaulted.get(source)),
+    assign,
+  };
+  inheritSentinelWeaponVaulting(update);
+  inheritCompanionFrameVaulting(update);
+
+  let changed = false;
+  for (const [entry, before] of prior) {
+    if (Boolean(entry.vaulted) !== before) changed = true;
+  }
+  if (changed) rendererLookup = null;
+  return changed;
 }
 
 // WFCD inherits false resource tradability for crafted mech parts.
@@ -986,6 +1115,9 @@ export function buildDatabase(): void {
   reusableBlueprints = new Set();
   marketCreditsByResultType = {};
   dojoResearchResultTypes = new Set();
+  wfcdPartsByParent = new Map();
+  baseVaulted = new Map();
+  relicVaultTouched = new Set();
 
   const pepCount = loadPublicExportPlus();
   buildRecipeIndex();
@@ -1000,6 +1132,9 @@ export function buildDatabase(): void {
   addUnlistedItems();
   resolveAllImages();
   hasItemData = pepCount > 0 || wfcdCount > 0;
+  for (const map of [itemsByUniqueName, wfcdItemsByUniqueName]) {
+    for (const entry of Object.values(map)) baseVaulted.set(entry, Boolean(entry.vaulted));
+  }
 
   log.info(`[ItemDB] Total: ${Object.keys(itemsByUniqueName).length} items`);
   log.timeEnd("[ItemDB] Total build time");

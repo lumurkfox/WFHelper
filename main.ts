@@ -78,6 +78,7 @@ import { createCoalescedTask } from "./services/coalescedTask";
 import * as publicExportSource from "./services/publicExportSource";
 import { setLiveNodeNames } from "./services/regionNames";
 import * as dropData from "./services/dropData";
+import { createRelicRefresh } from "./services/relicRefresh";
 import * as wfmCatalog from "./services/wfmCatalog";
 import * as wfmSession from "./services/wfmSession";
 import * as wfmPresence from "./services/wfmPresence";
@@ -132,8 +133,6 @@ import {
   HELPER_GET_STATUS,
   HELPER_RUN_NOW,
   INVENTORY_UPDATED,
-  ITEM_DB_UPDATED,
-  RELIC_DB_UPDATED,
   ARBI_RUN_SAVED,
   ARBI_RUN_SKIPPED,
   PT_RUN_SAVED,
@@ -588,10 +587,9 @@ function registerIpcHandlers(profileStage: ProfileStage): void {
 function rebuildGameData(source: string): void {
   const startedAt = performance.now();
   itemDb.buildDatabase();
-  popoutIpc.broadcastToRenderers(ITEM_DB_UPDATED);
   // Relics and their reward names depend on both sources.
   relicService.invalidateRelicDatabase();
-  onRelicDataUpdated();
+  relicRefresh.onGameDataRebuilt();
   log.info(
     `[ItemDB] Rebuilt with refreshed ${source} in ${Math.round(performance.now() - startedAt)} ms`,
   );
@@ -741,22 +739,21 @@ function initGameMonitoring(profileStage: ProfileStage): void {
   profileStage("ee-log:watch-start", eeLogStart);
 
   const rewardItemsStart = Date.now();
-  try {
-    rewardScanner.setRelicItems(relicService.getRelicRewardItems());
-  } catch (err) {
-    log.error("[RewardScanner] Failed to load relic items:", (err as Error).message);
-  }
+  relicRefresh.syncAtStartup();
   profileStage("relic-reward-items:prepare", rewardItemsStart);
 }
 
+const relicRefresh = createRelicRefresh({
+  getRelicRewardItems: () => relicService.getRelicRewardItems(),
+  setRelicItems: (items) => rewardScanner.setRelicItems(items),
+  applyRelicRewardVaulting: (items) => itemDb.applyRelicRewardVaulting(items),
+  onRelicDatabaseChanged: () => rewardOverlayIpc.onRelicDatabaseChanged(),
+  broadcast: (channel) => popoutIpc.broadcastToRenderers(channel),
+  logError: (message, ...args) => log.error(message, ...args),
+});
+
 function onRelicDataUpdated(): void {
-  try {
-    rewardScanner.setRelicItems(relicService.getRelicRewardItems());
-  } catch (err) {
-    log.error("[RewardScanner] Failed to load relic items:", (err as Error).message);
-  }
-  rewardOverlayIpc.onRelicDatabaseChanged();
-  popoutIpc.broadcastToRenderers(RELIC_DB_UPDATED);
+  relicRefresh.onRelicDataUpdated();
 }
 
 void app.whenReady().then(async () => {
