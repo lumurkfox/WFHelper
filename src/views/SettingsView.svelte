@@ -318,6 +318,7 @@
     "ocrDebugImagesEnabled",
     "blockThirdPartyInjection",
     "keepRunningOnClose",
+    "betaUpdatesEnabled",
     "warframeLifecycleEnabled",
     "warframeUiScale",
     "warframeUiScaleAuto",
@@ -461,6 +462,7 @@
     tradeToast: "settings.channelSourceTrade",
     marketAlerts: "settings.channelSourceMarketAlerts",
     inventorySelections: "settings.channelSourceInventorySelections",
+    customTimers: "settings.channelSourceCustomTimers",
   };
 
   const SOURCE_ROWS = ROUTABLE_NOTIFICATION_SOURCES.map((source) => ({
@@ -776,6 +778,17 @@
                   type="checkbox"
                   bind:checked={$autoFocusSearch}
                   data-setting-auto-focus-search
+                />
+              </SettingsRow>
+              <SettingsRow
+                label={$tr("settings.betaUpdates")}
+                hint={$tr("settings.betaUpdatesHint")}
+                dataSetting="beta-updates"
+              >
+                <input
+                  type="checkbox"
+                  bind:checked={form.betaUpdatesEnabled}
+                  on:change={autoSave}
                 />
               </SettingsRow>
             </div>

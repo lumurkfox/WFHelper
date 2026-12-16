@@ -783,6 +783,19 @@ describe("windows toast audio and lifetime", () => {
     expect(logged.some((line) => line.includes("Trade complete"))).toBe(true);
   });
 
+  it("keeps the title and body out of the log when asked to withhold the text", () => {
+    logged.length = 0;
+    registerWithQuitHook();
+    worldStateIpc.sendDesktopNotificationRaw("Secret Name", "Secret notes", "world", {
+      withholdText: true,
+    });
+
+    const log = logged.join("\n");
+    expect(log).not.toContain("Secret");
+    expect(log).toContain("(text withheld)");
+    expect(log).toContain("world notification");
+  });
+
   it("still logs the text of a world notification", () => {
     logged.length = 0;
     registerWithQuitHook();

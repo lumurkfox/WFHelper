@@ -111,6 +111,8 @@ const eventApiMap: Record<
     ),
   "bounty-alerts-updated": (cb) =>
     window.api.onBountyAlertsUpdated(cb as (alerts: IpcEventMap["bounty-alerts-updated"]) => void),
+  "custom-timers-updated": (cb) =>
+    window.api.onCustomTimersUpdated(cb as (timers: IpcEventMap["custom-timers-updated"]) => void),
   "warframe-ui-scale-updated": (cb) =>
     window.api.onWarframeUiScaleUpdated(
       cb as (scale: IpcEventMap["warframe-ui-scale-updated"]) => void,

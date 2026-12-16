@@ -287,6 +287,11 @@ export function createOverlaySettingsController(options: OverlaySettingsControll
       ocrDebugImagesEnabled: booleanSetting("ocrDebugImagesEnabled"),
       blockThirdPartyInjection: booleanSetting("blockThirdPartyInjection"),
       keepRunningOnClose: booleanSetting("keepRunningOnClose"),
+      // Strict: a stored "false", 1 or {} must not turn prereleases on.
+      betaUpdatesEnabled:
+        candidate.betaUpdatesEnabled !== undefined
+          ? candidate.betaUpdatesEnabled === true
+          : defaults.betaUpdatesEnabled === true,
       warframeLifecycleEnabled: booleanSetting("warframeLifecycleEnabled"),
       warframeUiScale: normalizeWarframeUiScale(
         candidate.warframeUiScale,

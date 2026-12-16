@@ -18,7 +18,7 @@
     "world.bounties",
   ];
   const WORLD_ARBI_SECTIONS = ["world.arbiSchedule"];
-  const WORLD_DAILIES_SECTIONS = ["world.dailies"];
+  const WORLD_DAILIES_SECTIONS = ["world.customTimers", "world.dailies"];
 
   // Order is the default column split: the first half fills the wide left column.
   registerSections("world", [
@@ -79,6 +79,12 @@
       minSpan: "full",
       canHide: false,
       canPopout: true,
+    },
+    {
+      id: "world.customTimers",
+      view: "world",
+      labelKey: "customTimers.title",
+      defaultSpan: "full",
     },
     {
       id: "world.dailies",
@@ -151,6 +157,7 @@
   import HeaderTabs from "../components/HeaderTabs.svelte";
   import ArbiSchedule from "../components/world/ArbiSchedule.svelte";
   import DailiesTracker from "../components/world/DailiesTracker.svelte";
+  import CustomTimers from "../components/world/CustomTimers.svelte";
   import WorldWeekOverview from "../components/world/WorldWeekOverview.svelte";
   import NightwaveShop from "../components/world/NightwaveShop.svelte";
   import VendorRotations from "../components/world/VendorRotations.svelte";
@@ -455,7 +462,9 @@
     </LayoutGrid>
   {:else if worldTab === "dailies"}
     <LayoutGrid view="world" only={WORLD_DAILIES_SECTIONS} gapClass="gap-0" let:sectionId>
-      {#if sectionId === "world.dailies"}
+      {#if sectionId === "world.customTimers"}
+        <CustomTimers />
+      {:else if sectionId === "world.dailies"}
         <DailiesTracker />
       {/if}
     </LayoutGrid>

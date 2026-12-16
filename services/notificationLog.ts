@@ -1,9 +1,12 @@
 import { createJsonCache } from "./jsonCache";
-import { NOTIFICATION_KINDS, NOTIFICATION_LOG_MAX_ENTRIES } from "../config/shared/notifications";
+import {
+  NOTIFICATION_BODY_MAX_CHARS,
+  NOTIFICATION_KINDS,
+  NOTIFICATION_LOG_MAX_ENTRIES,
+} from "../config/shared/notifications";
 import type { NotificationEntry, NotificationKind } from "../config/shared/notifications";
 
 const MAX_TITLE_CHARS = 200;
-const MAX_BODY_CHARS = 500;
 
 const KINDS: ReadonlySet<string> = new Set<string>(NOTIFICATION_KINDS);
 
@@ -21,7 +24,7 @@ function reviveEntry(raw: unknown): NotificationEntry | null {
     at,
     kind: kind as NotificationKind,
     title: title.slice(0, MAX_TITLE_CHARS),
-    body: body.slice(0, MAX_BODY_CHARS),
+    body: body.slice(0, NOTIFICATION_BODY_MAX_CHARS),
   };
 }
 
@@ -56,7 +59,7 @@ export function record(kind: NotificationKind, title: string, body: string): Not
     at: new Date().toISOString(),
     kind,
     title: String(title).slice(0, MAX_TITLE_CHARS),
-    body: String(body).slice(0, MAX_BODY_CHARS),
+    body: String(body).slice(0, NOTIFICATION_BODY_MAX_CHARS),
   };
   const current = load();
   current.push(entry);

@@ -84,6 +84,13 @@ import type { WarframeWatcherStatus } from "../../config/shared/warframeWatcher.
 export type { HelperStatus } from "../../config/shared/apiHelperTypes.js";
 export type { InventorySource } from "../../config/shared/inventorySource.js";
 import type { BountyAlertChange } from "../../config/shared/bountyAlerts.js";
+import type {
+  CustomTimer,
+  CustomTimerBase,
+  CustomTimerDraft,
+  CustomTimersSnapshot,
+  TestCustomTimerResult,
+} from "../../config/shared/customTimers.js";
 export type { BountyAlert } from "../../config/shared/bountyAlerts.js";
 export type {
   FissureAlert,
@@ -833,6 +840,27 @@ export interface IpcInvokeMap {
     args: [minutes: number];
     return: ArbiScheduleAlerts | null;
   };
+  getCustomTimers: {
+    args: [];
+    return: CustomTimersSnapshot;
+  };
+  saveCustomTimer: {
+    /** `base` is the copy the editor was opened from; see saveCustomTimer in main. */
+    args: [draft: CustomTimerDraft, base?: CustomTimerBase];
+    return: CustomTimer[] | null;
+  };
+  setCustomTimerEnabled: {
+    args: [id: string, enabled: boolean];
+    return: CustomTimer[] | null;
+  };
+  deleteCustomTimer: {
+    args: [id: string];
+    return: CustomTimer[] | null;
+  };
+  testCustomTimer: {
+    args: [id: string];
+    return: TestCustomTimerResult;
+  };
   notifySelectionComplete: {
     args: [payload: { name: string; owned: number }];
     return: boolean;
@@ -984,6 +1012,7 @@ export interface IpcEventMap {
   "pt-run-saved": PtRunRecord;
   "mission-rewards-updated": MissionRewardsPayload;
   "bounty-alerts-updated": import("../../config/shared/bountyAlerts.js").BountyAlert[];
+  "custom-timers-updated": CustomTimer[];
   "warframe-ui-scale-updated": number | null;
   "riven-similar-auctions": boolean;
   "notification-history-added": NotificationEntry;

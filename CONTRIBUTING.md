@@ -74,6 +74,15 @@ checks with `--no-verify`.
   leaves garbage in the upper bytes of a BOOL. Test koffi changes under Electron
   with `pnpm run test:dbwin`; plain node does not reproduce memory cage crashes.
 
+## Releases
+
+Pushing a tag cuts a release: `vX.Y.Z` is stable, `vX.Y.Z-beta.N` (or `-alpha.N`)
+is a prerelease offered only to installs with Beta updates on. The release
+workflow rejects any other prerelease name, because installed betas stop seeing
+stable releases on other channels such as `-rc`. Updaters take the newest feed
+entry, not the highest version, so when a stable hotfix ships while a beta is
+open, cut the next beta (`vX.Y.Z-beta.N+1`) right after it.
+
 ## Scope notes
 
 - The app supports Windows and Linux. On Windows, OCR and screen capture use

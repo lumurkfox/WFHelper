@@ -35,6 +35,7 @@ import * as missionRewards from "../services/missionRewards";
 import * as wfmPresence from "../services/wfmPresence";
 import * as inventorySync from "../services/inventorySync";
 import { setOcrDebugDumpsEnabled } from "../services/rewardScanDebug";
+import { setBetaUpdatesEnabled } from "../services/autoUpdater";
 import { applyMainWindowZoom } from "./mainWindowZoom";
 import {
   isArbiSummaryOverlayEnabled,
@@ -486,6 +487,7 @@ function register(): void {
       missionRewards.setTrackingEnabled(settings.missionTrackingEnabled === true);
       if (settings.keepRunningOnClose === true) createTray();
       else destroyTray();
+      setBetaUpdatesEnabled(settings.betaUpdatesEnabled === true);
       setOcrDebugDumpsEnabled(settings.ocrDebugImagesEnabled !== false);
       inventorySync.apply("settings");
       wfmPresence.setOptions({

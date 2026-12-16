@@ -489,6 +489,30 @@ describe("overlay settings controller", () => {
     ).toBe(true);
   });
 
+  it("keeps beta updates off until the player opts in", () => {
+    const { controller } = buildController();
+
+    expect(controller.normalizeOverlaySettings({}).betaUpdatesEnabled).toBe(false);
+    expect(
+      controller.normalizeOverlaySettings({ betaUpdatesEnabled: true }).betaUpdatesEnabled,
+    ).toBe(true);
+  });
+
+  it("only accepts a literal true for beta updates", () => {
+    const { controller } = buildController();
+    const betaFor = (value: unknown) =>
+      controller.normalizeOverlaySettings({ betaUpdatesEnabled: value }).betaUpdatesEnabled;
+
+    expect(betaFor("false")).toBe(false);
+    expect(betaFor("true")).toBe(false);
+    expect(betaFor(1)).toBe(false);
+    expect(betaFor({})).toBe(false);
+    expect(betaFor(null)).toBe(false);
+    expect(betaFor(undefined)).toBe(false);
+    expect(controller.normalizeOverlaySettings({}).betaUpdatesEnabled).toBe(false);
+    expect(betaFor(true)).toBe(true);
+  });
+
   it("keeps tray mode and the injection guard at their opposite defaults", () => {
     const { controller } = buildController();
 

@@ -15,6 +15,7 @@ import {
   WEBHOOK_CHANNELS,
 } from "../config/shared/notifications";
 import type {
+  DispatchReach,
   NotificationChannelState,
   NotificationSource,
   SetDiscordPingResult,
@@ -573,10 +574,17 @@ function enqueue(channel: WebhookChannel, body: string): void {
 
 let nativeHoldLogged = false;
 
-/** Desktop delivery only. An unknown game state delivers: a failed or missing
- *  reading must not silence notifications. */
+/** True while the "only while the game is running" gate would hold desktop
+ *  delivery. An unknown game state delivers: a failed or missing reading must
+ *  not silence notifications. */
+function nativeGateClosed(): boolean {
+  return load().nativeOnlyWhileGameRunning && isWarframeRunningCached() === false;
+}
+
+/** Desktop delivery only; the same test as nativeGateClosed, plus one log line
+ *  the first time the gate holds. */
 function holdNative(): boolean {
-  if (!load().nativeOnlyWhileGameRunning || isWarframeRunningCached() !== false) {
+  if (!nativeGateClosed()) {
     nativeHoldLogged = false;
     return false;
   }
@@ -587,10 +595,36 @@ function holdNative(): boolean {
   return true;
 }
 
+function routesFor(source: NotificationSource): SourceChannelToggles {
+  return load().sources[source] ?? DEFAULT_SOURCE_CHANNELS[source];
+}
+
+function configuredWebhookChannels(): WebhookChannel[] {
+  const configured = load().webhooks;
+  return WEBHOOK_CHANNELS.filter((channel) => configured[channel]);
+}
+
+/** What a dispatch for `source` would do right now, using the same routing and
+ *  gate `dispatch` applies: "delivers" when the desktop toast or a configured
+ *  webhook would get it, "unsupported" when the toast is routed but the system
+ *  cannot show one (`nativeSupported`, the test the sender itself makes) and no
+ *  webhook would carry it, "gameGated" when only the game gate stops the toast
+ *  and no webhook would carry it, "notRouted" when the player's routing leaves
+ *  it nowhere to go. */
+export function dispatchReach(source: NotificationSource, nativeSupported: boolean): DispatchReach {
+  const routes = routesFor(source);
+  const webhook = routes.webhook && configuredWebhookChannels().length > 0;
+  if (webhook) return "delivers";
+  if (!routes.native) return "notRouted";
+  // The toast is silently skipped on a system without desktop notifications.
+  if (!nativeSupported) return "unsupported";
+  return nativeGateClosed() ? "gameGated" : "delivers";
+}
+
 /** Routes one notification. `deliverNative` is the caller's existing desktop
  *  path and runs synchronously, so a dead or slow webhook cannot delay it. */
 export function dispatch(payload: NotificationDispatch, deliverNative?: () => void): void {
-  const routes = load().sources[payload.source] ?? DEFAULT_SOURCE_CHANNELS[payload.source];
+  const routes = routesFor(payload.source);
 
   if (routes.native && deliverNative && !holdNative()) {
     try {
@@ -602,9 +636,7 @@ export function dispatch(payload: NotificationDispatch, deliverNative?: () => vo
 
   if (!routes.webhook) return;
   const at = new Date().toISOString();
-  const configured = load().webhooks;
-  for (const channel of WEBHOOK_CHANNELS) {
-    if (!configured[channel]) continue;
+  for (const channel of configuredWebhookChannels()) {
     enqueue(channel, buildBody(channel, payload, at));
   }
 }

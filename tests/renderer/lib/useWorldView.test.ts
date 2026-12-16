@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { buildFissureRows } from "../../../src/lib/world/useWorldView.js";
+import {
+  buildFissureRows,
+  loadCollapsedSections,
+  toggleCollapsedSection,
+} from "../../../src/lib/world/useWorldView.js";
 import type { Fissure } from "../../../src/types/world.js";
 
 const NOW = Date.parse("2026-08-28T12:00:00.000Z");
@@ -101,5 +105,41 @@ describe("buildFissureRows in all mode", () => {
     ];
     expect(nodes(buildFissureRows(soon, "all", NOW, NOW))).toEqual(["Alive"]);
     expect(nodes(buildFissureRows(FISSURES, "all", NOW, NOW))).not.toContain("Meso Expired");
+  });
+});
+
+describe("collapsed sections shared by two sections on one tab", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function stubStorage(): Map<string, string> {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+    });
+    return store;
+  }
+
+  it("keeps each section's toggle when both write from their own older snapshot", () => {
+    stubStorage();
+    let timers = loadCollapsedSections();
+    let dailies = loadCollapsedSections();
+
+    timers = toggleCollapsedSection(timers, "custom-timers");
+    dailies = toggleCollapsedSection(dailies, "dailies");
+    timers = toggleCollapsedSection(timers, "custom-timers");
+    toggleCollapsedSection(dailies, "dailies");
+    timers = toggleCollapsedSection(timers, "custom-timers");
+
+    // Timers toggled three times, dailies twice; nothing was overwritten.
+    expect(loadCollapsedSections()).toEqual({ "custom-timers": true, dailies: false });
+    expect(timers).toEqual({ "custom-timers": true, dailies: false });
+  });
+
+  it("does not store the bounty sections, which only live for the session", () => {
+    const store = stubStorage();
+    const next = toggleCollapsedSection({ "bounty-a-1": true }, "dailies");
+    expect(next).toEqual({ "bounty-a-1": true, dailies: true });
+    expect(JSON.parse(store.get([...store.keys()][0])!)).toEqual({ dailies: true });
   });
 });

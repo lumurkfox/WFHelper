@@ -106,6 +106,8 @@ export interface OverlaySettings {
   /** Closing the window hides it to the system tray instead of quitting, so
    *  alerts, notifications and EE.log watching keep running. */
   keepRunningOnClose: boolean;
+  /** Offer beta (GitHub prerelease) app updates as well as stable ones. */
+  betaUpdatesEnabled: boolean;
   warframeLifecycleEnabled: boolean;
   /** Warframe's in-game interface scale, used to align reward OCR crops. */
   warframeUiScale: number;
@@ -188,6 +190,8 @@ export const OVERLAY_SETTINGS_DEFAULTS = Object.freeze({
   // Off by default: closing the window has always quit, and an app that stays
   // alive in the tray unannounced reads as one that failed to exit.
   keepRunningOnClose: false,
+  // Opt-in: betas are test builds, so nobody gets one without asking.
+  betaUpdatesEnabled: false,
   warframeLifecycleEnabled: false,
   warframeUiScale: REFERENCE_WARFRAME_UI_SCALE,
   warframeUiScaleAuto: true,

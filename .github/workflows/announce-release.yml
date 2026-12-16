@@ -12,6 +12,8 @@ permissions:
 
 jobs:
   notify-discord:
+    # Betas reach only the installs that opted in; don't ping everyone for them.
+    if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

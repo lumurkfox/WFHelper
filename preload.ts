@@ -155,6 +155,12 @@ import {
   ARBI_SCHED_SET_OCCURRENCE,
   ARBI_SCHED_SET_FAVORITE,
   ARBI_SCHED_SET_LEAD,
+  CUSTOM_TIMERS_DELETE,
+  CUSTOM_TIMERS_GET,
+  CUSTOM_TIMERS_SAVE,
+  CUSTOM_TIMERS_SET_ENABLED,
+  CUSTOM_TIMERS_TEST,
+  CUSTOM_TIMERS_UPDATED,
   WORKBENCH_ACK_OVERRIDE,
   WORKBENCH_CANCEL_RUN,
   WORKBENCH_EXECUTE_PLAN,
@@ -455,6 +461,16 @@ try {
     setArbiScheduleOccurrence: inv<"setArbiScheduleOccurrence">(ARBI_SCHED_SET_OCCURRENCE),
     setArbiScheduleFavorite: inv<"setArbiScheduleFavorite">(ARBI_SCHED_SET_FAVORITE),
     setArbiScheduleLead: inv<"setArbiScheduleLead">(ARBI_SCHED_SET_LEAD),
+
+    getCustomTimers: inv<"getCustomTimers">(CUSTOM_TIMERS_GET),
+    saveCustomTimer: inv<"saveCustomTimer">(CUSTOM_TIMERS_SAVE),
+    setCustomTimerEnabled: inv<"setCustomTimerEnabled">(CUSTOM_TIMERS_SET_ENABLED),
+    deleteCustomTimer: inv<"deleteCustomTimer">(CUSTOM_TIMERS_DELETE),
+    testCustomTimer: inv<"testCustomTimer">(CUSTOM_TIMERS_TEST),
+    onCustomTimersUpdated: ipcDataBridge<IpcEventMap["custom-timers-updated"]>(
+      ipcRenderer,
+      CUSTOM_TIMERS_UPDATED,
+    ),
 
     notifySelectionComplete: inv<"notifySelectionComplete">(INVENTORY_SELECTION_COMPLETE),
   } satisfies PreloadAPI);

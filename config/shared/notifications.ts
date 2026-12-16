@@ -29,6 +29,7 @@ export const NOTIFICATION_SOURCES = [
   "marketAlerts",
   "test",
   "inventorySelections",
+  "customTimers",
 ] as const;
 
 export type NotificationSource = (typeof NOTIFICATION_SOURCES)[number];
@@ -41,7 +42,18 @@ export const ROUTABLE_NOTIFICATION_SOURCES = [
   "tradeToast",
   "marketAlerts",
   "inventorySelections",
+  "customTimers",
 ] as const;
+
+/** Longest notification body the history keeps; a sender that wants its whole
+ *  text listed there keeps within it. */
+export const NOTIFICATION_BODY_MAX_CHARS = 500;
+
+/** Whether a dispatch for a source would reach anyone right now: "gameGated"
+ *  when only the "while Warframe is running" gate stops the desktop toast,
+ *  "unsupported" when the system has no desktop notifications and no webhook
+ *  would carry it, "notRouted" when the routing sends it nowhere. */
+export type DispatchReach = "delivers" | "gameGated" | "unsupported" | "notRouted";
 
 export const WEBHOOK_CHANNELS = ["discord", "generic"] as const;
 
@@ -61,6 +73,7 @@ export const DEFAULT_SOURCE_CHANNELS: Readonly<Record<NotificationSource, Source
   marketAlerts: { native: true, webhook: false },
   test: { native: false, webhook: true },
   inventorySelections: { native: true, webhook: false },
+  customTimers: { native: true, webhook: false },
 };
 
 export interface WebhookStatus {

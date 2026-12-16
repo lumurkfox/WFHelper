@@ -16,6 +16,29 @@ jobs:
     timeout-minutes: 20
 
     steps:
+      # Only these tag forms are accepted:
+      #   vX.Y.Z          stable
+      #   vX.Y.Z-beta.N   prerelease (also vX.Y.Z-alpha.N)
+      # electron-updater only keeps looking at stable releases from an installed
+      # alpha or beta; any other prerelease name (-rc.1) would strand opted-in
+      # installs on that channel.
+      # Release rule: updaters take the newest feed entry, not the highest
+      # version. When a stable hotfix ships while a beta is open, cut the next
+      # beta (vX.Y.Z-beta.N+1) right after it so the newest entry is the beta.
+      # release-linux needs this job, so the check covers both platforms.
+      - name: Classify release tag
+        id: tag
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -cmatch '^v\d+\.\d+\.\d+$') {
+            "prerelease=false" >> $env:GITHUB_OUTPUT
+          } elseif ($tag -cmatch '^v\d+\.\d+\.\d+-(beta|alpha)\.\d+$') {
+            "prerelease=true" >> $env:GITHUB_OUTPUT
+          } else {
+            throw "Unsupported release tag '$tag'. Use vX.Y.Z, vX.Y.Z-beta.N or vX.Y.Z-alpha.N."
+          }
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -71,17 +94,27 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IS_PRERELEASE: ${{ steps.tag.outputs.prerelease }}
         run: |
-          gh release view "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" *> $null
+          $existing = gh release view "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease 2>$null
           if ($LASTEXITCODE -eq 0) {
+            # Not edited here: flipping a published release to stable would push
+            # it to every install, so a wrong flag is fixed by hand in GitHub.
+            if ($existing -ne $env:IS_PRERELEASE) {
+              throw "Release $env:GITHUB_REF_NAME exists with prerelease=$existing but the tag requires prerelease=$env:IS_PRERELEASE. Fix the flag in GitHub and re-run."
+            }
             Write-Host "Release $env:GITHUB_REF_NAME already exists"
           } else {
             # Draft: paste the changelog, then Publish (which fires announce-release.yml).
+            # A -beta.N / -alpha.N tag becomes a GitHub prerelease: only installs
+            # with "Beta updates" on are offered it, and it never becomes the
+            # repo's "latest" release.
+            $flags = @("--draft", "--generate-notes")
+            if ($env:IS_PRERELEASE -eq 'true') { $flags += "--prerelease" }
             gh release create "$env:GITHUB_REF_NAME" `
               --repo "$env:GITHUB_REPOSITORY" `
               --title "$env:GITHUB_REF_NAME" `
-              --draft `
-              --generate-notes
+              @flags
             if ($LASTEXITCODE -ne 0) { throw "Failed to create release $env:GITHUB_REF_NAME" }
             Write-Host "Created draft release $env:GITHUB_REF_NAME"
           }

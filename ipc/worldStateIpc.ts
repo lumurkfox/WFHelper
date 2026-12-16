@@ -145,7 +145,7 @@ function buildNotificationSnapshot(state: unknown) {
   };
 }
 
-function canSendNotifications(): boolean {
+export function canSendNotifications(): boolean {
   if (process.platform === "win32") return true;
   if (!notificationCtor) {
     notificationCtor = electronModule.Notification;
@@ -543,6 +543,8 @@ function sendWindowsToast(title: string, body: string): void {
   else launch(false);
 }
 
+const WITHHELD_TEXT = "(text withheld)";
+
 // Keep references to active notifications to prevent GC before display.
 const _activeNotifications = new Set<{ close: () => void }>();
 
@@ -561,14 +563,21 @@ export function sendDesktopNotificationRaw(
   title: string,
   body: string,
   kind: NotificationKind = "app",
+  /** `withholdText` keeps a player's own words out of main.log; the history still lists them. */
+  options: { withholdText?: boolean } = {},
 ): void {
   recordNotification(kind, title, body);
   try {
     if (!canSendNotifications()) return;
     // A trade body names the other player and main.log is what people attach to
     // a support report, so that kind is logged without its text.
-    const shown = kind === "trade" ? "(body withheld)" : body;
-    log.info(`[WorldState] sending ${kind} notification:`, title, "-", shown);
+    const shownTitle = options.withholdText ? WITHHELD_TEXT : title;
+    const shown = options.withholdText
+      ? WITHHELD_TEXT
+      : kind === "trade"
+        ? "(body withheld)"
+        : body;
+    log.info(`[WorldState] sending ${kind} notification:`, shownTitle, "-", shown);
     if (desktopNotificationSender) {
       desktopNotificationSender(title, body);
       return;
@@ -589,7 +598,7 @@ export function sendDesktopNotificationRaw(
       _activeNotifications.delete(notification);
     };
     notification.on("failed", (_event: unknown, error: string) => {
-      log.warn("[WorldState] notification FAILED:", title, error);
+      log.warn("[WorldState] notification FAILED:", shownTitle, error);
       release();
     });
     notification.on("close", () => {

@@ -183,7 +183,10 @@ export function toggleCollapsedSection(
   collapsed: Record<string, boolean>,
   key: string,
 ): Record<string, boolean> {
-  const next = { ...collapsed, [key]: !collapsed[key] };
+  // Sections on one tab each hold their own copy of this map, so the stored map
+  // is re-read and only this key changed in it; otherwise each write would
+  // undo the other section's last toggle.
+  const next = { ...collapsed, ...loadCollapsedSections(), [key]: !collapsed[key] };
   const toSave: Record<string, boolean> = {};
   for (const [sectionKey, value] of Object.entries(next)) {
     if (!/^bounty-.+-\d+$/.test(sectionKey)) toSave[sectionKey] = value;

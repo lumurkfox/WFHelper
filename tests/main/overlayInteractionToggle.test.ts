@@ -139,6 +139,7 @@ vi.mock("../../services/missionRewards", () => ({ setTrackingEnabled: vi.fn() })
 vi.mock("../../services/wfmPresence", () => ({ setOptions: vi.fn() }));
 vi.mock("../../services/inventorySync", () => ({ apply: vi.fn() }));
 vi.mock("../../services/rewardScanDebug", () => ({ setOcrDebugDumpsEnabled: vi.fn() }));
+vi.mock("../../services/autoUpdater", () => ({ setBetaUpdatesEnabled: vi.fn() }));
 vi.mock("../../ipc/mainWindowZoom", () => ({ applyMainWindowZoom: vi.fn() }));
 vi.mock("../../ipc/context", () => ({
   default: {

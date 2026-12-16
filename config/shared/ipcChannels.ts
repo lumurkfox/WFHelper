@@ -230,6 +230,13 @@ export const ARBI_SCHED_SET_OCCURRENCE = "arbi-sched:set-occurrence";
 export const ARBI_SCHED_SET_FAVORITE = "arbi-sched:set-favorite";
 export const ARBI_SCHED_SET_LEAD = "arbi-sched:set-lead";
 
+export const CUSTOM_TIMERS_GET = "custom-timers:get";
+export const CUSTOM_TIMERS_SAVE = "custom-timers:save";
+export const CUSTOM_TIMERS_SET_ENABLED = "custom-timers:set-enabled";
+export const CUSTOM_TIMERS_DELETE = "custom-timers:delete";
+export const CUSTOM_TIMERS_TEST = "custom-timers:test";
+export const CUSTOM_TIMERS_UPDATED = "custom-timers-updated";
+
 export const WORKBENCH_GET_STATE = "workbench:get-state";
 export const WORKBENCH_EXECUTE_PLAN = "workbench:execute-plan";
 export const WORKBENCH_CANCEL_RUN = "workbench:cancel-run";

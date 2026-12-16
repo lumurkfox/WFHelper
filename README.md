@@ -24,7 +24,8 @@ In the app:
 - Arbitrations: each run analyzed from EE.log (kills, drones, rotations and
   vitus luck against the expected drop rates), plus the schedule with desktop
   notifications for favorited nodes
-- World: cycles, fissures, invasions, bounties and circuit rotations
+- World: cycles, fissures, invasions, bounties and circuit rotations, plus your
+  own timers for anything with a reset (every few hours, daily or weekly)
 - Stats: daily platinum, credits and endo, plus your trade history
 - Wiki: item drop locations and relic reward tables
 - Themes: preset looks, or build your own
@@ -36,8 +37,8 @@ In-game overlays (Warframe in Borderless mode):
 - Riven scanner: reads the rolls and compares old and new stats while you reroll
 - Arbitration summary: your run stats as soon as the mission ends
 
-Notifications: in-game whispers, warframe.market DMs and arbitration windows can
-show desktop notifications while you play.
+Notifications: in-game whispers, warframe.market DMs, arbitration windows and
+your own timers can show desktop notifications while you play.
 
 > **Set Warframe's interface language to English.** Relic and riven scans only
 > read English item names. WFHelper's own display language is separate and can
