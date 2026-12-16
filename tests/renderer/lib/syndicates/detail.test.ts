@@ -27,6 +27,7 @@ import {
   vendorCurrencies,
   vendorCycleCount,
   vendorGroupTiming,
+  vendorRotates,
   vendorsFor,
 } from "../../../../src/lib/syndicates/detail.js";
 import { buildSyndicateCard } from "../../../../src/lib/syndicates/overview.js";
@@ -343,6 +344,22 @@ it("shows a cycle count only when a rotating group offers part of its pool", () 
   for (const offeredPerCycle of [null, 2, 3]) {
     expect(vendorCycleCount({ ...group, offeredPerCycle })).toBeNull();
   }
+});
+
+it("flags a vendor as a full list only when some of its stock rotates", () => {
+  const rotating = { cadence: { kind: "rotating", periodHours: 8, anchor: null } } as const;
+  const fixed = { cadence: { kind: "static" } } as const;
+  const group = { id: "g", offeredPerCycle: null, items: [] };
+  expect(vendorRotates({ groups: [{ ...group, ...fixed }] })).toBe(false);
+  expect(vendorRotates({ groups: [] })).toBe(false);
+  expect(
+    vendorRotates({
+      groups: [
+        { ...group, ...fixed },
+        { ...group, ...rotating },
+      ],
+    }),
+  ).toBe(true);
 });
 
 it("distinguishes static, unanchored, and strictly future weekly rotations", () => {

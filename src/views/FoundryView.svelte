@@ -43,6 +43,7 @@
     isFoundryRecipeReady,
   } from "../lib/inventory/foundryResources.js";
   import { sharedFilters, updateSharedFilters } from "../stores/filters.js";
+  import { showVaultedBadges } from "../stores/preferences.js";
   import { tr } from "../lib/i18n.js";
   import type { MessageKey } from "../lib/i18n.js";
   import ItemImage from "../components/ItemImage.svelte";
@@ -439,6 +440,8 @@
       {#each sorted as { e: item, status }, i (cardKey(item, i))}
         {@const ownedCount = ownedCountFor(item)}
         {@const masteryState = masteryStateFor(item)}
+        {@const vaulted =
+          !!item.productUniqueName && $itemDb[item.productUniqueName]?.vaulted === true}
         {@const statusBorder =
           status === "claimable"
             ? "border-accent/70"
@@ -640,6 +643,25 @@
                   </svg>
                   <span>{$tr(masteryLabelKeyFor(masteryState))}</span>
                 </span>
+                {#if $showVaultedBadges && vaulted}
+                  <span
+                    class="inline-flex items-center gap-1 rounded-full border border-danger/30 bg-danger/10 px-2 py-0.5 text-xs font-display font-bold uppercase tracking-[0.08em] text-danger"
+                    data-foundry-vaulted
+                    title={$tr("common.vaulted")}
+                  >
+                    <svg
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.4"
+                      class="h-3.5 w-3.5 shrink-0"
+                    >
+                      <rect x="3" y="7" width="10" height="7" rx="1.2" />
+                      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+                    </svg>
+                    <span>{$tr("common.vaulted")}</span>
+                  </span>
+                {/if}
               </div>
             </div>
           </button>

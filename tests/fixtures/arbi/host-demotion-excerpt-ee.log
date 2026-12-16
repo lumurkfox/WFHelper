@@ -1,0 +1,22 @@
+5120.644 Game [Info]: ClientImpl::Disconnect
+5120.644 Game [Info]: LotusBaseGameRules::OnDisconnect
+5120.644 Game [Info]: LotusBaseGameRules::PrepareForHostMigration
+5120.644 Sys [Info]: ClientImpl::DisconnectDeleteSessionCallback
+5120.644 Sys [Info]: ExitState: Connected
+5120.644 Sys [Info]: ExitState: Disconnecting
+5120.644 Sys [Info]: EnterState: Disconnected
+5120.644 Sys [Info]: EnterState: Disconnected
+5120.645 Game [Info]: ClientImpl::DisconnectCleanup [host promotion mode=0, seamless=1]
+5120.645 Net [Info]: Destroying virtual connection for: 127.0.0.1:4950
+5120.650 Sys [Info]: BaseClientFramework: disconnected.
+5120.651 Sys [Info]: BaseClientFramework: disconnected gracefully
+5120.651 Game [Info]: Region: ReinitializeClient
+5120.651 Game [Info]: SeamlessMigration host phase: INVALID INDEX
+5120.651 Game [Info]: SeamlessMigration phase: RCP_DEMOTE_OBJECTS
+5120.652 AI [Info]: NpcManager::ClearAgents() ReadyToCreateAgents = false
+5120.653 Sys [Info]: Server stopped...
+5120.653 Game [Info]: HostMigration::ResetOldServerConnection()
+5120.653 Sys [Info]: Client::Connect - 203.0.113.10:55391
+5120.653 Sys [Info]: ExitState: Disconnected
+5120.655 Game [Info]: SeamlessMigration phase: RCP_DEMOTE_ENTITIES
+5120.661 Game [Info]: SeamlessMigration phase: INVALID INDEX

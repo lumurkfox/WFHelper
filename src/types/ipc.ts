@@ -972,6 +972,7 @@ import type {
   PtImportResult,
   PtRunRecord,
   PtRunsPayload,
+  PtSkippedRun,
 } from "../../config/shared/profitTakerTypes.js";
 export type { PtRunRecord };
 
@@ -1010,6 +1011,7 @@ export interface IpcEventMap {
   "arbi-run-skipped": ArbiSkippedRun;
   "arbi-open-run": string;
   "pt-run-saved": PtRunRecord;
+  "pt-run-skipped": PtSkippedRun;
   "mission-rewards-updated": MissionRewardsPayload;
   "bounty-alerts-updated": import("../../config/shared/bountyAlerts.js").BountyAlert[];
   "custom-timers-updated": CustomTimer[];

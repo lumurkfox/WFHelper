@@ -117,6 +117,8 @@ describe("profitTakerTracker", () => {
 
   it("does not save a client-side run", async () => {
     const tracker = await freshTracker();
+    const onRunSkipped = vi.fn();
+    tracker.setPtCallbacks({ onRunSkipped });
     tracker.processProfitTakerLine(sessionLine(10), "file");
     tracker.processProfitTakerLine(phaseLine(20, "first"), "file");
     tracker.processProfitTakerLine(phaseLine(30, "second"), "file");
@@ -126,10 +128,15 @@ describe("profitTakerTracker", () => {
     expect(tracker.getPtRuns()).toEqual([]);
     // The partial capture is removed with the run.
     expect(fs.readdirSync(path.join(tmpDir, "pt-logs"))).toEqual([]);
+    // The player hears why instead of the fight just never showing up.
+    expect(onRunSkipped).toHaveBeenCalledTimes(1);
+    expect(onRunSkipped).toHaveBeenCalledWith({ reason: "client-side" });
   });
 
   it("drops a capture the player armed but never entered", async () => {
     const tracker = await freshTracker();
+    const onRunSkipped = vi.fn();
+    tracker.setPtCallbacks({ onRunSkipped });
     tracker.processProfitTakerLine(
       `${ts(5)} Script [Info]: ThemedSquadOverlay.lua: Active jobId set to /Lotus/Types/Gameplay/Venus/Jobs/Heists/HeistProfitTakerBountyFour_-6`,
       "file",
@@ -144,6 +151,8 @@ describe("profitTakerTracker", () => {
     );
     await tracker.awaitPendingPtSaves();
     expect(tracker.getPtRuns()).toEqual([]);
+    // Backing out of the bounty is the player's own doing; no notice for it.
+    expect(onRunSkipped).not.toHaveBeenCalled();
   });
 
   it("discards the in-flight capture when tracking is turned off", async () => {

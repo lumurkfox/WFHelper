@@ -224,6 +224,7 @@ export const PT_EXPORT_LOG = "pt:export-log";
 export const PT_IMPORT_LOG = "pt:import-log";
 export const PT_SHOW_LOG_IN_FOLDER = "pt:show-log-in-folder";
 export const PT_RUN_SAVED = "pt-run-saved";
+export const PT_RUN_SKIPPED = "pt-run-skipped";
 
 export const ARBI_SCHED_GET = "arbi-sched:get";
 export const ARBI_SCHED_SET_OCCURRENCE = "arbi-sched:set-occurrence";

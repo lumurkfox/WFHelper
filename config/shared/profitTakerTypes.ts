@@ -82,6 +82,13 @@ export interface PtRunRecord {
   duplicateOf?: string;
 }
 
+/** A captured run that was not saved; what the player is told about it. */
+export interface PtSkippedRun {
+  /** Only "client-side" is reported: the player joined someone else's fight, and only
+   * the host's log has the Camper lines that every phase timing is built from. */
+  reason: "client-side";
+}
+
 export interface PtRunsPayload {
   runs: PtRunRecord[];
   diskUsageBytes: number;

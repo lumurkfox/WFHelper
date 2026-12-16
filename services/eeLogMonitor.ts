@@ -35,7 +35,7 @@ import {
 } from "./profitTakerTracker";
 import { announceTradeDialog, settleTradeDialog } from "./tradeDialogWatch";
 import type { ArbiRunRecord, ArbiSkippedRun } from "../config/shared/arbiTypes";
-import type { PtRunRecord } from "../config/shared/profitTakerTypes";
+import type { PtRunRecord, PtSkippedRun } from "../config/shared/profitTakerTypes";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import type { TradeType, TradeDirection } from "../config/shared/statsTypes";
 import { stripPlatformGlyphs, isLogFrameworkLine, stripDialogArgTail } from "./tradeLogSanitize";
@@ -777,6 +777,7 @@ interface EeLogHandlers {
   onArbiRunSaved?: ((run: ArbiRunRecord) => void) | null;
   onArbiRunSkipped?: ((info: ArbiSkippedRun) => void) | null;
   onPtRunSaved?: ((run: PtRunRecord) => void) | null;
+  onPtRunSkipped?: ((info: PtSkippedRun) => void) | null;
 }
 
 type NormalizedEeLogHandlers = {
@@ -806,6 +807,7 @@ const NULL_EE_LOG_HANDLERS: NormalizedEeLogHandlers = {
   onArbiRunSaved: null,
   onArbiRunSkipped: null,
   onPtRunSaved: null,
+  onPtRunSkipped: null,
 };
 
 /** Keep a value only when it is a function, else null. */
@@ -847,6 +849,7 @@ function normalizeHandlers(
     onArbiRunSaved: asFunction(handlers.onArbiRunSaved),
     onArbiRunSkipped: asFunction(handlers.onArbiRunSkipped),
     onPtRunSaved: asFunction(handlers.onPtRunSaved),
+    onPtRunSkipped: asFunction(handlers.onPtRunSkipped),
   };
 }
 
@@ -891,7 +894,10 @@ export function startWatching(
     onRunSaved: normalized.onArbiRunSaved,
     onRunSkipped: normalized.onArbiRunSkipped,
   });
-  setPtCallbacks({ onRunSaved: normalized.onPtRunSaved });
+  setPtCallbacks({
+    onRunSaved: normalized.onPtRunSaved,
+    onRunSkipped: normalized.onPtRunSkipped,
+  });
 
   clearPollTimer();
   closePollFd();

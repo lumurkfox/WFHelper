@@ -785,6 +785,7 @@
               showGoldPlat={effectiveSort === "gold"}
               squadSize={$relicViewState.squadSize}
               {varziaStockKnown}
+              varzia={varziaKeys?.has(group.key) ?? false}
               {selectedOwned}
               {selected}
               {rewardIcons}

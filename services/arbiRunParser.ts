@@ -94,6 +94,12 @@ const LEVEL_CONNECTED = /Sys \[Info\]: ===\[ Game successfully connected to: (\S
 const LEVEL_OPENED = /Game \[Info\]: FrameworkCmd::OpenLevel - (\S+)/;
 /** Mission levels are generated under Proc; the orbiter shares that folder. */
 const MISSION_LEVEL = /^\/Lotus\/Levels\/Proc\/(?!PlayerShip)/;
+// The player's game drops its link to the old host. Mode 1 means it takes over as the new
+// host, mode 0 that it reconnects to someone else; seamless=1 is an in-place migration and
+// seamless=0 an ordinary disconnect such as leaving the mission. Every host load also logs
+// "HostMigration::ResetOldServerConnection()" and "FinalizeHostMigration, have data for 0
+// agent(s)", so neither of those says a migration happened.
+const HOST_MIGRATION = /ClientImpl::DisconnectCleanup \[host promotion mode=(\d+), seamless=1\]/;
 
 const SATURATION_BUCKET_WIDTH = 3;
 const SATURATION_MAX_COUNT = 30;
@@ -188,6 +194,9 @@ interface RunState {
    * spawn lines follow, the player became the host mid-run and the host-only figures
    * would cover only the part after the migration. */
   clientRotations: number;
+  /** A seamless host migration happened after the mission started. Rotations
+   * before it were played under the old host, so this run's role changed partway. */
+  migrated: boolean;
   /** Level the mission loaded into (the first connection after the run began). */
   missionLevel: string | null;
   /** A level other than the mission's loaded after the mission started. */
@@ -323,6 +332,7 @@ export function createArbiParser(): ArbiParser {
       eventCount: 0,
       hostTelemetry: false,
       clientRotations: 0,
+      migrated: false,
       missionLevel: null,
       leftMission: false,
       players: [],
@@ -380,7 +390,8 @@ export function createArbiParser(): ArbiParser {
         return isArbi ? startRun(name, ts) : null;
       }
       // Host-migration replay guard: the log can repeat the arbi mission-name
-      // line with an older timestamp after a migration - not a new run.
+      // line with an older timestamp after a migration - not a new run. The
+      // migration itself is read from the DisconnectCleanup line below.
       if (isArbi && ts > 0 && run.lastActivitySec > 0 && ts < run.lastActivitySec) return null;
       if (ts > 0) run.runEndSec = ts;
       return { type: "run-end", reason: "new-mission" };
@@ -498,6 +509,15 @@ export function createArbiParser(): ArbiParser {
       !MISSION_LEVEL.test(levelPath)
     ) {
       run.leftMission = true;
+    }
+
+    if (
+      run.missionStartSec !== null &&
+      !run.leftMission &&
+      line.includes("DisconnectCleanup") &&
+      HOST_MIGRATION.test(line)
+    ) {
+      run.migrated = true;
     }
 
     if (!run.hostTelemetry) {
@@ -734,10 +754,12 @@ export function createArbiParser(): ArbiParser {
     run = null;
 
     // No spawn lines means the player was a client throughout. Spawn lines that follow
-    // counted rotations mean they became the host partway: the rotations cover the whole
-    // run but the drones, enemies and precise start only the part after the migration, so
-    // the run stays a client run rather than mixing two windows into one drones/rotation.
-    const migrated = r.hostTelemetry && r.clientRotations > 0;
+    // counted rotations, or a logged in-mission migration, mean the role changed partway:
+    // the rotations cover the whole run but the drones, enemies and precise start only the
+    // part the player hosted, so the run stays a client run rather than mixing two windows
+    // into one drones/rotation. A migration before the first reward leaves no client
+    // rotation behind, so only the migration line catches that case.
+    const migrated = r.hostTelemetry && (r.clientRotations > 0 || r.migrated);
     const clientSide = !r.hostTelemetry || migrated;
     const drones = clientSide ? 0 : r.droneTimestamps.length;
     const validSpawns = clientSide ? 0 : countValidEnemies(r.spawnEvents);

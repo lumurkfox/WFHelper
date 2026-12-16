@@ -54,6 +54,9 @@ const BOUNTY_ORDER: Record<string, number> = {
   Cavia: 4,
   HexSyndicate: 5,
   "The Hex": 5,
+  TauFornaxDocks: 6,
+  TauFornaxJunkyard: 7,
+  TauFornaxCasino: 8,
 };
 
 type CycleAlertKey = "earth" | "cetus" | "vallis" | "cambion" | "duviri";

@@ -6,7 +6,11 @@
   import { worldLabel } from "../../lib/world/worldLabels.js";
   import { worldLabels } from "../../stores/world.js";
   import { titleCase } from "../../../config/shared/textNormalize.js";
-  import { syndicateDisplayName } from "../../../config/shared/bountyAlerts.js";
+  import {
+    isPredictedBountyBoard,
+    syndicateDisplayName,
+  } from "../../../config/shared/bountyAlerts.js";
+  import { bountyBoardName } from "../../lib/world/bountyAlerts.js";
   import type { SourceChannelToggles } from "../../../config/shared/notifications.js";
 
   /** How World state notifications are routed now; Settings owns the live copy. */
@@ -67,12 +71,30 @@
         <li class="flex items-start gap-1.5">
           <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
             <span class={chip}
-              >{worldLabel($worldLabels, syndicateDisplayName(alert.syndicateKey))}</span
+              >{bountyBoardName(
+                alert.syndicateKey,
+                syndicateDisplayName(alert.syndicateKey),
+                $tr,
+                $worldLabels,
+              )}</span
             >
+            {#if isPredictedBountyBoard(alert.syndicateKey)}
+              <span
+                class="inline-flex cursor-help items-center rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs font-semibold text-warning"
+                title={$tr("world.bountyPredictedTip")}
+                data-bounty-predicted
+                >{$tr("world.bountyPredicted")}<span class="sr-only"
+                  >: {$tr("world.bountyPredictedTip")}</span
+                ></span
+              >
+            {/if}
             <span class={chip}
               >{worldLabel(
                 $worldLabels,
-                alert.jobTitle ?? titleCase(alert.missionType),
+                alert.jobTitle ??
+                  (isPredictedBountyBoard(alert.syndicateKey)
+                    ? alert.missionType
+                    : titleCase(alert.missionType)),
                 alert.jobType ?? alert.missionType,
               )}</span
             >

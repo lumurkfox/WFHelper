@@ -27,6 +27,7 @@ import {
 import { titleCase } from "../config/shared/textNormalize";
 import { fetchJsonWithTimeout } from "./worldStateFetch";
 import { computeSteelPathHonors } from "./worldStateSteelPath";
+import { parseFornaxBounties } from "./fornaxBounties";
 
 const log = withScope("worldStateParser");
 
@@ -794,6 +795,19 @@ function cleanChallengeText(text: string, allyName?: string, count?: number): st
   return cleaned;
 }
 
+/** Fornax bounty rows name their node as the board's other rows name their
+ *  mission: Fornax nodes are named for the mission they run ("Spy"). */
+const FORNAX_BOUNTY_TEXT = {
+  nodeName(nodeId: string): string {
+    const region = REGION_TRANSLATION.regions[nodeId] ?? liveNodeName(nodeId);
+    const name = resolveDictValue(region?.name);
+    if (!name) return nodeId;
+    // DE's string table prints these node names in capitals.
+    return name === name.toUpperCase() ? titleCase(name) : name;
+  },
+  challengeText: (challengePath: string) => resolveChallengeInfo(challengePath),
+};
+
 /** Extract ally display name from oracle path (e.g. `.../QuincyAllyAgent` -> `Quincy`). */
 function resolveAllyName(allyPath: string | undefined): string | undefined {
   if (!allyPath) return undefined;
@@ -1490,7 +1504,10 @@ export function parseRaw(raw: WorldStateRaw | null): Record<string, unknown> | n
     vallisCycle: null,
     cambionCycle: null,
     invasions: rawInvasions,
-    bounties: rawBounties,
+    bounties: [
+      ...rawBounties,
+      ...parseFornaxBounties(raw.SyndicateMissions, nowMs, FORNAX_BOUNTY_TEXT),
+    ],
     dailyDeals,
   };
 }

@@ -1,6 +1,7 @@
 import { get, readonly, writable } from "svelte/store";
 import type { SyndicateWikiData } from "../../config/shared/syndicateWikiTypes.js";
 import { invoke, on } from "../lib/ipc.js";
+import { withBundledArt } from "../lib/syndicates/bundledArt.js";
 
 interface WikiState {
   status: "idle" | "loading" | "ready" | "error";
@@ -23,7 +24,7 @@ async function pull(): Promise<void> {
       const data = await Promise.resolve().then(() => invoke("getSyndicateWiki"));
       if (invalidated) continue;
       inFlight = null;
-      state.set({ status: "ready", data, error: null });
+      state.set({ status: "ready", data: withBundledArt(data), error: null });
     } catch (error) {
       if (invalidated) continue;
       inFlight = null;

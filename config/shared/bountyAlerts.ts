@@ -39,6 +39,20 @@ export interface BountyJobLike {
   enemyLevels?: unknown;
 }
 
+export type FornaxHub = "docks" | "junkyard" | "casino";
+
+/** Fornax runs three hub boards off one TauFornaxSyndicate seed; each gets its
+ *  own key so a watch names the hub, after the manifest tags Docks, Junkyard, Casino. */
+export const FORNAX_BOUNTY_BOARDS: ReadonlyArray<{
+  hub: FornaxHub;
+  syndicateKey: string;
+  name: string;
+}> = [
+  { hub: "docks", syndicateKey: "TauFornaxDocks", name: "Fornax Docks" },
+  { hub: "junkyard", syndicateKey: "TauFornaxJunkyard", name: "Fornax Junkyard" },
+  { hub: "casino", syndicateKey: "TauFornaxCasino", name: "Fornax Casino" },
+];
+
 const SYNDICATE_TAGS: Record<string, string> = {
   Ostrons: "CetusSyndicate",
   "Solaris United": "SolarisSyndicate",
@@ -46,7 +60,20 @@ const SYNDICATE_TAGS: Record<string, string> = {
   "The Holdfasts": "ZarimanSyndicate",
   "The Hex": "HexSyndicate",
   Cavia: "EntratiLabSyndicate",
+  ...Object.fromEntries(FORNAX_BOUNTY_BOARDS.map((board) => [board.name, board.syndicateKey])),
 };
+
+/** Boards the app rolls itself and nobody has checked in game. */
+export function isPredictedBountyBoard(syndicateKey: string): boolean {
+  const tag = canonicalSyndicateKey(syndicateKey);
+  return FORNAX_BOUNTY_BOARDS.some((board) => board.syndicateKey === tag);
+}
+
+/** The Fornax hub a board key names, if it is one. */
+export function fornaxHubOf(syndicateKey: string): FornaxHub | null {
+  const tag = canonicalSyndicateKey(syndicateKey);
+  return FORNAX_BOUNTY_BOARDS.find((board) => board.syndicateKey === tag)?.hub ?? null;
+}
 
 /** World-state groups name a syndicate by tag or by display name, and both spell
  *  the same bounty board; callers key their own tables off the tag this returns. */
@@ -102,6 +129,8 @@ interface BountyAlertHit {
   challengeDesc?: string;
   jobType?: string;
   enemyLevels: [number, number];
+  /** Rolled by the app, not confirmed in game. */
+  predicted?: boolean;
 }
 
 interface BountyGroupLike {
@@ -179,6 +208,7 @@ export function collectBountyAlertHits(
         ...(challengeDesc ? { challengeDesc } : {}),
         ...(jobType ? { jobType } : {}),
         enemyLevels: levels(job.enemyLevels),
+        ...(isPredictedBountyBoard(syndicateKey) ? { predicted: true } : {}),
       });
     }
   }
@@ -195,7 +225,8 @@ export function formatBountyAlertBody(
   const range = lo || hi ? ` ${lo}-${hi}` : "";
   const desc = hit.challengeDesc ? ` - ${hit.challengeDesc}` : "";
   const mission = (hit.jobType && jobTitle(hit.jobType)) || hit.missionType;
-  return `${hit.syndicate}: ${mission}${range}${desc}`;
+  const predicted = hit.predicted ? " (predicted)" : "";
+  return `${hit.syndicate}: ${mission}${range}${desc}${predicted}`;
 }
 
 /** The saved list after one bell press; pressing twice for the same state is a no-op. */

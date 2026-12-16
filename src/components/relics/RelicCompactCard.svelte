@@ -20,6 +20,7 @@
 
   import type { RelicNeedLevel } from "../../../config/shared/relicNeed.js";
   import { formatNeedChance } from "../../lib/relic/relicNeed.js";
+  import { relicVarziaHint } from "../../lib/relic/relicDropLocations.js";
 
   interface RowEvData {
     plat: number | null;
@@ -40,6 +41,8 @@
   export let showGoldPlat = false;
   export let squadSize: number;
   export let varziaStockKnown = true;
+  /** Varzia sells this relic this week. */
+  export let varzia = false;
   export let rewardIcons: RelicReward[] = [];
   export let plain = false;
   export let ownedCount: (group: RelicGroup, quality: RelicQuality) => number;
@@ -56,6 +59,7 @@
     flawless: "relics.quality.flawless",
     radiant: "relics.quality.radiant",
   };
+  $: varziaHint = relicVarziaHint(group, varzia, $tr);
   $: RELIC_QUALITY_LABEL = {
     intact: $tr(RELIC_QUALITY_LABEL_KEY.intact),
     exceptional: $tr(RELIC_QUALITY_LABEL_KEY.exceptional),
@@ -141,8 +145,15 @@
         class="relic-row-name overflow-hidden text-ellipsis whitespace-nowrap font-display text-xl font-semibold tracking-[0.01em]"
         >{group.name}</span
       >
-      <span class="relic-status-tag" class:vaulted={group.vaulted}>
-        {group.vaulted ? $tr("common.vaulted") : $tr("common.unvaulted")}
+      <span class="flex flex-wrap items-center gap-1">
+        <span class="relic-status-tag" class:vaulted={group.vaulted}>
+          {group.vaulted ? $tr("common.vaulted") : $tr("common.unvaulted")}
+        </span>
+        {#if varziaHint}
+          <span class="relic-varzia-tag" title={varziaHint} data-relic-varzia>
+            {$tr("relics.card.varzia")}
+          </span>
+        {/if}
       </span>
     </span>
 
@@ -300,6 +311,21 @@
     letter-spacing: 0.04em;
     text-transform: uppercase;
     line-height: 1.2;
+  }
+  .relic-varzia-tag {
+    width: fit-content;
+    border: 1px solid color-mix(in oklab, var(--success) 40%, transparent);
+    border-radius: var(--radius-sm);
+    background: color-mix(in oklab, var(--success) 13%, transparent);
+    color: color-mix(in oklab, var(--success) 82%, white);
+    padding: 0.08rem 0.32rem;
+    font-family: var(--font-display);
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    line-height: 1.2;
+    cursor: help;
   }
   .relic-status-tag.vaulted {
     border-color: color-mix(in oklab, var(--danger) 38%, transparent);

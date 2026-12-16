@@ -9,6 +9,7 @@
     vendorCurrencies,
     vendorCycleCount,
     vendorGroupTiming,
+    vendorRotates,
     vendorsFor,
   } from "../../lib/syndicates/detail.js";
   import {
@@ -56,6 +57,11 @@
             </span>
           {/each}
         </header>
+        {#if vendorRotates(vendor)}
+          <p data-vendor-full-list class="m-0 text-xs text-text-muted">
+            {$tr("syndicates.vendorFullList", { vendor: vendor.name })}
+          </p>
+        {/if}
         {#each vendor.groups as group (group.key)}
           {@const label = cadenceLabel(group.cadence)}
           {@const timing = vendorGroupTiming(group.cadence, $clock)}
@@ -81,6 +87,10 @@
                     })}
                   </span>
                 {/key}
+              {:else if timing.kind === "rotating"}
+                <span data-vendor-untimed class="text-xs text-text-muted">
+                  {$tr("syndicates.untimedCycle")}
+                </span>
               {/if}
             </div>
             <div class="flex flex-wrap items-center gap-2 text-xs">

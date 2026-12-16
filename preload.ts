@@ -151,6 +151,7 @@ import {
   PT_IMPORT_LOG,
   PT_SHOW_LOG_IN_FOLDER,
   PT_RUN_SAVED,
+  PT_RUN_SKIPPED,
   ARBI_SCHED_GET,
   ARBI_SCHED_SET_OCCURRENCE,
   ARBI_SCHED_SET_FAVORITE,
@@ -420,6 +421,7 @@ try {
     importPtLog: inv<"importPtLog">(PT_IMPORT_LOG),
     showPtRunLogInFolder: inv<"showPtRunLogInFolder">(PT_SHOW_LOG_IN_FOLDER),
     onPtRunSaved: ipcDataBridge<IpcEventMap["pt-run-saved"]>(ipcRenderer, PT_RUN_SAVED),
+    onPtRunSkipped: ipcDataBridge<IpcEventMap["pt-run-skipped"]>(ipcRenderer, PT_RUN_SKIPPED),
 
     getMissionRewards: inv<"getMissionRewards">(MISSION_REWARDS_GET),
     getMissionRewardsPage: inv<"getMissionRewardsPage">(MISSION_REWARDS_PAGE),

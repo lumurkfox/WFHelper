@@ -376,6 +376,13 @@ test.describe("Syndicates", () => {
     const commissions = panel.locator('[data-vendor-group="commissions"]');
     await expect(commissions.locator("[data-vendor-cadence]")).toHaveText("Rotates every 8 hours");
     await expect(commissions.locator("[data-vendor-countdown]")).toHaveCount(0);
+    await expect(commissions.locator("[data-vendor-untimed]")).toHaveText(
+      "No countdown: the game does not publish when this cycle started.",
+    );
+    await expect(weekly.locator("[data-vendor-untimed]")).toHaveCount(0);
+    await expect(panel.locator("[data-vendor-full-list]")).toHaveText(
+      "This lists everything Archimedean Yonta can offer, not what is on sale today. The game does not publish current vendor stock, so check in game.",
+    );
     await expect(panel.locator("[data-vendor-possible]")).toHaveText([
       "Possible stock",
       "Possible stock",
@@ -391,6 +398,7 @@ test.describe("Syndicates", () => {
     await expect(panel.locator("[data-vendor-cadence]")).toHaveText("Always available");
     await expect(panel.locator("[data-vendor-countdown]")).toHaveCount(0);
     await expect(panel.locator("[data-vendor-possible]")).toHaveText("Possible stock");
+    await expect(panel.locator("[data-vendor-full-list]")).toHaveCount(0);
     await expect(panel).not.toContainText(/\blive\b/i);
   });
 

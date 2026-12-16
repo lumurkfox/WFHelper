@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { MISSION_TYPE_LABELS } from "../../config/shared/missionTypes";
 import * as parser from "../../services/worldStateParser";
+import rotation from "../fixtures/world/bountyRotation-2026-12-16.json";
 
 // parseRaw returns Record<string, unknown>; shape only what these tests read.
 interface ParsedWorldState {
@@ -938,5 +939,47 @@ describe("worldStateParser.parseBountyCycleBounties", () => {
 
     const [zariman] = cycle({ ZarimanSyndicate: nodes(6) });
     expect(zariman.jobs[5].enemyLevels).toEqual([0, 0]);
+  });
+});
+
+describe("worldStateParser Fornax bounties", () => {
+  const fornax = rotation.syndicateMissions[1]!;
+
+  it("adds the three predicted Fornax boards beside the other syndicates", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Number(fornax.Activation.$date.$numberLong) + 60_000);
+      const parsed = parser.parseRaw({
+        SyndicateMissions: rotation.syndicateMissions,
+      } as unknown as Parameters<typeof parser.parseRaw>[0]) as unknown as {
+        bounties: Array<{
+          syndicateKey: string;
+          predicted?: boolean;
+          jobs: Array<{ type: string }>;
+        }>;
+      };
+      expect(parsed.bounties.map((b) => [b.syndicateKey, b.predicted, b.jobs.length])).toEqual([
+        ["TauFornaxDocks", true, 4],
+        ["TauFornaxJunkyard", true, 4],
+        ["TauFornaxCasino", true, 4],
+      ]);
+      // The bundled region table has no Tau nodes, so rows read the node id.
+      expect(parsed.bounties[0]!.jobs[0]!.type).toBe("TauNode122");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops them once the rotation has ended", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Number(fornax.Expiry.$date.$numberLong) + 1);
+      const parsed = parser.parseRaw({
+        SyndicateMissions: rotation.syndicateMissions,
+      } as unknown as Parameters<typeof parser.parseRaw>[0]) as unknown as { bounties: unknown[] };
+      expect(parsed.bounties).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

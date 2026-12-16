@@ -292,6 +292,11 @@ export function vendorCurrencies(vendor: SyndicateVendor) {
   return [...new Map(prices.map((price) => [price.itemType, price])).values()];
 }
 
+/** Whether any stock rotates, so the listed offers are more than what is on sale now. */
+export function vendorRotates(vendor: Pick<SyndicateVendor, "groups">) {
+  return vendor.groups.some((group) => group.cadence.kind === "rotating");
+}
+
 export function vendorCycleCount({ cadence, offeredPerCycle, items }: SyndicateVendorGroup) {
   return cadence.kind === "rotating" && offeredPerCycle !== null && offeredPerCycle < items.length
     ? offeredPerCycle
