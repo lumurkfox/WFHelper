@@ -78,6 +78,7 @@ import { createCoalescedTask } from "./services/coalescedTask";
 import * as publicExportSource from "./services/publicExportSource";
 import { setLiveNodeNames } from "./services/regionNames";
 import * as dropData from "./services/dropData";
+import { createRelicRefresh } from "./services/relicRefresh";
 import * as wfmCatalog from "./services/wfmCatalog";
 import * as wfmSession from "./services/wfmSession";
 import * as wfmPresence from "./services/wfmPresence";
@@ -132,8 +133,6 @@ import {
   HELPER_GET_STATUS,
   HELPER_RUN_NOW,
   INVENTORY_UPDATED,
-  ITEM_DB_UPDATED,
-  RELIC_DB_UPDATED,
   ARBI_RUN_SAVED,
   ARBI_RUN_SKIPPED,
   PT_RUN_SAVED,
@@ -590,8 +589,7 @@ function rebuildGameData(source: string): void {
   itemDb.buildDatabase();
   // Relics and their reward names depend on both sources.
   relicService.invalidateRelicDatabase();
-  refreshRelicState();
-  popoutIpc.broadcastToRenderers(ITEM_DB_UPDATED);
+  relicRefresh.onGameDataRebuilt();
   log.info(
     `[ItemDB] Rebuilt with refreshed ${source} in ${Math.round(performance.now() - startedAt)} ms`,
   );
@@ -741,32 +739,21 @@ function initGameMonitoring(profileStage: ProfileStage): void {
   profileStage("ee-log:watch-start", eeLogStart);
 
   const rewardItemsStart = Date.now();
-  if (syncRelicRewardItems()) popoutIpc.broadcastToRenderers(ITEM_DB_UPDATED);
+  relicRefresh.syncAtStartup();
   profileStage("relic-reward-items:prepare", rewardItemsStart);
 }
 
-// The relic planner is the source of truth for Prime part vault state. Returns true when
-// that moved item vault state, which the renderer only sees after an item database refetch.
-function syncRelicRewardItems(): boolean {
-  try {
-    const items = relicService.getRelicRewardItems();
-    rewardScanner.setRelicItems(items);
-    return itemDb.applyRelicRewardVaulting(items);
-  } catch (err) {
-    log.error("[RewardScanner] Failed to load relic items:", (err as Error).message);
-    return false;
-  }
-}
-
-function refreshRelicState(): boolean {
-  const itemsChanged = syncRelicRewardItems();
-  rewardOverlayIpc.onRelicDatabaseChanged();
-  popoutIpc.broadcastToRenderers(RELIC_DB_UPDATED);
-  return itemsChanged;
-}
+const relicRefresh = createRelicRefresh({
+  getRelicRewardItems: () => relicService.getRelicRewardItems(),
+  setRelicItems: (items) => rewardScanner.setRelicItems(items),
+  applyRelicRewardVaulting: (items) => itemDb.applyRelicRewardVaulting(items),
+  onRelicDatabaseChanged: () => rewardOverlayIpc.onRelicDatabaseChanged(),
+  broadcast: (channel) => popoutIpc.broadcastToRenderers(channel),
+  logError: (message, ...args) => log.error(message, ...args),
+});
 
 function onRelicDataUpdated(): void {
-  if (refreshRelicState()) popoutIpc.broadcastToRenderers(ITEM_DB_UPDATED);
+  relicRefresh.onRelicDataUpdated();
 }
 
 void app.whenReady().then(async () => {

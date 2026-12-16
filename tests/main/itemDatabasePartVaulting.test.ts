@@ -8,6 +8,8 @@ vi.mock("../../services/bundledGameData", async (importOriginal) => ({
 }));
 
 import * as itemDb from "../../services/itemDatabase";
+import { parseInventory } from "../../src/lib/inventory";
+import type { ItemDbEntry } from "../../src/types/inventory";
 
 const WEAPON_PARTS = "/Lotus/Types/Recipes/Weapons/WeaponParts";
 const FRAME_RECIPES = "/Lotus/Types/Recipes/WarframeRecipes";
@@ -26,6 +28,10 @@ const DELTA_BLUEPRINT = `${FRAME_RECIPES}/DeltaPrimeBlueprint`;
 const DELTA_SYSTEMS_COMPONENT = `${FRAME_RECIPES}/DeltaPrimeSystemsComponent`;
 const DELTA_SYSTEMS_BLUEPRINT = `${FRAME_RECIPES}/DeltaPrimeSystemsBlueprint`;
 const DELTA_VENARI = "/Lotus/Powersuits/Delta/Kavat/DeltaPrimeKavatPowerSuit";
+const FOXTROT = "/Lotus/Powersuits/Foxtrot/FoxtrotPrime";
+const FOXTROT_BLUEPRINT = `${FRAME_RECIPES}/FoxtrotPrimeBlueprint`;
+const FOXTROT_SYSTEMS_BLUEPRINT = `${FRAME_RECIPES}/FoxtrotPrimeSystemsBlueprint`;
+const FOXTROT_SYSTEMS_COMPONENT = `${FRAME_RECIPES}/FoxtrotPrimeSystemsComponent`;
 const ECHO = "/Lotus/Weapons/Tenno/Rifle/EchoPrime";
 const ORIGIN_CELL = "/Lotus/Types/Items/MiscItems/OrokinCell";
 // Real bundled sentinel and its default weapon.
@@ -67,6 +73,7 @@ function rows() {
     weapon(CHARLIE, "Charlie Prime", true, [CHARLIE_BLUEPRINT, CHARLIE_STOCK]),
     weapon(ECHO, "Echo Prime", false, []),
     frame(DELTA, "Delta Prime", false, [DELTA_BLUEPRINT, DELTA_SYSTEMS_COMPONENT, ORIGIN_CELL]),
+    frame(FOXTROT, "Foxtrot Prime", true, [FOXTROT_BLUEPRINT, FOXTROT_SYSTEMS_BLUEPRINT]),
     frame(DELTA_VENARI, "Venari Prime", false),
     { ...frame(WYRM, "Wyrm Prime", true), category: "Sentinels", type: "Sentinel" },
   ];
@@ -127,12 +134,26 @@ describe("itemDatabase.applyRelicRewardVaulting", () => {
     expect(vaultedOf(DELTA)).toBe(true);
   });
 
-  it("reaches a Blueprint reward through the Component alias", () => {
-    itemDb.applyRelicRewardVaulting([
-      reward(DELTA_BLUEPRINT, true),
-      reward(DELTA_SYSTEMS_COMPONENT, true),
-    ]);
-    expect(vaultedOf(DELTA)).toBe(true);
+  it("reaches a Blueprint-spelled part through a Component-spelled reward", () => {
+    // Foxtrot lists the part as ...SystemsBlueprint; the relic names it ...SystemsComponent.
+    expect(vaultedOf(FOXTROT)).toBe(true);
+    expect(vaultedOf(FOXTROT_SYSTEMS_BLUEPRINT)).toBe(true);
+    expect(vaultedOf(FOXTROT_SYSTEMS_COMPONENT)).toBeUndefined();
+
+    expect(
+      itemDb.applyRelicRewardVaulting([
+        reward(FOXTROT_BLUEPRINT, true),
+        reward(FOXTROT_SYSTEMS_COMPONENT, false),
+      ]),
+    ).toBe(true);
+    // Only the alias carries the dropping reward to the part and, through it, the set.
+    expect(vaultedOf(FOXTROT_SYSTEMS_BLUEPRINT)).toBe(false);
+    expect(vaultedOf(FOXTROT_BLUEPRINT)).toBe(true);
+    expect(vaultedOf(FOXTROT)).toBe(false);
+
+    expect(itemDb.applyRelicRewardVaulting([])).toBe(true);
+    expect(vaultedOf(FOXTROT_SYSTEMS_BLUEPRINT)).toBe(true);
+    expect(vaultedOf(FOXTROT)).toBe(true);
   });
 
   it("vaults a part only while every relic carrying it is vaulted", () => {
@@ -201,6 +222,28 @@ describe("itemDatabase.applyRelicRewardVaulting", () => {
     expect(itemDb.getRendererLookup()[ALPHA_BARREL]?.vaulted).toBe(false);
     itemDb.applyRelicRewardVaulting([reward(ALPHA_BARREL, true)]);
     expect(itemDb.getRendererLookup()[ALPHA_BARREL]?.vaulted).toBe(true);
+  });
+
+  it("gives an inventory row spelled ...Blueprint the bare part's state", () => {
+    // The set lists the bare part; the inventory holds it as ...Blueprint.
+    const owned = `${ALPHA_BARREL}Blueprint`;
+    const parse = () =>
+      parseInventory(
+        { MiscItems: [{ ItemType: owned, ItemCount: 1 }] },
+        itemDb.getRendererLookup() as unknown as Record<string, ItemDbEntry>,
+      ).find((item) => item.internalName === owned);
+
+    expect(itemDb.lookupItem(owned)).toBeNull();
+    expect(itemDb.getRendererLookup()[owned]?.name).toBe(
+      itemDb.getRendererLookup()[ALPHA_BARREL]?.name,
+    );
+    expect(parse()?.vaulted).toBe(false);
+
+    itemDb.applyRelicRewardVaulting([reward(ALPHA_BARREL, true)]);
+    expect(parse()?.vaulted).toBe(true);
+
+    itemDb.applyRelicRewardVaulting([]);
+    expect(parse()?.vaulted).toBe(false);
   });
 
   it("vaults Venari with her frame, and unvaults her with it", () => {
