@@ -1,0 +1,1454 @@
+{
+  "source": "api.warframe.com/cdn/worldState.php and oracle.browse.wf/bounty-cycle, 2026-12-16 18:32-21:02 UTC rotation; manifests from calamity-inc/wf.browse.oracle data/",
+  "syndicateMissions": [
+    {
+      "_id": {
+        "$oid": "6b22d9400000000000000006"
+      },
+      "Activation": {
+        "$date": {
+          "$numberLong": "1797445952852"
+        }
+      },
+      "Expiry": {
+        "$date": {
+          "$numberLong": "1797454951726"
+        }
+      },
+      "Tag": "HexSyndicate",
+      "Seed": 82882,
+      "Nodes": []
+    },
+    {
+      "_id": {
+        "$oid": "6b22d9400000000000000019"
+      },
+      "Activation": {
+        "$date": {
+          "$numberLong": "1797445952852"
+        }
+      },
+      "Expiry": {
+        "$date": {
+          "$numberLong": "1797454951726"
+        }
+      },
+      "Tag": "TauFornaxSyndicate",
+      "Seed": 82882,
+      "Nodes": []
+    }
+  ],
+  "oracle": {
+    "expiry": 1797454951726,
+    "zarimanFaction": "FC_GRINEER",
+    "bounties": {
+      "ZarimanSyndicate": [
+        {
+          "node": "SolNode230",
+          "challenge": "/Lotus/Types/Challenges/Zariman/ZarimanCorruptionKeepMeterLowEasyChallenge"
+        },
+        {
+          "node": "SolNode233",
+          "challenge": "/Lotus/Types/Challenges/Zariman/ZarimanFindMelicaCacheChallenge"
+        },
+        {
+          "node": "SolNode231",
+          "challenge": "/Lotus/Types/Challenges/Zariman/ZarimanUseVoidRiftsChallenge"
+        },
+        {
+          "node": "SolNode235",
+          "challenge": "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorHardChallenge"
+        },
+        {
+          "node": "SolNode232",
+          "challenge": "/Lotus/Types/Challenges/Zariman/ZarimanKillGrineerVeryHardChallenge"
+        }
+      ],
+      "EntratiLabSyndicate": [
+        {
+          "node": "SolNode718",
+          "challenge": "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVialedEnemyChallenge"
+        },
+        {
+          "node": "SolNode715",
+          "challenge": "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigEasyChallenge"
+        },
+        {
+          "node": "SolNode721",
+          "challenge": "/Lotus/Types/Challenges/EntratiLab/EntratiLabDestroyDecorationChallenge"
+        },
+        {
+          "node": "SolNode719",
+          "challenge": "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge"
+        },
+        {
+          "node": "SolNode717",
+          "challenge": "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeHardChallenge"
+        }
+      ],
+      "HexSyndicate": [
+        {
+          "node": "SolNode856",
+          "challenge": "/Lotus/Types/Challenges/Vania/VaniaDestroyVehiclesEasy",
+          "ally": "/Lotus/Types/Gameplay/1999Wf/ProtoframeAllies/EleanorAllyAgent"
+        },
+        {
+          "node": "SolNode853",
+          "challenge": "/Lotus/Types/Challenges/Vania/VaniaInfestedCrossfire",
+          "ally": "/Lotus/Types/Gameplay/1999Wf/ProtoframeAllies/ArthurAllyAgent"
+        },
+        {
+          "node": "SolNode858",
+          "challenge": "/Lotus/Types/Challenges/Vania/VaniaHighKillNormal",
+          "ally": "/Lotus/Types/Gameplay/1999Wf/ProtoframeAllies/LettieAllyAgent"
+        },
+        {
+          "node": "SolNode854",
+          "challenge": "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsHard",
+          "ally": "/Lotus/Types/Gameplay/1999Wf/ProtoframeAllies/AmirAllyAgent"
+        },
+        {
+          "node": "SolNode850",
+          "challenge": "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
+          "ally": "/Lotus/Types/Gameplay/1999Wf/ProtoframeAllies/QuincyAllyAgent"
+        },
+        {
+          "node": "SolNode852",
+          "challenge": "/Lotus/Types/Challenges/Vania/VaniaAbilityKillVeryHard",
+          "ally": "/Lotus/Types/Gameplay/1999Wf/ProtoframeAllies/AoiAllyAgent"
+        },
+        {
+          "node": "SolNode850",
+          "challenge": "/Lotus/Types/Challenges/Vania/Lich/LichVaniaSafeCracker"
+        }
+      ]
+    }
+  },
+  "manifests": {
+    "ZarimanSyndicate": {
+      "nodes": ["SolNode230", "SolNode231", "SolNode232", "SolNode233", "SolNode235"],
+      "tiers": [
+        {
+          "challenges": [
+            {
+              "node": "",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanFindMelicaCacheChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanUseVoidRiftsEasyChallenge"
+              ]
+            },
+            {
+              "node": "SolNode230",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanCorruptionCollectLargeOrbsEasyChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanCorruptionCollectOrbsEasyChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanCorruptionKeepMeterLowEasyChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanFloodCompleteWavesEasyChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorEasyChallenge"
+              ]
+            },
+            {
+              "node": "SolNode230",
+              "faction": "FC_GRINEER",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillGrineerEasyChallenge"]
+            },
+            {
+              "node": "SolNode230",
+              "faction": "FC_CORPUS",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillCorpusEasyChallenge"]
+            },
+            {
+              "node": "SolNode231",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanExterminateFastCompleteChallenge"
+              ]
+            },
+            {
+              "node": "SolNode232",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanSurvivalAbove50EasyChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanCascadeCompleteWavesEasyChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorEasyChallenge"
+              ]
+            },
+            {
+              "node": "SolNode232",
+              "faction": "FC_GRINEER",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillGrineerEasyChallenge"]
+            },
+            {
+              "node": "SolNode232",
+              "faction": "FC_CORPUS",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillCorpusEasyChallenge"]
+            },
+            {
+              "node": "SolNode233",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanAssassinateCollectScrapCratesEasyChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanAssassinateUseAllTurretsChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanAssassinateKillAngelsEasyChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorEasyChallenge"
+              ]
+            },
+            {
+              "node": "SolNode233",
+              "faction": "FC_GRINEER",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillGrineerEasyChallenge"]
+            },
+            {
+              "node": "SolNode233",
+              "faction": "FC_CORPUS",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillCorpusEasyChallenge"]
+            },
+            {
+              "node": "SolNode235",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanMobDefProtectShieldsChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorEasyChallenge"
+              ]
+            }
+          ]
+        },
+        {
+          "challenges": [
+            {
+              "node": "",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanFindMelicaCacheChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanUseVoidRiftsEasyChallenge"
+              ]
+            },
+            {
+              "node": "SolNode230",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanCorruptionCollectLargeOrbsEasyChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanCorruptionCollectOrbsEasyChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanCorruptionKeepMeterLowEasyChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanFloodCompleteWavesEasyChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorEasyChallenge"
+              ]
+            },
+            {
+              "node": "SolNode230",
+              "faction": "FC_GRINEER",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillGrineerEasyChallenge"]
+            },
+            {
+              "node": "SolNode230",
+              "faction": "FC_CORPUS",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillCorpusEasyChallenge"]
+            },
+            {
+              "node": "SolNode231",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanExterminateFastCompleteChallenge"
+              ]
+            },
+            {
+              "node": "SolNode232",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanSurvivalAbove50EasyChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanCascadeCompleteWavesEasyChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorEasyChallenge"
+              ]
+            },
+            {
+              "node": "SolNode232",
+              "faction": "FC_GRINEER",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillGrineerEasyChallenge"]
+            },
+            {
+              "node": "SolNode232",
+              "faction": "FC_CORPUS",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillCorpusEasyChallenge"]
+            },
+            {
+              "node": "SolNode233",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanAssassinateCollectScrapCratesEasyChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanAssassinateUseAllTurretsChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanAssassinateKillAngelsEasyChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorEasyChallenge"
+              ]
+            },
+            {
+              "node": "SolNode233",
+              "faction": "FC_GRINEER",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillGrineerEasyChallenge"]
+            },
+            {
+              "node": "SolNode233",
+              "faction": "FC_CORPUS",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillCorpusEasyChallenge"]
+            },
+            {
+              "node": "SolNode235",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanMobDefProtectShieldsChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorEasyChallenge"
+              ]
+            }
+          ]
+        },
+        {
+          "challenges": [
+            {
+              "node": "",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanFindMelicaCacheChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanUseVoidRiftsChallenge"
+              ]
+            },
+            {
+              "node": "SolNode230",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanCorruptionCollectLargeOrbsChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanCorruptionCollectOrbsChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanCorruptionKeepMeterLowChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanFloodCompleteWavesChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanDefeatVoidAngelChallenge"
+              ]
+            },
+            {
+              "node": "SolNode230",
+              "faction": "FC_GRINEER",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillGrineerChallenge"]
+            },
+            {
+              "node": "SolNode230",
+              "faction": "FC_CORPUS",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillCorpusChallenge"]
+            },
+            {
+              "node": "SolNode231",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanExterminateFastCompleteChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanDefeatVoidAngelChallenge"
+              ]
+            },
+            {
+              "node": "SolNode232",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanSurvivalAbove50Challenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanCascadeCompleteWavesChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanDefeatVoidAngelChallenge"
+              ]
+            },
+            {
+              "node": "SolNode232",
+              "faction": "FC_GRINEER",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillGrineerChallenge"]
+            },
+            {
+              "node": "SolNode232",
+              "faction": "FC_CORPUS",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillCorpusChallenge"]
+            },
+            {
+              "node": "SolNode233",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanKeepBarracksAliveChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanAssassinateCollectScrapCratesChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanAssassinateUseAllTurretsChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanAssassinateKillAngelsChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorChallenge"
+              ]
+            },
+            {
+              "node": "SolNode233",
+              "faction": "FC_GRINEER",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillGrineerChallenge"]
+            },
+            {
+              "node": "SolNode233",
+              "faction": "FC_CORPUS",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillCorpusChallenge"]
+            },
+            {
+              "node": "SolNode235",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanMobDefProtectShieldsChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanDefeatVoidAngelChallenge"
+              ]
+            }
+          ]
+        },
+        {
+          "challenges": [
+            {
+              "node": "",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanFindMelicaCacheChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanUseVoidRiftsHardChallenge"
+              ]
+            },
+            {
+              "node": "SolNode230",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanCorruptionCollectLargeOrbsHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanCorruptionCollectOrbsHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanCorruptionKeepMeterLowHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanFloodCompleteWavesHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanDefeatVoidAngelChallenge"
+              ]
+            },
+            {
+              "node": "SolNode230",
+              "faction": "FC_GRINEER",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillGrineerHardChallenge"]
+            },
+            {
+              "node": "SolNode230",
+              "faction": "FC_CORPUS",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillCorpusHardChallenge"]
+            },
+            {
+              "node": "SolNode231",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanExterminateFastCompleteChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanDefeatVoidAngelChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanExterminateNoPowersChallenge"
+              ]
+            },
+            {
+              "node": "SolNode232",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanSurvivalAbove50HardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanCascadeCompleteWavesHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanDefeatVoidAngelChallenge"
+              ]
+            },
+            {
+              "node": "SolNode232",
+              "faction": "FC_GRINEER",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillGrineerHardChallenge"]
+            },
+            {
+              "node": "SolNode232",
+              "faction": "FC_CORPUS",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillCorpusHardChallenge"]
+            },
+            {
+              "node": "SolNode233",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanKeepBarracksAliveHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanAssassinateCollectScrapCratesHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanAssassinateUseAllTurretsChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanAssassinateKillAngelsHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorHardChallenge"
+              ]
+            },
+            {
+              "node": "SolNode233",
+              "faction": "FC_GRINEER",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillGrineerHardChallenge"]
+            },
+            {
+              "node": "SolNode233",
+              "faction": "FC_CORPUS",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillCorpusHardChallenge"]
+            },
+            {
+              "node": "SolNode235",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanMobDefProtectShieldsChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanDefeatVoidAngelChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanExterminateNoPowersChallenge"
+              ]
+            }
+          ]
+        },
+        {
+          "challenges": [
+            {
+              "node": "",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanFindMelicaCacheChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanUseVoidRiftsHardChallenge"
+              ]
+            },
+            {
+              "node": "SolNode230",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanCorruptionCollectLargeOrbsVeryHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanCorruptionCollectOrbsVeryHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanCorruptionKeepMeterLowVeryHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanFloodCompleteWavesVeryHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorVeryHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanDefeatVoidAngelChallenge"
+              ]
+            },
+            {
+              "node": "SolNode230",
+              "faction": "FC_GRINEER",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillGrineerVeryHardChallenge"]
+            },
+            {
+              "node": "SolNode230",
+              "faction": "FC_CORPUS",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillCorpusVeryHardChallenge"]
+            },
+            {
+              "node": "SolNode231",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanExterminateFastCompleteChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanDefeatVoidAngelChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanExterminateNoPowersChallenge"
+              ]
+            },
+            {
+              "node": "SolNode232",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanSurvivalAbove50VeryHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanCascadeCompleteWavesVeryHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorVeryHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanDefeatVoidAngelChallenge"
+              ]
+            },
+            {
+              "node": "SolNode232",
+              "faction": "FC_GRINEER",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillGrineerVeryHardChallenge"]
+            },
+            {
+              "node": "SolNode232",
+              "faction": "FC_CORPUS",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillCorpusVeryHardChallenge"]
+            },
+            {
+              "node": "SolNode233",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanKeepBarracksAliveVeryHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanAssassinateCollectScrapCratesVeryHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanAssassinateUseAllTurretsChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanAssassinateKillAngelsVeryHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorVeryHardChallenge"
+              ]
+            },
+            {
+              "node": "SolNode233",
+              "faction": "FC_GRINEER",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillGrineerVeryHardChallenge"]
+            },
+            {
+              "node": "SolNode233",
+              "faction": "FC_CORPUS",
+              "challenges": ["/Lotus/Types/Challenges/Zariman/ZarimanKillCorpusVeryHardChallenge"]
+            },
+            {
+              "node": "SolNode235",
+              "challenges": [
+                "/Lotus/Types/Challenges/Zariman/ZarimanMobDefProtectShieldsChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanKillAsOperatorVeryHardChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanDefeatVoidAngelChallenge",
+                "/Lotus/Types/Challenges/Zariman/ZarimanExterminateNoPowersChallenge"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "EntratiLabSyndicate": {
+      "nodes": ["SolNode715", "SolNode716", "SolNode717", "SolNode718", "SolNode719", "SolNode721"],
+      "tiers": [
+        {
+          "challenges": [
+            {
+              "node": "",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabRangedMechWeakpointEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDestroyDecorationChallenge"
+              ]
+            },
+            {
+              "node": "SolNode715",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabCollectTearsChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabLootCratesChallenge"
+              ]
+            },
+            {
+              "node": "SolNode716",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabLootCratesChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabSixMinuteChallenge"
+              ]
+            },
+            {
+              "node": "SolNode717",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabLootCratesChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVialedEnemyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabSummonNecramechChallenge"
+              ]
+            },
+            {
+              "node": "SolNode718",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabAlchemyGrenadeElectricEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabAlchemyGrenadeFireEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabAlchemyGrenadeIceEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabAlchemyGrenadeToxinEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVialedEnemyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabSummonNecramechChallenge"
+              ]
+            },
+            {
+              "node": "SolNode719",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefenseActivatePillarEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge"
+              ]
+            },
+            {
+              "node": "SolNode721",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabLootCratesChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVialedEnemyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateConduitsQuickChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDestroyDemolystLimbsEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabNearConduitVulnerabilityChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabUnstableDocketsChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabSummonNecramechChallenge"
+              ]
+            }
+          ]
+        },
+        {
+          "challenges": [
+            {
+              "node": "",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabRangedMechWeakpointEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDestroyDecorationChallenge"
+              ]
+            },
+            {
+              "node": "SolNode715",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabCollectTearsChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabLootCratesChallenge"
+              ]
+            },
+            {
+              "node": "SolNode716",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabLootCratesChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabSixMinuteChallenge"
+              ]
+            },
+            {
+              "node": "SolNode717",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabLootCratesChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVialedEnemyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabSummonNecramechChallenge"
+              ]
+            },
+            {
+              "node": "SolNode718",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabAlchemyGrenadeElectricEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabAlchemyGrenadeFireEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabAlchemyGrenadeIceEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabAlchemyGrenadeToxinEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVialedEnemyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabSummonNecramechChallenge"
+              ]
+            },
+            {
+              "node": "SolNode719",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefenseActivatePillarEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge"
+              ]
+            },
+            {
+              "node": "SolNode721",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabLootCratesChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVialedEnemyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateConduitsQuickChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDestroyDemolystLimbsEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabNearConduitVulnerabilityChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabUnstableDocketsChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabSummonNecramechChallenge"
+              ]
+            }
+          ]
+        },
+        {
+          "challenges": [
+            {
+              "node": "",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabRangedMechWeakpointChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDestroyDecorationChallenge"
+              ]
+            },
+            {
+              "node": "SolNode715",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabCollectTearsChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabLootCratesChallenge"
+              ]
+            },
+            {
+              "node": "SolNode716",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabLootCratesChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabSixMinuteChallenge"
+              ]
+            },
+            {
+              "node": "SolNode717",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabLootCratesChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVialedEnemyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabSummonNecramechChallenge"
+              ]
+            },
+            {
+              "node": "SolNode718",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabAlchemyGrenadeElectricChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabAlchemyGrenadeFireChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabAlchemyGrenadeIceChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabAlchemyGrenadeToxinChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVialedEnemyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabSummonNecramechChallenge"
+              ]
+            },
+            {
+              "node": "SolNode719",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefenseActivatePillarChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge"
+              ]
+            },
+            {
+              "node": "SolNode721",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabLootCratesChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVialedEnemyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateConduitsQuickChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDestroyDemolystLimbsChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabNearConduitVulnerabilityChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabUnstableDocketsChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabSummonNecramechChallenge"
+              ]
+            }
+          ]
+        },
+        {
+          "challenges": [
+            {
+              "node": "",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabRangedMechWeakpointHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDestroyDecorationChallenge"
+              ]
+            },
+            {
+              "node": "SolNode715",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabCollectTearsChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabLootCratesChallenge"
+              ]
+            },
+            {
+              "node": "SolNode716",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabLootCratesChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabSixMinuteChallenge"
+              ]
+            },
+            {
+              "node": "SolNode717",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabLootCratesChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVialedEnemyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabSummonNecramechChallenge"
+              ]
+            },
+            {
+              "node": "SolNode718",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabAlchemyGrenadeElectricHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabAlchemyGrenadeFireHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabAlchemyGrenadeIceHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabAlchemyGrenadeToxinHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVialedEnemyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabSummonNecramechChallenge"
+              ]
+            },
+            {
+              "node": "SolNode719",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefenseActivatePillarHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge"
+              ]
+            },
+            {
+              "node": "SolNode721",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabLootCratesChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVialedEnemyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateConduitsQuickChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDestroyDemolystLimbsChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabNearConduitVulnerabilityChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabUnstableDocketsChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabSummonNecramechChallenge"
+              ]
+            }
+          ]
+        },
+        {
+          "challenges": [
+            {
+              "node": "",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabRangedMechWeakpointVeryHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDestroyDecorationChallenge"
+              ]
+            },
+            {
+              "node": "SolNode715",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabCollectTearsChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurVeryHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabLootCratesChallenge"
+              ]
+            },
+            {
+              "node": "SolNode716",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabLootCratesChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabSixMinuteChallenge"
+              ]
+            },
+            {
+              "node": "SolNode717",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurVeryHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabLootCratesChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVialedEnemyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabSummonNecramechChallenge"
+              ]
+            },
+            {
+              "node": "SolNode718",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabAlchemyGrenadeElectricHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabAlchemyGrenadeFireHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabAlchemyGrenadeIceHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabAlchemyGrenadeToxinHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurVeryHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVialedEnemyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVoidRigEasyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabSummonNecramechChallenge"
+              ]
+            },
+            {
+              "node": "SolNode719",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefenseActivatePillarVeryHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurVeryHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge"
+              ]
+            },
+            {
+              "node": "SolNode721",
+              "challenges": [
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateLohkSurgeHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDefeatDoppelgangerChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillMurmurVeryHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabLootCratesChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillFlyingMurmurChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabKillVialedEnemyChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabActivateConduitsQuickChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabDestroyDemolystLimbsHardChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabNearConduitVulnerabilityChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabUnstableDocketsChallenge",
+                "/Lotus/Types/Challenges/EntratiLab/EntratiLabSummonNecramechChallenge"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "HexSyndicate": {
+      "nodes": [
+        "SolNode850",
+        "SolNode851",
+        "SolNode852",
+        "SolNode853",
+        "SolNode854",
+        "SolNode856",
+        "SolNode858"
+      ],
+      "tiers": [
+        {
+          "challenges": [
+            {
+              "node": "SolNode856",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyHazardsEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyVehiclesEasy"
+              ]
+            },
+            {
+              "node": "SolNode852",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaMercyEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
+                "/Lotus/Types/Challenges/Vania/VaniaAbilityKillEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroySpeakersEasy"
+              ]
+            },
+            {
+              "node": "SolNode851",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyBackpacksEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaAbilityKillEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyHazardsEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaMercyEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyVehiclesEasy"
+              ]
+            },
+            {
+              "node": "SolNode850",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaMercyEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroySpeakersEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaCaptureTargetsEasy"
+              ]
+            },
+            {
+              "node": "SolNode853",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyVehiclesEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaInfestedCrossfire",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyHazardsEasy"
+              ]
+            },
+            {
+              "node": "SolNode854",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaExplodingInfested"
+              ]
+            },
+            {
+              "node": "SolNode858",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyBackpacksEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaAbilityKillEasy"
+              ]
+            }
+          ]
+        },
+        {
+          "challenges": [
+            {
+              "node": "SolNode856",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyHazardsEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyVehiclesEasy"
+              ]
+            },
+            {
+              "node": "SolNode852",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaMercyEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
+                "/Lotus/Types/Challenges/Vania/VaniaAbilityKillEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroySpeakersEasy"
+              ]
+            },
+            {
+              "node": "SolNode851",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyBackpacksEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaAbilityKillEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyHazardsEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaMercyEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyVehiclesEasy"
+              ]
+            },
+            {
+              "node": "SolNode850",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaMercyEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroySpeakersEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaCaptureTargetsEasy"
+              ]
+            },
+            {
+              "node": "SolNode853",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyVehiclesEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaInfestedCrossfire",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyHazardsEasy"
+              ]
+            },
+            {
+              "node": "SolNode854",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaExplodingInfested"
+              ]
+            },
+            {
+              "node": "SolNode858",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyBackpacksEasy",
+                "/Lotus/Types/Challenges/Vania/VaniaAbilityKillEasy"
+              ]
+            }
+          ]
+        },
+        {
+          "challenges": [
+            {
+              "node": "SolNode856",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyHazardsNormal",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsNormal",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyVehiclesNormal"
+              ]
+            },
+            {
+              "node": "SolNode852",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaMercyNormal",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsNormal",
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillNormal",
+                "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
+                "/Lotus/Types/Challenges/Vania/VaniaAbilityKillNormal",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroySpeakersNormal"
+              ]
+            },
+            {
+              "node": "SolNode851",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsNormal",
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillNormal",
+                "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyBackpacksNormal",
+                "/Lotus/Types/Challenges/Vania/VaniaAbilityKillNormal",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyHazardsNormal",
+                "/Lotus/Types/Challenges/Vania/VaniaMercyNormal",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyVehiclesNormal"
+              ]
+            },
+            {
+              "node": "SolNode850",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaMercyNormal",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsNormal",
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillNormal",
+                "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroySpeakersNormal",
+                "/Lotus/Types/Challenges/Vania/VaniaCaptureTargetsNormal"
+              ]
+            },
+            {
+              "node": "SolNode853",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyVehiclesNormal",
+                "/Lotus/Types/Challenges/Vania/VaniaInfestedCrossfire",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyHazardsNormal"
+              ]
+            },
+            {
+              "node": "SolNode854",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsNormal",
+                "/Lotus/Types/Challenges/Vania/VaniaExplodingInfested"
+              ]
+            },
+            {
+              "node": "SolNode858",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillNormal",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyBackpacksNormal",
+                "/Lotus/Types/Challenges/Vania/VaniaAbilityKillNormal"
+              ]
+            }
+          ]
+        },
+        {
+          "challenges": [
+            {
+              "node": "SolNode856",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyHazardsHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyVehiclesHard"
+              ]
+            },
+            {
+              "node": "SolNode852",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaMercyHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsHard",
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillHard",
+                "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
+                "/Lotus/Types/Challenges/Vania/VaniaAbilityKillHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroySpeakersHard"
+              ]
+            },
+            {
+              "node": "SolNode851",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsHard",
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillHard",
+                "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyBackpacksHard",
+                "/Lotus/Types/Challenges/Vania/VaniaAbilityKillHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyHazardsHard",
+                "/Lotus/Types/Challenges/Vania/VaniaMercyHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyVehiclesHard"
+              ]
+            },
+            {
+              "node": "SolNode850",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaMercyHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsHard",
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillHard",
+                "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroySpeakersHard",
+                "/Lotus/Types/Challenges/Vania/VaniaCaptureTargetsHard"
+              ]
+            },
+            {
+              "node": "SolNode853",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyVehiclesHard",
+                "/Lotus/Types/Challenges/Vania/VaniaInfestedCrossfire",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyHazardsHard"
+              ]
+            },
+            {
+              "node": "SolNode854",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsHard",
+                "/Lotus/Types/Challenges/Vania/VaniaExplodingInfested"
+              ]
+            },
+            {
+              "node": "SolNode858",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyBackpacksHard",
+                "/Lotus/Types/Challenges/Vania/VaniaAbilityKillHard"
+              ]
+            }
+          ]
+        },
+        {
+          "challenges": [
+            {
+              "node": "SolNode856",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyHazardsVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyVehiclesVeryHard"
+              ]
+            },
+            {
+              "node": "SolNode852",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaMercyVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
+                "/Lotus/Types/Challenges/Vania/VaniaAbilityKillVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroySpeakersVeryHard"
+              ]
+            },
+            {
+              "node": "SolNode851",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyBackpacksVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaAbilityKillVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyHazardsVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaMercyVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyVehiclesVeryHard"
+              ]
+            },
+            {
+              "node": "SolNode850",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaMercyVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroySpeakersVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaCaptureTargetsVeryHard"
+              ]
+            },
+            {
+              "node": "SolNode853",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyVehiclesVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaInfestedCrossfire",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyHazardsVeryHard"
+              ]
+            },
+            {
+              "node": "SolNode854",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaExplodingInfested"
+              ]
+            },
+            {
+              "node": "SolNode858",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyBackpacksVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaAbilityKillVeryHard"
+              ]
+            }
+          ]
+        },
+        {
+          "challenges": [
+            {
+              "node": "SolNode856",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyHazardsVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyVehiclesVeryHard"
+              ]
+            },
+            {
+              "node": "SolNode852",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaMercyVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
+                "/Lotus/Types/Challenges/Vania/VaniaAbilityKillVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroySpeakersVeryHard"
+              ]
+            },
+            {
+              "node": "SolNode851",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyBackpacksVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaAbilityKillVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyHazardsVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaMercyVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyVehiclesVeryHard"
+              ]
+            },
+            {
+              "node": "SolNode850",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaMercyVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroySpeakersVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaCaptureTargetsVeryHard"
+              ]
+            },
+            {
+              "node": "SolNode853",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyVehiclesVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaInfestedCrossfire",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyHazardsVeryHard"
+              ]
+            },
+            {
+              "node": "SolNode854",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaExplodingInfested"
+              ]
+            },
+            {
+              "node": "SolNode858",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/VaniaHighKillVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaDestroyBackpacksVeryHard",
+                "/Lotus/Types/Challenges/Vania/VaniaAbilityKillVeryHard"
+              ]
+            }
+          ]
+        },
+        {
+          "challenges": [
+            {
+              "node": "SolNode852",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/Lich/LichVaniaMercy",
+                "/Lotus/Types/Challenges/Vania/Lich/LichVaniaDestroyProps",
+                "/Lotus/Types/Challenges/Vania/Lich/LichVaniaHighKill",
+                "/Lotus/Types/Challenges/Vania/Lich/LichVaniaSafeCracker",
+                "/Lotus/Types/Challenges/Vania/Lich/LichVaniaAbilityKill",
+                "/Lotus/Types/Challenges/Vania/Lich/LichVaniaDestroySpeakers"
+              ]
+            },
+            {
+              "node": "SolNode850",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/Lich/LichVaniaMercy",
+                "/Lotus/Types/Challenges/Vania/Lich/LichVaniaDestroyProps",
+                "/Lotus/Types/Challenges/Vania/Lich/LichVaniaHighKill",
+                "/Lotus/Types/Challenges/Vania/Lich/LichVaniaSafeCracker",
+                "/Lotus/Types/Challenges/Vania/Lich/LichVaniaDestroySpeakers",
+                "/Lotus/Types/Challenges/Vania/Lich/LichVaniaCaptureTargets"
+              ]
+            },
+            {
+              "node": "SolNode854",
+              "challenges": [
+                "/Lotus/Types/Challenges/Vania/Lich/LichVaniaDestroyProps",
+                "/Lotus/Types/Challenges/Vania/Lich/LichVaniaExplodingInfested"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

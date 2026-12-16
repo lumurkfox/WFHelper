@@ -105,6 +105,8 @@ const eventApiMap: Record<
   "arbi-open-run": (cb) =>
     window.api.onArbiOpenRun(cb as (runId: IpcEventMap["arbi-open-run"]) => void),
   "pt-run-saved": (cb) => window.api.onPtRunSaved(cb as (run: IpcEventMap["pt-run-saved"]) => void),
+  "pt-run-skipped": (cb) =>
+    window.api.onPtRunSkipped(cb as (info: IpcEventMap["pt-run-skipped"]) => void),
   "mission-rewards-updated": (cb) =>
     window.api.onMissionRewardsUpdated(
       cb as (payload: IpcEventMap["mission-rewards-updated"]) => void,

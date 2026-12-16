@@ -48,6 +48,14 @@ const borrowedIcons = new Map([
   ],
 ]);
 
+const PEELY_PAK = "/Lotus/Types/BoosterPacks/1999StickersPackEchoesArchimedea";
+// Kaya's free and fixed Peely Paks have an empty icon, but they are the same
+// sticker pack she sells beside them, so they show its art.
+const borrowedPackIcons = new Map([
+  [PEELY_PAK + "Fixed", PEELY_PAK],
+  [PEELY_PAK + "Free", PEELY_PAK],
+]);
+
 interface Source {
   tag: string;
   kind: SyndicateWikiKind;
@@ -143,7 +151,12 @@ function resolveItem(path: string) {
   const name = item
     ? localizedNameFields(base ? itemType : path, item.name).displayName || item.name
     : packName(itemType, path);
-  const packSource = item ? null : (packIconSource(path) ?? packIconSource(itemType));
+  const packDonor = borrowedPackIcons.get(itemType);
+  const packSource = item
+    ? null
+    : (packIconSource(path) ??
+      packIconSource(itemType) ??
+      (packDonor ? packIconSource(packDonor) : null));
   const packIcon = toIconMirrorUrl(packSource);
   const donorType = borrowedIcons.get(itemType);
   const donor = !item?.imageUrl && !packIcon && donorType ? lookupItem(donorType) : null;
@@ -284,6 +297,8 @@ const cadences = {
     periodHours: 168,
     anchor: new Date(STEEL_PATH_EPOCH_MS).toISOString(),
   },
+  // The wiki gives Yonta's 8-hour refresh but no start time, and neither the
+  // worldstate nor the export carries one, so these show no countdown.
   commissions: { kind: "rotating", periodHours: 8, anchor: null },
   decor: { kind: "rotating", periodHours: 24, anchor: null },
   shards: { kind: "rotating", periodHours: 168, anchor: "2022-09-12T00:00:00.000Z" },

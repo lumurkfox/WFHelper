@@ -2,7 +2,9 @@ import { withScope } from "./logger";
 import { createRunTracker } from "./runTracker";
 import { createProfitTakerParser } from "./profitTakerParser";
 import type { PtParsedRun } from "./profitTakerParser";
-import type { PtRunEndReason, PtRunRecord } from "../config/shared/profitTakerTypes";
+import type { PtRunEndReason, PtRunRecord, PtSkippedRun } from "../config/shared/profitTakerTypes";
+
+const CLIENT_SIDE_SKIP = "client-side run, no Camper telemetry in the log";
 
 const tracker = createRunTracker<PtParsedRun, PtRunEndReason, PtRunRecord>({
   log: withScope("profitTakerTracker"),
@@ -12,7 +14,7 @@ const tracker = createRunTracker<PtParsedRun, PtRunEndReason, PtRunRecord>({
   createParser: createProfitTakerParser,
   skipReason(parsed) {
     if (!parsed.confirmed) return "bounty was never entered";
-    if (!parsed.hostTelemetry) return "client-side run, no Camper telemetry in the log";
+    if (!parsed.hostTelemetry) return CLIENT_SIDE_SKIP;
     if (parsed.phases.length === 0) return "no phase data";
     return null;
   },
@@ -55,7 +57,28 @@ export const processProfitTakerLine = tracker.processLine;
 export const setPtTrackingEnabled = tracker.setTrackingEnabled;
 export const notifyPtEeLogReset = tracker.notifyEeLogReset;
 export const shutdownPtTracker = tracker.shutdown;
-export const setPtCallbacks = tracker.setCallbacks;
+
+interface PtCallbacks {
+  onRunSaved: ((run: PtRunRecord) => void) | null;
+  /** A fight the player took part in was not saved; says why. */
+  onRunSkipped: ((info: PtSkippedRun) => void) | null;
+}
+
+export function setPtCallbacks(cbs: Partial<PtCallbacks>): void {
+  const forwarded: Parameters<typeof tracker.setCallbacks>[0] = {};
+  if ("onRunSaved" in cbs) forwarded.onRunSaved = cbs.onRunSaved;
+  if ("onRunSkipped" in cbs) {
+    const notify = cbs.onRunSkipped;
+    forwarded.onRunSkipped = notify
+      ? (_parsed, reason) => {
+          // A bounty never entered or left before phase 1 has nothing worth a notice;
+          // a client's fight would otherwise vanish without a word.
+          if (reason === CLIENT_SIDE_SKIP) notify({ reason: "client-side" });
+        }
+      : null;
+  }
+  tracker.setCallbacks(forwarded);
+}
 export const initPtTracker = tracker.init;
 export const getPtRuns = tracker.getRuns;
 export const awaitPendingPtSaves = tracker.awaitPendingSaves;

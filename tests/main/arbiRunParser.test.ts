@@ -918,6 +918,109 @@ describe("a run joined as a client", () => {
     });
   });
 
+  describe("when a migration happens before the first reward", () => {
+    /** A real migration excerpt (names and addresses replaced), moved to start at `at`. */
+    const excerpt = (name: string, at: number): string[] => {
+      const file = path.join(__dirname, "..", "fixtures", "arbi", `${name}-excerpt-ee.log`);
+      const lines = fs.readFileSync(file, "utf-8").split(/\r?\n/).filter(Boolean);
+      const first = parseFloat(lines[0]);
+      return lines.map((line) =>
+        line.replace(/^(\d+\.\d+)/, (ts) => (at + parseFloat(ts) - first).toFixed(3)),
+      );
+    };
+
+    it("counts a run this player took over before any reward as a client run", () => {
+      const run = runParser([
+        missionLine(100, "Arbitration: Casta Defense (Ceres)"),
+        mtLine(105, "MT_DEFENSE"),
+        // Joined as a client: no spawn lines, then the host leaves before the first reward.
+        ...excerpt("host-promotion", 200),
+        droneLine(220),
+        waveLine(225, 2),
+        rewardLine(400),
+        droneLine(420),
+        rewardLine(700),
+        eomLine(800),
+      ]);
+      expect(run?.rotations).toBe(2);
+      expect(run?.hostTelemetry).toBe(false);
+      expect(run?.stats).toBeNull();
+      expect(run?.drones).toBe(0);
+      expect(run?.totalEnemies).toBe(0);
+      // Timed from the mission start, not from the first wave the player hosted.
+      expect(run?.durationSec).toBe(800 - 105);
+    });
+
+    it("counts a run that moved this player off the host role as a client run", () => {
+      const run = runParser([
+        missionLine(100, "Arbitration: Casta Defense (Ceres)"),
+        mtLine(105, "MT_DEFENSE"),
+        droneLine(110),
+        waveLine(112, 1),
+        ...excerpt("host-demotion", 200),
+        rewardLine(400),
+        rewardLine(700),
+        eomLine(800),
+      ]);
+      expect(run?.rotations).toBe(2);
+      expect(run?.hostTelemetry).toBe(false);
+      expect(run?.stats).toBeNull();
+    });
+
+    it("keeps a client a client when the host passes to someone else", () => {
+      const run = runParser([
+        missionLine(100, "Kappa (Sedna) - Arbitration"),
+        mtLine(110, "MT_ARTIFACT"),
+        ...excerpt("host-demotion", 200),
+        clientRewardLine(300),
+        clientRewardLine(500),
+        eomLine(650),
+      ]);
+      expect(run?.rotations).toBe(2);
+      expect(run?.hostTelemetry).toBe(false);
+      expect(run?.durationSec).toBe(650 - 110);
+    });
+
+    it("ignores the migration lines every host load and mission exit logs", () => {
+      const run = runParser([
+        missionLine(100, "Arbitration: Casta Defense (Ceres)"),
+        // Real lines from a plain host load: they name migrations but none took place.
+        "101.476 Game [Info]: HostMigration::ResetOldServerConnection()",
+        "104.739 Sys [Info]: ===[ Game successfully connected to: /Lotus/Levels/Proc/Corpus/CorpusShipDefense/a.lp ]===",
+        "104.740 Game [Info]: FinalizeHostMigration, have data for 0 agent(s)",
+        "104.740 AI [Info]: AIDIR: FinalizeHostMigration - complete",
+        mtLine(105, "MT_DEFENSE"),
+        "106.000 Game [Info]: HostMigration::ResetOldServerConnection()",
+        "106.001 Game [Info]: FinalizeHostMigration, have data for 0 agent(s)",
+        droneLine(110),
+        waveLine(112, 1),
+        rewardLine(400),
+        rewardLine(700),
+        // Leaving the mission is an ordinary disconnect, not a seamless migration.
+        "790.000 Game [Info]: ClientImpl::DisconnectCleanup [host promotion mode=0, seamless=0]",
+        eomLine(800),
+      ]);
+      expect(run?.hostTelemetry).toBe(true);
+      expect(run?.stats).not.toBeNull();
+      expect(run?.drones).toBe(1);
+    });
+
+    it("leaves a host run alone when the promotion came before the mission started", () => {
+      const run = runParser([
+        missionLine(100, "Arbitration: Casta Defense (Ceres)"),
+        ...excerpt("host-promotion", 101),
+        mtLine(105, "MT_DEFENSE"),
+        droneLine(110),
+        waveLine(112, 1),
+        rewardLine(400),
+        rewardLine(700),
+        eomLine(800),
+      ]);
+      expect(run?.hostTelemetry).toBe(true);
+      expect(run?.stats?.preciseStartSec).toBe(112);
+    });
+  });
+
   it("stops counting movement once the player has left for the orbiter or a hub", () => {
     const connected = (ts: number, level: string) =>
       `${ts.toFixed(3)} Sys [Info]: ===[ Game successfully connected to: ${level} ]===`;

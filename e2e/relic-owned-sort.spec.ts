@@ -102,4 +102,18 @@ test.describe("relic planner copies and owned sort", () => {
     await quality.selectOption("owned");
     await expect(names).toHaveText(["Lith A1", "Lith B2", "Lith C3"]);
   });
+
+  test("relic sort and direction survive a restart of the renderer", async () => {
+    const sort = page.locator('[data-tour="relic-filters"] .sort-control-select');
+    const names = page.locator(".relic-row-name");
+    await sort.selectOption("owned");
+    await page.locator('[data-tour="relic-filters"] .sort-control-direction').click();
+    // Ascending totals: 10, 15, 41 copies.
+    await expect(names).toHaveText(["Lith C3", "Lith B2", "Lith A1"]);
+
+    await page.reload();
+    await openView(page, "relics");
+    await expect(sort).toHaveValue("owned");
+    await expect(names).toHaveText(["Lith C3", "Lith B2", "Lith A1"]);
+  });
 });

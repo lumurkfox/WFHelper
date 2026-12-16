@@ -136,6 +136,7 @@ import {
   ARBI_RUN_SAVED,
   ARBI_RUN_SKIPPED,
   PT_RUN_SAVED,
+  PT_RUN_SKIPPED,
   WARFRAME_UI_SCALE_UPDATED,
 } from "./config/shared/ipcChannels";
 import * as statsTracker from "./services/statsTracker";
@@ -735,6 +736,7 @@ function initGameMonitoring(profileStage: ProfileStage): void {
     },
     onArbiRunSkipped: (info) => popoutIpc.broadcastToRenderers(ARBI_RUN_SKIPPED, info),
     onPtRunSaved: (run) => popoutIpc.broadcastToRenderers(PT_RUN_SAVED, run),
+    onPtRunSkipped: (info) => popoutIpc.broadcastToRenderers(PT_RUN_SKIPPED, info),
   });
   if (eeLogPath) log.info("[EELog] Monitoring:", eeLogPath);
   else log.info("[EELog] EE.log not found - relic overlay trigger disabled");

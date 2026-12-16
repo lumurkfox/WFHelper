@@ -310,6 +310,7 @@ export interface PreloadAPI {
     id: IpcInvokeMap["showPtRunLogInFolder"]["args"][0],
   ) => Promise<IpcInvokeMap["showPtRunLogInFolder"]["return"]>;
   onPtRunSaved: (callback: (run: IpcEventMap["pt-run-saved"]) => void) => () => void;
+  onPtRunSkipped: (callback: (info: IpcEventMap["pt-run-skipped"]) => void) => () => void;
   getMissionRewards: () => Promise<IpcInvokeMap["getMissionRewards"]["return"]>;
   getMissionRewardsPage: (
     query: IpcInvokeMap["getMissionRewardsPage"]["args"][0],

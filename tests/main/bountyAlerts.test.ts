@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   applyBountyAlertChange,
   bountyJobKey,
+  canonicalSyndicateKey,
   collectBountyAlertHits,
   createBountyAlertMemory,
   formatBountyAlertBody,
+  isPredictedBountyBoard,
   normaliseBountyAlerts,
   normaliseChallengeName,
   syndicateDisplayName,
@@ -13,6 +15,7 @@ import {
 } from "../../config/shared/bountyAlerts";
 import {
   bountyAlertChangeFor,
+  bountyBoardLabelKey,
   findBountyAlert,
   watchedBountyCount,
 } from "../../src/lib/world/bountyAlerts";
@@ -327,5 +330,58 @@ describe("bell toggling", () => {
   it("names a tag by its board", () => {
     expect(syndicateDisplayName("HexSyndicate")).toBe("The Hex");
     expect(syndicateDisplayName("TauFornaxSyndicate")).toBe("TauFornaxSyndicate");
+  });
+});
+
+describe("Fornax bounty alerts", () => {
+  const NOW = Date.parse("2026-12-16T19:00:00.000Z");
+  const at = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString();
+  const killEximus = {
+    type: "Spy",
+    challenge: "/Lotus/Types/Challenges/Tau/TauKillEximusHardChallenge",
+    challengeDesc: "Kill Eximus",
+    enemyLevels: [75, 80],
+  };
+  const docks = { syndicate: "Fornax Docks", syndicateKey: "TauFornaxDocks" };
+  const casino = { syndicate: "Fornax Casino", syndicateKey: "TauFornaxCasino" };
+  const fornaxBoard = (expiry: string, group = docks) => [{ ...group, expiry, jobs: [killEximus] }];
+
+  it("names each hub board and marks it predicted", () => {
+    expect(syndicateDisplayName("TauFornaxDocks")).toBe("Fornax Docks");
+    expect(canonicalSyndicateKey("Fornax Junkyard")).toBe("TauFornaxJunkyard");
+    expect(isPredictedBountyBoard("TauFornaxCasino")).toBe(true);
+    expect(isPredictedBountyBoard("Fornax Docks")).toBe(true);
+    expect(isPredictedBountyBoard("HexSyndicate")).toBe(false);
+    expect(bountyBoardLabelKey("TauFornaxJunkyard")).toBe("world.fornaxJunkyard");
+    expect(bountyBoardLabelKey("HexSyndicate")).toBeNull();
+  });
+
+  it("watches a challenge on one hub, not the same challenge on another", () => {
+    const change = bountyAlertChangeFor([], docks, killEximus);
+    expect(change).toMatchObject({
+      watch: true,
+      syndicateKey: "TauFornaxDocks",
+      jobKey: "challenge:TauKillEximus",
+      missionType: "Spy",
+      challengeDesc: "Kill Eximus",
+    });
+    const alerts = applyBountyAlertChange([], change);
+    expect(findBountyAlert(alerts, docks, killEximus)).toBeDefined();
+    expect(findBountyAlert(alerts, casino, killEximus)).toBeUndefined();
+  });
+
+  it("rings when a later rotation brings it back and says it is predicted", () => {
+    const alerts = applyBountyAlertChange([], bountyAlertChangeFor([], docks, killEximus));
+    const memory = createBountyAlertMemory();
+    expect(collectBountyAlertHits(fornaxBoard(at(30)), alerts, memory, NOW)).toEqual([]);
+    expect(
+      collectBountyAlertHits(fornaxBoard(at(180), casino), alerts, memory, NOW + 31 * 60_000),
+    ).toEqual([]);
+    const hits = collectBountyAlertHits(fornaxBoard(at(180)), alerts, memory, NOW + 31 * 60_000);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ predicted: true });
+    expect(formatBountyAlertBody(hits[0]!)).toBe(
+      "Fornax Docks: Spy 75-80 - Kill Eximus (predicted)",
+    );
   });
 });

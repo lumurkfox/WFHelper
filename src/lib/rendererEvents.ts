@@ -12,7 +12,7 @@ import {
   subscribeArbiRunSaved,
   subscribeArbiRunSkipped,
 } from "../stores/arbiRuns.js";
-import { subscribePtRunSaved } from "../stores/ptRuns.js";
+import { subscribePtRunSaved, subscribePtRunSkipped } from "../stores/ptRuns.js";
 import { currentView } from "../stores/app.js";
 import { inventoryData, inventoryModifiedAt, parsedItems } from "../stores/data.js";
 import { masteryData } from "../stores/mastery.js";
@@ -46,6 +46,7 @@ export function initRendererEvents(): () => void {
     subscribeArbiRunSaved(),
     subscribeArbiRunSkipped(),
     subscribePtRunSaved(),
+    subscribePtRunSkipped(),
 
     on("inventory-updated", async (data) => {
       if (data === null) {

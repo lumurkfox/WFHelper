@@ -1,5 +1,5 @@
 import { get } from "svelte/store";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DropInfo, RawInventoryData } from "../../../src/types/inventory.js";
 import type { RelicDatabase, RelicGroup } from "../../../src/types/relics.js";
@@ -98,5 +98,55 @@ describe("relicOwnedCounts", () => {
 
     expect(get(stores.relicOwnedCounts)).toEqual({});
     expect(stores.dropOrder()).toEqual(["Axi A1 Relic", "Axi A10 Relic"]);
+  });
+});
+
+describe("relic sort persistence", () => {
+  let storage = new Map<string, string>();
+
+  async function loadRelicStore(seed: Record<string, string> = {}) {
+    storage = new Map(Object.entries(seed));
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => void storage.set(key, value),
+    });
+    vi.resetModules();
+    return import("../../../src/stores/relics.js");
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("starts on tier ascending with nothing stored", async () => {
+    const { relicViewState } = await loadRelicStore();
+    expect(get(relicViewState)).toMatchObject({ sortMode: "tier", sortDirection: "asc" });
+  });
+
+  it("restores the sort chosen in an earlier session", async () => {
+    const first = await loadRelicStore();
+    first.setRelicFilter({ sortMode: "ducat", sortDirection: "desc" });
+    expect(storage.get("wf_relics_sort_mode")).toBe("ducat");
+    expect(storage.get("wf_relics_sort_direction")).toBe("desc");
+
+    const seed = Object.fromEntries(storage);
+    const restarted = await loadRelicStore(seed);
+    expect(get(restarted.relicViewState)).toMatchObject({
+      sortMode: "ducat",
+      sortDirection: "desc",
+    });
+  });
+
+  it("keeps a stored need sort so it returns once inventory loads", async () => {
+    const { relicViewState } = await loadRelicStore({ wf_relics_sort_mode: "need" });
+    expect(get(relicViewState).sortMode).toBe("need");
+  });
+
+  it("ignores stored values no sort option offers", async () => {
+    const { relicViewState } = await loadRelicStore({
+      wf_relics_sort_mode: "bogus",
+      wf_relics_sort_direction: "sideways",
+    });
+    expect(get(relicViewState)).toMatchObject({ sortMode: "tier", sortDirection: "asc" });
   });
 });

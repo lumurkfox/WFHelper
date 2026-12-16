@@ -330,12 +330,31 @@ it("includes every favour, trade-in and vendor offer and tracks missing art by b
     }
   }
   expect([...missing].sort()).toEqual([
-    "/Lotus/Types/BoosterPacks/1999StickersPackEchoesArchimedeaFixed",
-    "/Lotus/Types/BoosterPacks/1999StickersPackEchoesArchimedeaFree",
     "/Lotus/Types/Items/ShipDecos/ZarimanApartment/ZARxMomPortrait",
     "/Lotus/Types/Keys/SyndicateCacheHuntBaseKeyItem",
     "/Lotus/Types/StoreItems/SlotItems/PvPLoadoutSlotItem",
   ]);
+});
+
+it("shows Kaya's free and fixed Peely Paks with the sticker pack's art", () => {
+  const kaya = getSyndicateWiki().vendors.find((v) =>
+    v.id.endsWith("/Nova1999ConquestShopManifest"),
+  )!;
+  const packs = kaya.groups
+    .flatMap((g) => g.items)
+    .filter((i) => i.itemType.includes("/1999StickersPack"));
+  const source = packIconSource("/Lotus/Types/BoosterPacks/1999StickersPackEchoesArchimedea");
+  expect(source).toBe(
+    "https://browse.wf/Lotus/Interface/Icons/StoreIcons/Resources/1999Wf/StickerPack.png",
+  );
+  expect(packs.map((p) => p.itemType.split("/").pop()).sort()).toEqual([
+    "1999StickersPackEchoesArchimedea",
+    "1999StickersPackEchoesArchimedeaFixed",
+    "1999StickersPackEchoesArchimedeaFree",
+  ]);
+  for (const pack of packs) {
+    expect(pack).toMatchObject({ iconUrl: toIconMirrorUrl(source), iconFallbackUrl: source });
+  }
 });
 
 it("keeps planner ranks available when the export cannot be read", () => {

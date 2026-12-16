@@ -2,10 +2,38 @@ import {
   bountyAlertMatches,
   bountyJobKey,
   canonicalSyndicateKey,
+  fornaxHubOf,
   type BountyAlert,
   type BountyAlertChange,
   type BountyJobLike,
+  type FornaxHub,
 } from "../../../config/shared/bountyAlerts.js";
+import type { MessageKey, Translator } from "../i18n.js";
+import { worldLabel } from "./worldLabels.js";
+
+const FORNAX_BOARD_LABELS: Readonly<Record<FornaxHub, MessageKey>> = {
+  docks: "world.fornaxDocks",
+  junkyard: "world.fornaxJunkyard",
+  casino: "world.fornaxCasino",
+};
+
+/** The app's own name for a board DE has no text for yet (the Fornax hubs). */
+export function bountyBoardLabelKey(syndicateKey: string): MessageKey | null {
+  const hub = fornaxHubOf(syndicateKey);
+  return hub ? FORNAX_BOARD_LABELS[hub] : null;
+}
+
+/** A board's name as shown: the app's own for the Fornax hubs, else the
+ *  game-language label of its English name. */
+export function bountyBoardName(
+  syndicateKey: string,
+  english: string,
+  t: Translator,
+  labels: Readonly<Record<string, string>> | undefined,
+): string {
+  const key = bountyBoardLabelKey(syndicateKey);
+  return key ? t(key) : worldLabel(labels, english);
+}
 
 interface BountyGroupRef {
   syndicate: string;

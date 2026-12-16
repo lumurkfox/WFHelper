@@ -141,6 +141,24 @@ describe("arbi run store", () => {
     expect(toast.level).toBe("info");
   });
 
+  it("tells the player a Profit-Taker fight joined as a client was not kept", async () => {
+    vi.resetModules();
+    const store = await import("../../../src/stores/ptRuns.js");
+    const { toasts } = await import("../../../src/stores/toasts.js");
+    toasts.set([]);
+    h.on.mockClear();
+
+    store.subscribePtRunSkipped();
+    const [channel, push] = h.on.mock.calls[0] as [string, (info: { reason: string }) => void];
+    expect(channel).toBe("pt-run-skipped");
+
+    push({ reason: "client-side" });
+    const [toast] = get(toasts);
+    expect(toast.title).toBe("Profit-Taker run not saved");
+    expect(toast.message).toContain("joined this fight as a client");
+    expect(toast.level).toBe("info");
+  });
+
   it("leaves the skipped-run notice to the main window, not every popout", async () => {
     vi.resetModules();
     vi.doMock("../../../src/stores/popout.js", () => ({ isPopoutWindow: true }));
@@ -148,6 +166,8 @@ describe("arbi run store", () => {
       const store = await import("../../../src/stores/arbiRuns.js");
       h.on.mockClear();
       store.subscribeArbiRunSkipped()();
+      const pt = await import("../../../src/stores/ptRuns.js");
+      pt.subscribePtRunSkipped()();
       expect(h.on).not.toHaveBeenCalled();
     } finally {
       vi.doUnmock("../../../src/stores/popout.js");

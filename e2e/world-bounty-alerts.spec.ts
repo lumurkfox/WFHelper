@@ -181,3 +181,141 @@ test("a bounty's bell watches it, marks it on the board and lists it in Settings
     await closeElectronTestHarness(harness);
   }
 });
+
+function buildFornaxWorld(now: number): WorldState {
+  const expiry = new Date(now + 90 * 60_000).toISOString();
+  const job = (
+    type: string,
+    node: string,
+    challenge: string,
+    challengeDesc: string,
+    tierIndex: number,
+  ) => ({
+    type,
+    node,
+    challenge: `/Lotus/Types/Challenges/Tau/${challenge}`,
+    challengeDesc,
+    enemyLevels: [55 + tierIndex * 10, 60 + tierIndex * 10] as [number, number],
+    tierIndex,
+    standingStages: [],
+  });
+  return {
+    bounties: [
+      {
+        syndicate: "Fornax Docks",
+        syndicateKey: "TauFornaxDocks",
+        expiry,
+        predicted: true,
+        jobs: [
+          job(
+            "Spy",
+            "TauNode122",
+            "TauCasinoUseSlotMachineEasyChallenge",
+            "Casino Use Slot Machine",
+            0,
+          ),
+          job(
+            "TauNode125",
+            "TauNode125",
+            "TauKillBlackRainEnemiesChallenge",
+            "Kill Black Rain Enemies",
+            1,
+          ),
+          job("TauNode113", "TauNode113", "TauKillEximusHardChallenge", "Kill Eximus", 2),
+          job(
+            "Racket",
+            "TauNode120",
+            "TauKillWithSlotMachineWeaponVeryHardChallenge",
+            "Kill With Slot Machine Weapon",
+            3,
+          ),
+        ],
+      },
+    ],
+  };
+}
+
+test("Fornax boards say they are predicted and can be watched", async () => {
+  test.setTimeout(180_000);
+  const world = buildFornaxWorld(Date.now());
+  let harness: ElectronTestHarness | undefined;
+  const errors: string[] = [];
+  try {
+    harness = await launchElectronTestHarness("wfh-world-bounty-fornax-", {
+      inventory: { Suits: [] },
+      storage: { "world-tab": "world", wf_settings_category: "notifications" },
+      onPage: async (page) => {
+        page.on("pageerror", (error) => errors.push(error.message));
+      },
+    });
+    const { page, app } = harness;
+    await evaluateInMain(
+      app,
+      ({ ipcMain }, fixture) => {
+        const scope = globalThis as unknown as FixtureMain;
+        scope.bountyWorld = fixture.world;
+        ipcMain.removeHandler(fixture.channel);
+        ipcMain.handle(fixture.channel, () => scope.bountyWorld);
+      },
+      { world, channel: DB_GET_WORLD_STATE },
+    );
+    await setLayoutViewport(page, 1440, 1100);
+    await openView(page, "world");
+
+    const section = page.locator(".world-section").filter({ hasText: "Bounties" }).first();
+    const header = section.getByRole("button", { name: /Fornax Docks/ }).first();
+    const predicted = header.locator("[data-bounty-predicted]");
+    await expect(predicted).toContainText("Predicted");
+    await expect(predicted).toHaveAttribute("title", /not been confirmed in game/);
+    if ((await header.getAttribute("aria-expanded")) !== "true") await header.click();
+    const rows = section.locator("[data-bounty-row]");
+    await expect(rows).toHaveCount(4);
+    // A node DE has not named yet keeps its id rather than a mangled title.
+    const eximus = rows.filter({ hasText: "Kill Eximus" });
+    await expect(eximus).toContainText("TauNode113");
+    await expect(eximus).toContainText("75-80");
+    const bell = eximus.locator("[data-bounty-bell]");
+    await bell.click();
+    await expect(bell).toHaveAttribute("aria-pressed", "true");
+    await expect(section.locator("[data-bounty-watched-badge]")).toHaveText("1 watched");
+    await section.screenshot({
+      path: test.info().outputPath("bounties-fornax-predicted.png"),
+      animations: "disabled",
+    });
+
+    await openView(page, "settings");
+    const list = page.locator("[data-bounty-alerts]");
+    await expect(list).toContainText("Fornax Docks");
+    await expect(list).toContainText("TauNode113");
+    await expect(list).toContainText("Kill Eximus");
+    await expect(list.locator("[data-bounty-predicted]")).toHaveAttribute(
+      "title",
+      /not been confirmed in game/,
+    );
+    await list.screenshot({
+      path: test.info().outputPath("settings-bounty-alerts-fornax.png"),
+      animations: "disabled",
+    });
+
+    // Narrow popout at 150% text: the badge wraps inside the header.
+    await openView(page, "world");
+    await setFontScale(page, 1.5);
+    await setLayoutViewport(page, 360, 900);
+    await openView(page, "world");
+    const width = await page.evaluate(() => document.documentElement.clientWidth);
+    const box = await header.evaluate((el) => ({
+      right: el.getBoundingClientRect().right,
+      overflow: el.scrollWidth - el.clientWidth,
+    }));
+    expect(box.right).toBeLessThanOrEqual(width);
+    expect(box.overflow).toBeLessThanOrEqual(1);
+    const badgeBox = await predicted.evaluate(
+      (el) => el.getBoundingClientRect().toJSON() as DOMRect,
+    );
+    expect(badgeBox.right).toBeLessThanOrEqual(width);
+
+    expect(errors).toEqual([]);
+  } finally {
+    await closeElectronTestHarness(harness);
+  }
+});

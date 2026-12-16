@@ -7,6 +7,7 @@ import {
   relicFarmLine,
   relicFarmSummary,
   relicFarmTooltip,
+  relicVarziaHint,
 } from "../../../../src/lib/relic/relicDropLocations.js";
 
 const t = get(tr);
@@ -133,5 +134,22 @@ describe("relicFarmSummary", () => {
   it("omits the rotation hint when only an unlisted source has a rotation", () => {
     const summary = relicFarmSummary({ dropLocations: [dropLocations[1], drop] }, false, 1);
     expect(relicFarmTooltip(summary, t)).toBe("Where to farm\nHepit (Void) · 12.35%\n+1 more");
+  });
+});
+
+describe("relicVarziaHint", () => {
+  it("gives a vaulted relic Varzia sells the detail window's farm line", () => {
+    const hint = relicVarziaHint({ vaulted: true }, true, t);
+    expect(hint).toBe("Not farmable now · Varzia sells it this week");
+    expect(hint).toBe(relicFarmLine(relicFarmSummary({ vaulted: true }, true), t));
+  });
+
+  it("stays empty when Varzia does not sell it or its stock is unknown", () => {
+    expect(relicVarziaHint({ vaulted: true }, false, t)).toBeNull();
+    expect(relicVarziaHint({ vaulted: true }, undefined, t)).toBeNull();
+  });
+
+  it("stays empty for an unvaulted relic even if Varzia lists it", () => {
+    expect(relicVarziaHint({ vaulted: false, dropLocations }, true, t)).toBeNull();
   });
 });

@@ -1,0 +1,575 @@
+{
+  "docks": {
+    "manifest": "/Lotus/Types/TauFornax/Jobs/TauDocksJobManifest",
+    "nodes": ["TauNode113", "TauNode122", "TauNode125", "TauNode120"],
+    "tiers": [
+      {
+        "challenges": [
+          {
+            "node": "",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillBlackRainEnemiesEasyChallenge"
+            ]
+          },
+          {
+            "node": "TauNode113",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauMayhemHighValueDestructiblesEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusEasyChallenge"
+            ]
+          },
+          {
+            "node": "TauNode122",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauSpyAvoidHackingWrongVaultChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationEasyChallenge"
+            ]
+          },
+          {
+            "node": "TauNode125",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauSurvivalAboveHalfEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationEasyChallenge"
+            ]
+          },
+          {
+            "node": "TauNode120",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauRacketKillThievesEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauRacketLoseChipsOnDamageChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationEasyChallenge"
+            ]
+          }
+        ]
+      },
+      {
+        "challenges": [
+          {
+            "node": "",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillBlackRainEnemiesChallenge"
+            ]
+          },
+          {
+            "node": "TauNode113",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauMayhemHighValueDestructiblesChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusChallenge"
+            ]
+          },
+          {
+            "node": "TauNode122",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauSpyAvoidHackingWrongVaultChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationChallenge"
+            ]
+          },
+          {
+            "node": "TauNode125",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauSurvivalAboveHalfChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationChallenge"
+            ]
+          },
+          {
+            "node": "TauNode120",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauRacketKillThievesChallenge",
+              "/Lotus/Types/Challenges/Tau/TauRacketLoseChipsOnDamageChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationChallenge"
+            ]
+          }
+        ]
+      },
+      {
+        "challenges": [
+          {
+            "node": "",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillBlackRainEnemiesHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode113",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauMayhemHighValueDestructiblesHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode122",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauSpyAvoidHackingWrongVaultChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode125",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauSurvivalAboveHalfHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode120",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauRacketKillThievesHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauRacketLoseChipsOnDamageChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationHardChallenge"
+            ]
+          }
+        ]
+      },
+      {
+        "challenges": [
+          {
+            "node": "",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillBlackRainEnemiesVeryHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode113",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauMayhemHighValueDestructiblesVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusVeryHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode122",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauSpyAvoidHackingWrongVaultChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationVeryHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode125",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauSurvivalAboveHalfVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationVeryHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode120",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauRacketKillThievesVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauRacketLoseChipsOnDamageChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationVeryHardChallenge"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "junkyard": {
+    "manifest": "/Lotus/Types/TauFornax/Jobs/TauJunkyardJobManifest",
+    "nodes": ["TauNode121", "TauNode123", "TauNode103", "TauNode105"],
+    "tiers": [
+      {
+        "challenges": [
+          {
+            "node": "",
+            "challenges": ["/Lotus/Types/Challenges/Tau/TauKillBlackRainEnemiesEasyChallenge"]
+          },
+          {
+            "node": "TauNode121",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauRacketLoseChipsOnDamageChallenge",
+              "/Lotus/Types/Challenges/Tau/TauRacketKillThievesEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusEasyChallenge"
+            ]
+          },
+          {
+            "node": "TauNode123",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauSpyAvoidHackingWrongVaultChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineEasyChallenge"
+            ]
+          },
+          {
+            "node": "TauNode103",
+            "challenges": ["/Lotus/Types/Challenges/Tau/TauAssassinationFastCompleteEasyChallenge"]
+          },
+          {
+            "node": "TauNode105",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauCascadeBelowHalfEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCascadeProtectPillarsEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusEasyChallenge"
+            ]
+          }
+        ]
+      },
+      {
+        "challenges": [
+          {
+            "node": "",
+            "challenges": ["/Lotus/Types/Challenges/Tau/TauKillBlackRainEnemiesChallenge"]
+          },
+          {
+            "node": "TauNode121",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauRacketLoseChipsOnDamageChallenge",
+              "/Lotus/Types/Challenges/Tau/TauRacketKillThievesChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusChallenge"
+            ]
+          },
+          {
+            "node": "TauNode123",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauSpyAvoidHackingWrongVaultChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineChallenge"
+            ]
+          },
+          {
+            "node": "TauNode103",
+            "challenges": ["/Lotus/Types/Challenges/Tau/TauAssassinationFastCompleteChallenge"]
+          },
+          {
+            "node": "TauNode105",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauCascadeBelowHalfChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCascadeProtectPillarsChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusChallenge"
+            ]
+          }
+        ]
+      },
+      {
+        "challenges": [
+          {
+            "node": "",
+            "challenges": ["/Lotus/Types/Challenges/Tau/TauKillBlackRainEnemiesHardChallenge"]
+          },
+          {
+            "node": "TauNode121",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauRacketLoseChipsOnDamageChallenge",
+              "/Lotus/Types/Challenges/Tau/TauRacketKillThievesHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode123",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauSpyAvoidHackingWrongVaultChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode103",
+            "challenges": ["/Lotus/Types/Challenges/Tau/TauAssassinationFastCompleteHardChallenge"]
+          },
+          {
+            "node": "TauNode105",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauCascadeBelowHalfHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCascadeProtectPillarsHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusHardChallenge"
+            ]
+          }
+        ]
+      },
+      {
+        "challenges": [
+          {
+            "node": "",
+            "challenges": ["/Lotus/Types/Challenges/Tau/TauKillBlackRainEnemiesVeryHardChallenge"]
+          },
+          {
+            "node": "TauNode121",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauRacketLoseChipsOnDamageChallenge",
+              "/Lotus/Types/Challenges/Tau/TauRacketKillThievesVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusVeryHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode123",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauSpyAvoidHackingWrongVaultChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineVeryHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode103",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauAssassinationFastCompleteVeryHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode105",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauCascadeBelowHalfVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCascadeProtectPillarsVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusVeryHardChallenge"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "casino": {
+    "manifest": "/Lotus/Types/TauFornax/Jobs/TauCasinoJobManifest",
+    "nodes": ["TauNode102", "TauNode104", "TauNode112", "TauNode124"],
+    "tiers": [
+      {
+        "challenges": [
+          {
+            "node": "",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillBlackRainEnemiesEasyChallenge"
+            ]
+          },
+          {
+            "node": "TauNode102",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauAssassinationFastCompleteEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationEasyChallenge"
+            ]
+          },
+          {
+            "node": "TauNode104",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauCascadeBelowHalfEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCascadeProtectPillarsEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCascadeCompleteWavesEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationEasyChallenge"
+            ]
+          },
+          {
+            "node": "TauNode112",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauMayhemHighValueDestructiblesEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusEasyChallenge"
+            ]
+          },
+          {
+            "node": "TauNode124",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauSurvivalAboveHalfEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusEasyChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationEasyChallenge"
+            ]
+          }
+        ]
+      },
+      {
+        "challenges": [
+          {
+            "node": "",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillBlackRainEnemiesChallenge"
+            ]
+          },
+          {
+            "node": "TauNode102",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauAssassinationFastCompleteChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationChallenge"
+            ]
+          },
+          {
+            "node": "TauNode104",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauCascadeBelowHalfChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCascadeProtectPillarsChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationChallenge"
+            ]
+          },
+          {
+            "node": "TauNode112",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauMayhemHighValueDestructiblesChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusChallenge"
+            ]
+          },
+          {
+            "node": "TauNode124",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauSurvivalAboveHalfChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationChallenge"
+            ]
+          }
+        ]
+      },
+      {
+        "challenges": [
+          {
+            "node": "",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillBlackRainEnemiesHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode102",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauAssassinationFastCompleteHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode104",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauCascadeBelowHalfHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCascadeProtectPillarsHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode112",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauMayhemHighValueDestructiblesHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode124",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauSurvivalAboveHalfHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationHardChallenge"
+            ]
+          }
+        ]
+      },
+      {
+        "challenges": [
+          {
+            "node": "",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillBlackRainEnemiesVeryHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode102",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauAssassinationFastCompleteVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationVeryHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode104",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauCascadeBelowHalfVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCascadeProtectPillarsVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationVeryHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode112",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauMayhemHighValueDestructiblesVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauFastCompleteVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusVeryHardChallenge"
+            ]
+          },
+          {
+            "node": "TauNode124",
+            "challenges": [
+              "/Lotus/Types/Challenges/Tau/TauSurvivalAboveHalfVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauKillEximusVeryHardChallenge",
+              "/Lotus/Types/Challenges/Tau/TauDestroyDecorationVeryHardChallenge"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

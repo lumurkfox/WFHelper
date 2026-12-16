@@ -71,8 +71,10 @@ interface BountyJob {
   type: string;
   /** Raw world-state jobs only: the job path its game-language title is keyed by. */
   jobType?: string;
-  /** Oracle jobs only: the challenge path and ally its text is resolved from. */
+  /** Seed jobs only: the challenge path and ally its text is resolved from. */
   challenge?: string;
+  /** Fornax jobs only: the node id the job runs on. */
+  node?: string;
   ally?: string;
   enemyLevels: [number, number];
   /** Seed bounties only: 0-based tier; reward pools match by index, not level */
@@ -88,6 +90,8 @@ export interface SyndicateBounty {
   syndicate: string;
   syndicateKey: string;
   expiry?: string;
+  /** Rolled by the app from the seed and never confirmed in game (Fornax). */
+  predicted?: boolean;
   jobs: BountyJob[];
 }
 

@@ -1,7 +1,8 @@
 ﻿import { expect, test } from "@playwright/test";
 
-import { DB_GET_RELIC_DATABASE } from "../config/shared/ipcChannels";
+import { DB_GET_RELIC_DATABASE, DB_GET_WORLD_STATE } from "../config/shared/ipcChannels";
 import type { RelicDatabase, RelicReward } from "../src/types/relics";
+import type { WorldState } from "../src/types/world";
 import {
   closeElectronTestHarness,
   evaluateInMain,
@@ -62,6 +63,11 @@ addRelic("B2", false, { ...shared, chance: 25 });
 addRelic("C3", true, exclusive);
 addRelic("D4", true, shared);
 
+// Varzia sells A1, whose only reward is Forma, so the need order stays put.
+const world: WorldState = {
+  vaultTrader: { inventory: [{ uniqueName: "/Lotus/Types/Game/Projections/A1_intact" }] },
+};
+
 test("Need chance ranks relics by scarcity and shows the chance of a needed drop", async () => {
   test.setTimeout(180_000);
   let harness: ElectronTestHarness | undefined;
@@ -70,11 +76,13 @@ test("Need chance ranks relics by scarcity and shows the chance of a needed drop
     const { app, page } = harness;
     await evaluateInMain(
       app,
-      ({ ipcMain }, payload) => {
-        ipcMain.removeHandler(payload.channel);
-        ipcMain.handle(payload.channel, () => payload.data);
+      ({ ipcMain }, fixtures) => {
+        for (const [channel, data] of Object.entries(fixtures)) {
+          ipcMain.removeHandler(channel);
+          ipcMain.handle(channel, () => data);
+        }
       },
-      { channel: DB_GET_RELIC_DATABASE, data: relics },
+      { [DB_GET_RELIC_DATABASE]: relics, [DB_GET_WORLD_STATE]: world },
     );
     await page.reload();
     await setLayoutViewport(page, 1440, 900);
@@ -97,6 +105,12 @@ test("Need chance ranks relics by scarcity and shows the chance of a needed drop
       await expect(badge).toHaveAttribute("title", /\S/);
     }
     await expect(cards.last().locator(".relic-status-tag")).toHaveCount(1);
+
+    // A vaulted relic Varzia sells this week says so; other vaulted relics do not.
+    const varzia = cards.last().locator("[data-relic-varzia]");
+    await expect(varzia).toHaveText("At Varzia");
+    await expect(varzia).toHaveAttribute("title", "Not farmable now · Varzia sells it this week");
+    await expect(cards.first().locator("[data-relic-varzia]")).toHaveCount(0);
   } finally {
     await closeElectronTestHarness(harness);
   }

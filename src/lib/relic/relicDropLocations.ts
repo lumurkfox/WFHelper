@@ -70,6 +70,20 @@ export function relicFarmStatus(
   return summary.varzia ? status + tr("relics.farm.separator") + tr("relics.farm.varzia") : status;
 }
 
+/** The detail window's "not farmable · Varzia sells it" line for a vaulted relic
+ *  Varzia sells right now, null otherwise. Relic cards show it as their hint. */
+export function relicVarziaHint(
+  group: Pick<
+    RelicGroup,
+    "vaulted" | "dropLocations" | "dropLocationTotal" | "dropLocationsOutdated"
+  >,
+  varzia: boolean | undefined,
+  tr: Translator,
+): string | null {
+  const summary = relicFarmSummary(group, varzia);
+  return summary.kind === "vaulted" && summary.varzia ? relicFarmStatus(summary, tr) : null;
+}
+
 export function relicFarmLine(summary: FarmSummary, tr: Translator): string {
   if (summary.kind !== "locations") return relicFarmStatus(summary, tr);
 

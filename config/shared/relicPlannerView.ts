@@ -30,7 +30,7 @@ const RELIC_TIER_ORDER: Record<string, number> = {
   Requiem: 4,
 };
 
-const SORT_MODES: readonly RelicSortMode[] = [
+export const RELIC_SORT_MODES: readonly RelicSortMode[] = [
   "tier",
   "name",
   "ev",
@@ -40,7 +40,7 @@ const SORT_MODES: readonly RelicSortMode[] = [
   "owned",
   "need",
 ];
-const SORT_DIRECTIONS: readonly RelicSortDirection[] = ["asc", "desc"];
+export const RELIC_SORT_DIRECTIONS: readonly RelicSortDirection[] = ["asc", "desc"];
 const VAULTED_MODES: readonly RelicVaultedMode[] = ["all", "vaulted", "unvaulted"];
 const QUALITY_MODE_CHOICES: readonly RelicQualityMode[] = ["owned", ...RELIC_QUALITY_MODES];
 
@@ -291,8 +291,8 @@ function normalizeRelicPlannerFilters(
     vaultedMode: oneOf(record.vaultedMode, VAULTED_MODES, fallback.vaultedMode),
     qualityMode: oneOf(record.qualityMode, QUALITY_MODE_CHOICES, fallback.qualityMode),
     ownedAbove: ownedAboveOr(record.ownedAbove, fallback.ownedAbove),
-    sortMode: oneOf(record.sortMode, SORT_MODES, fallback.sortMode),
-    sortDirection: oneOf(record.sortDirection, SORT_DIRECTIONS, fallback.sortDirection),
+    sortMode: oneOf(record.sortMode, RELIC_SORT_MODES, fallback.sortMode),
+    sortDirection: oneOf(record.sortDirection, RELIC_SORT_DIRECTIONS, fallback.sortDirection),
   };
 }
 

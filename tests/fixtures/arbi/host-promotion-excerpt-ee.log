@@ -1,0 +1,33 @@
+6148.611 Script [Info]: EidolonMP.lua: EIDOLONMP: ForceSeamlessHostMigration
+6148.611 Game [Info]: ClientImpl::Disconnect
+6148.611 Game [Info]: LotusBaseGameRules::OnDisconnect
+6148.611 Sys [Info]: ClientImpl::DisconnectDeleteSessionCallback
+6148.611 Sys [Info]: ExitState: Connected
+6148.611 Sys [Info]: EnterState: Disconnecting
+6148.611 Net [Info]: MatchingService::SetSquadMigrating(1)
+6148.615 Net [Info]: MatchingService::SetSquadMigrating(0)
+6148.615 Sys [Info]: ExitState: Disconnecting
+6148.615 Sys [Info]: EnterState: Disconnected
+6148.617 Game [Info]: ClientImpl::DisconnectCleanup [host promotion mode=1, seamless=1]
+6148.617 Net [Info]: Destroying virtual connection for: 203.0.113.10:55391
+6148.617 Sys [Info]: BaseClientFramework: disconnected.
+6148.617 Game [Info]: GetOpenLevelOnDisconnectArgs, host promotion mode=1
+6148.725 Game [Info]: Reinitializing region mgr as host [seamless=1]
+6148.726 Game [Info]: NpcManager::InitializeHostMigration
+6148.726 AI [Info]: AIDIR: InitializeHostMigration
+6148.726 AI [Info]: ENCMGR: InitializeHostMigration
+6148.727 Game [Info]: ClientImpl::PlayersChanged. Player=Player2, change=UNREGISTERED
+6148.727 Game [Info]: ClientImpl::PlayersChanged. Player=Player3, change=UNREGISTERED
+6148.727 Game [Info]: ClientImpl::PlayersChanged. Player=Player4, change=UNREGISTERED
+6148.740 Game [Info]: FinalizeHostMigration - has data for 3
+6148.741 Sys [Info]: BaseClientFramework::ReconnectToServer()
+6148.741 Game [Info]: HostMigration::ResetOldServerConnection()
+6148.742 Sys [Info]: Client::Connect - localhost:4950
+6148.775 Script [Info]: EidolonMP.lua: EIDOLONMP: Became the new host
+6148.847 Sys [Info]: ===[ Game successfully connected to: /Lotus/Levels/Proc/TauFornax/DocksHub/APQA.lp ]===
+6148.847 Sys [Info]: EnterState: Connected
+6148.847 Game [Info]: FinalizeHostMigration, have data for 0 agent(s)
+6148.847 AI [Info]: FinalizeHostMigration - num killed agents: 1023
+6148.847 AI [Info]:  FinalizeHostMigration MaxPop now 18446744073709551615 NumKilledPreMigrate 1023 numKilled 1023 numSpawned 1023 allyFaction 
+6148.847 AI [Info]: ENCMGR: FinalizeHostMigration - no encounter info for migration!
+6148.847 AI [Info]: AIDIR: FinalizeHostMigration - complete
