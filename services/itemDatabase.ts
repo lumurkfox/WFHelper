@@ -20,7 +20,7 @@ import {
   type ModInfo,
 } from "../config/shared/modInfo";
 import { readPepDict, readPepExport, readWfcdItems, type WfcdItem } from "./bundledGameData";
-import { isRelicVaulted } from "./relicVaulting";
+import { hasRelicDropData, isRelicVaulted } from "./relicVaulting";
 import { getGameLocale, isLocalizingNames, localizeName } from "./gameLocale";
 import { composeKeylessPrimeName } from "./primeNameFallback";
 import { borrowedIconUrl, readBoosterIconSources, UNLISTED_ITEMS } from "./itemIconFallbacks";
@@ -417,6 +417,8 @@ function loadWfcdItems(): number {
       }
     }
 
+    const relicsHaveDrops = hasRelicDropData(items.filter((item) => item.category === "Relics"));
+
     for (const item of items) {
       if (!item.uniqueName) continue;
 
@@ -433,7 +435,10 @@ function loadWfcdItems(): number {
         masterable: typeof item.masterable === "boolean" ? item.masterable : undefined,
         tradable: normalizeOptionalBoolean(item.tradable),
         // The Normal relic popup reads this flag, so relics follow the planner's rule.
-        vaulted: item.category === "Relics" ? isRelicVaulted(item) : item.vaulted || false,
+        vaulted:
+          item.category === "Relics"
+            ? isRelicVaulted(item, relicsHaveDrops)
+            : item.vaulted || false,
         exalted: item.exalted || false,
         ...(item.tags?.includes("Incarnon") ? { incarnon: true as const } : {}),
         components: item.components || [],

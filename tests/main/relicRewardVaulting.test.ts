@@ -50,8 +50,8 @@ const relics = vi.hoisted(() => {
     ),
     relic("Lith A1 Intact", true, ["Alpha Prime Blueprint", "Shared Prime Barrel"]),
     relic("Lith A1 Radiant", true, ["Alpha Prime Blueprint", "Shared Prime Barrel"]),
-    relic("Meso B2 Intact", false, ["Shared Prime Barrel", "Bravo Prime Stock"]),
-    relic("Axi D4 Intact", false, ["Forma Blueprint"]),
+    relic("Meso B2 Intact", false, ["Shared Prime Barrel", "Bravo Prime Stock"], 1),
+    relic("Axi D4 Intact", false, ["Forma Blueprint"], 1),
     relic("Neo C3 Intact", true, ["Forma Blueprint"]),
     relic("Axi C12 Intact", true, ["Charlie Prime Neuroptics Blueprint"], 2),
   ];

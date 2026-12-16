@@ -15,7 +15,7 @@ import { sortRelicRewards } from "../config/shared/relicRewardOrder";
 import { isWfcdRewardCount } from "../config/shared/wfcdRelicRules";
 import { rewardDisplayName } from "./overlayNames";
 import { getOverlay, type DeRelicReward } from "./publicExportSource";
-import { isRelicVaulted } from "./relicVaulting";
+import { hasRelicDropData, isRelicRefinementName, isRelicVaulted, TIERS } from "./relicVaulting";
 import {
   localizedNameFields,
   lookupItem,
@@ -27,10 +27,8 @@ const log = withScope("relicService");
 
 const WFCD_CDN = "https://cdn.warframestat.us/img/";
 const MAX_RELIC_DROP_LOCATIONS = 20;
-const QUALITIES = new Set(["Intact", "Exceptional", "Flawless", "Radiant"]);
 
 type RelicQualityKey = "intact" | "exceptional" | "flawless" | "radiant";
-const TIERS = new Set(["Lith", "Meso", "Neo", "Axi", "Requiem", "Vanguard"]);
 
 interface RelicReward {
   name: string;
@@ -391,15 +389,14 @@ function buildRelicDatabase(): RelicDatabase {
   const byUniqueNameMap = new Map<string, { groupKey: string; quality: RelicQualityKey }>();
   const market: RewardMarketIndex = new Map();
 
+  const sourceHasDrops = hasRelicDropData(relics);
+
   for (const relic of relics) {
+    if (!isRelicRefinementName(relic.name)) continue;
+
     const parts = (relic.name || "").split(" ");
-    if (parts.length < 3) continue;
-
     const quality = parts[parts.length - 1];
-    if (!QUALITIES.has(quality)) continue;
-
     const tier = parts[0];
-    if (!TIERS.has(tier)) continue;
 
     const baseName = parts.slice(0, -1).join(" ");
     const code = parts.slice(1, -1).join(" ");
@@ -410,14 +407,14 @@ function buildRelicDatabase(): RelicDatabase {
         name: baseName,
         tier,
         code,
-        vaulted: isRelicVaulted(relic),
+        vaulted: isRelicVaulted(relic, sourceHasDrops),
         imageUrl: null,
         qualities: {},
       });
     }
 
     const group = groupsMap.get(baseName)!;
-    group.vaulted = group.vaulted && isRelicVaulted(relic);
+    group.vaulted = group.vaulted && isRelicVaulted(relic, sourceHasDrops);
 
     if (quality === "Intact" || (!group.qualities.intact && !group.dropLocations)) {
       let drops = relic.drops;
