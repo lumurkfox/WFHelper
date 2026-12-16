@@ -588,10 +588,10 @@ function registerIpcHandlers(profileStage: ProfileStage): void {
 function rebuildGameData(source: string): void {
   const startedAt = performance.now();
   itemDb.buildDatabase();
-  popoutIpc.broadcastToRenderers(ITEM_DB_UPDATED);
   // Relics and their reward names depend on both sources.
   relicService.invalidateRelicDatabase();
-  onRelicDataUpdated();
+  refreshRelicState();
+  popoutIpc.broadcastToRenderers(ITEM_DB_UPDATED);
   log.info(
     `[ItemDB] Rebuilt with refreshed ${source} in ${Math.round(performance.now() - startedAt)} ms`,
   );
@@ -741,22 +741,32 @@ function initGameMonitoring(profileStage: ProfileStage): void {
   profileStage("ee-log:watch-start", eeLogStart);
 
   const rewardItemsStart = Date.now();
-  try {
-    rewardScanner.setRelicItems(relicService.getRelicRewardItems());
-  } catch (err) {
-    log.error("[RewardScanner] Failed to load relic items:", (err as Error).message);
-  }
+  if (syncRelicRewardItems()) popoutIpc.broadcastToRenderers(ITEM_DB_UPDATED);
   profileStage("relic-reward-items:prepare", rewardItemsStart);
 }
 
-function onRelicDataUpdated(): void {
+// The relic planner is the source of truth for Prime part vault state. Returns true when
+// that moved item vault state, which the renderer only sees after an item database refetch.
+function syncRelicRewardItems(): boolean {
   try {
-    rewardScanner.setRelicItems(relicService.getRelicRewardItems());
+    const items = relicService.getRelicRewardItems();
+    rewardScanner.setRelicItems(items);
+    return itemDb.applyRelicRewardVaulting(items);
   } catch (err) {
     log.error("[RewardScanner] Failed to load relic items:", (err as Error).message);
+    return false;
   }
+}
+
+function refreshRelicState(): boolean {
+  const itemsChanged = syncRelicRewardItems();
   rewardOverlayIpc.onRelicDatabaseChanged();
   popoutIpc.broadcastToRenderers(RELIC_DB_UPDATED);
+  return itemsChanged;
+}
+
+function onRelicDataUpdated(): void {
+  if (refreshRelicState()) popoutIpc.broadcastToRenderers(ITEM_DB_UPDATED);
 }
 
 void app.whenReady().then(async () => {

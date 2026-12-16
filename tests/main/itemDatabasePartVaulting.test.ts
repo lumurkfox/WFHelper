@@ -1,6 +1,5 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// A mutable source: each test group installs its own rows before building the database.
 const source = vi.hoisted(() => ({ rows: [] as unknown[] }));
 
 vi.mock("../../services/bundledGameData", async (importOriginal) => ({
@@ -26,22 +25,15 @@ const DELTA = "/Lotus/Powersuits/Delta/DeltaPrime";
 const DELTA_BLUEPRINT = `${FRAME_RECIPES}/DeltaPrimeBlueprint`;
 const DELTA_SYSTEMS_COMPONENT = `${FRAME_RECIPES}/DeltaPrimeSystemsComponent`;
 const DELTA_SYSTEMS_BLUEPRINT = `${FRAME_RECIPES}/DeltaPrimeSystemsBlueprint`;
+const DELTA_VENARI = "/Lotus/Powersuits/Delta/Kavat/DeltaPrimeKavatPowerSuit";
 const ECHO = "/Lotus/Weapons/Tenno/Rifle/EchoPrime";
 const ORIGIN_CELL = "/Lotus/Types/Items/MiscItems/OrokinCell";
+// Real bundled sentinel and its default weapon.
+const WYRM = "/Lotus/Types/Sentinels/SentinelPowersuits/PrimeWyrmPowerSuit";
+const WYRM_WEAPON = "/Lotus/Types/Sentinels/SentinelWeapons/PrimeLaserRifle";
 
-function relic(name: string, vaulted: boolean, rewardUniqueNames: string[], drops: boolean) {
-  return {
-    uniqueName: `/Lotus/Types/Game/Projections/Test${name.replace(/ /g, "")}`,
-    name,
-    category: "Relics",
-    vaulted,
-    ...(drops ? { drops: [{ location: "Void/Hepit", chance: 0.1, rarity: "Common" }] } : {}),
-    rewards: rewardUniqueNames.map((uniqueName) => ({
-      chance: 11,
-      rarity: "Uncommon",
-      item: { uniqueName, name: uniqueName.split("/").pop() },
-    })),
-  };
+function reward(uniqueName: string, vaulted: boolean, name = uniqueName.split("/").pop() ?? "") {
+  return { name, uniqueName, vaulted };
 }
 
 function weapon(uniqueName: string, name: string, vaulted: boolean, parts: string[]) {
@@ -56,32 +48,27 @@ function weapon(uniqueName: string, name: string, vaulted: boolean, parts: strin
   };
 }
 
-function rows(withDropData: boolean) {
+function frame(uniqueName: string, name: string, vaulted: boolean, parts: string[] = []) {
+  return {
+    uniqueName,
+    name,
+    category: "Warframes",
+    type: "Warframe",
+    vaulted,
+    masterable: true,
+    components: parts.map((part) => ({ uniqueName: part, itemCount: 1 })),
+  };
+}
+
+function rows() {
   return [
-    // Dropping relics: flagged vaulted or not, only the drop list counts.
-    relic("Lith D1 Intact", true, [BRAVO_BARREL, BRAVO_BLUEPRINT, CHARLIE_STOCK], withDropData),
-    relic("Meso D2 Intact", true, [DELTA_BLUEPRINT, DELTA_SYSTEMS_BLUEPRINT], withDropData),
-    // Relics with no drops, flagged unvaulted: they still read vaulted.
-    relic("Lith A1 Intact", false, [ALPHA_BARREL, ALPHA_BLUEPRINT], false),
-    relic("Lith C1 Intact", false, [CHARLIE_BLUEPRINT], false),
-    // Requiem and Vanguard style rewards are shared resources, never parts.
-    relic("Neo R1 Intact", false, [ORIGIN_CELL], false),
     weapon(ALPHA, "Alpha Prime", false, [ALPHA_BLUEPRINT, ALPHA_BARREL]),
     weapon(BRAVO, "Bravo Prime", true, [BRAVO_BLUEPRINT, BRAVO_BARREL]),
     weapon(CHARLIE, "Charlie Prime", true, [CHARLIE_BLUEPRINT, CHARLIE_STOCK]),
     weapon(ECHO, "Echo Prime", false, []),
-    {
-      uniqueName: DELTA,
-      name: "Delta Prime",
-      category: "Warframes",
-      type: "Warframe",
-      vaulted: true,
-      masterable: true,
-      components: [DELTA_BLUEPRINT, DELTA_SYSTEMS_COMPONENT, ORIGIN_CELL].map((uniqueName) => ({
-        uniqueName,
-        itemCount: 1,
-      })),
-    },
+    frame(DELTA, "Delta Prime", false, [DELTA_BLUEPRINT, DELTA_SYSTEMS_COMPONENT, ORIGIN_CELL]),
+    frame(DELTA_VENARI, "Venari Prime", false),
+    { ...frame(WYRM, "Wyrm Prime", true), category: "Sentinels", type: "Sentinel" },
   ];
 }
 
@@ -89,59 +76,157 @@ function vaultedOf(uniqueName: string): boolean | undefined {
   return itemDb.lookupItem(uniqueName)?.vaulted;
 }
 
-describe("itemDatabase part vaulting from relic drops", () => {
-  beforeAll(() => {
-    source.rows = rows(true);
+describe("itemDatabase.applyRelicRewardVaulting", () => {
+  beforeEach(() => {
+    source.rows = rows();
     itemDb.buildDatabase();
   });
 
-  it("vaults a set whose parts drop from no relic, despite an unvaulted flag", () => {
-    expect(vaultedOf(ALPHA)).toBe(true);
+  it("starts from the source flags", () => {
+    expect(vaultedOf(ALPHA)).toBe(false);
+    expect(vaultedOf(ALPHA_BARREL)).toBe(false);
+    expect(vaultedOf(BRAVO)).toBe(true);
+    expect(vaultedOf(BRAVO_BARREL)).toBe(true);
+  });
+
+  it("vaults a part and its set when every reward is vaulted, despite an unvaulted flag", () => {
+    expect(
+      itemDb.applyRelicRewardVaulting([reward(ALPHA_BARREL, true), reward(ALPHA_BLUEPRINT, true)]),
+    ).toBe(true);
     expect(vaultedOf(ALPHA_BARREL)).toBe(true);
     expect(vaultedOf(ALPHA_BLUEPRINT)).toBe(true);
+    expect(vaultedOf(ALPHA)).toBe(true);
   });
 
-  it("unvaults a set whose parts still drop, despite a vaulted flag", () => {
-    expect(vaultedOf(BRAVO)).toBe(false);
+  it("unvaults a part and its set when a reward still drops, despite a vaulted flag", () => {
+    expect(
+      itemDb.applyRelicRewardVaulting([reward(BRAVO_BARREL, false), reward(BRAVO_BLUEPRINT, true)]),
+    ).toBe(true);
     expect(vaultedOf(BRAVO_BARREL)).toBe(false);
-    expect(vaultedOf(BRAVO_BLUEPRINT)).toBe(false);
+    expect(vaultedOf(BRAVO_BLUEPRINT)).toBe(true);
+    expect(vaultedOf(BRAVO)).toBe(false);
   });
 
-  it("reads each part per its relics and the set unvaulted while any part drops", () => {
+  it("keeps a set unvaulted while any part still drops", () => {
+    itemDb.applyRelicRewardVaulting([
+      reward(CHARLIE_BLUEPRINT, true),
+      reward(CHARLIE_STOCK, false),
+    ]);
     expect(vaultedOf(CHARLIE_BLUEPRINT)).toBe(true);
     expect(vaultedOf(CHARLIE_STOCK)).toBe(false);
     expect(vaultedOf(CHARLIE)).toBe(false);
   });
 
-  it("follows the relic for a warframe part listed as a Component", () => {
+  it("reaches a warframe Component part through its Blueprint reward", () => {
     expect(vaultedOf(DELTA_SYSTEMS_COMPONENT)).toBe(false);
+    itemDb.applyRelicRewardVaulting([
+      reward(DELTA_BLUEPRINT, true),
+      reward(DELTA_SYSTEMS_BLUEPRINT, true),
+    ]);
+    expect(vaultedOf(DELTA_SYSTEMS_COMPONENT)).toBe(true);
+    expect(vaultedOf(DELTA)).toBe(true);
+  });
+
+  it("reaches a Blueprint reward through the Component alias", () => {
+    itemDb.applyRelicRewardVaulting([
+      reward(DELTA_BLUEPRINT, true),
+      reward(DELTA_SYSTEMS_COMPONENT, true),
+    ]);
+    expect(vaultedOf(DELTA)).toBe(true);
+  });
+
+  it("vaults a part only while every relic carrying it is vaulted", () => {
+    itemDb.applyRelicRewardVaulting([reward(ALPHA_BARREL, true), reward(ALPHA_BARREL, false)]);
+    expect(vaultedOf(ALPHA_BARREL)).toBe(false);
+  });
+
+  it("ignores rewards that are not Prime parts", () => {
+    const cellBefore = vaultedOf(ORIGIN_CELL);
+    expect(itemDb.applyRelicRewardVaulting([reward(ORIGIN_CELL, !cellBefore, "Orokin Cell")])).toBe(
+      false,
+    );
+    expect(vaultedOf(ORIGIN_CELL)).toBe(cellBefore);
+    expect(vaultedOf(ECHO)).toBe(false);
     expect(vaultedOf(DELTA)).toBe(false);
   });
 
-  it("ignores shared resources that relics reward", () => {
-    // Orokin Cell is rewarded by a non-dropping relic and is the only relic reward Echo lists.
-    expect(vaultedOf(ECHO)).toBe(false);
+  it("ignores rewards with no uniqueName", () => {
+    expect(
+      itemDb.applyRelicRewardVaulting([
+        { name: "Alpha Prime Barrel", uniqueName: null, vaulted: true },
+      ]),
+    ).toBe(false);
+    expect(vaultedOf(ALPHA_BARREL)).toBe(false);
   });
 
-  it("carries the corrected state into the renderer lookup", () => {
-    const lookup = itemDb.getRendererLookup();
-    expect(lookup[ALPHA_BARREL]?.vaulted).toBe(true);
-    expect(lookup[BRAVO_BARREL]?.vaulted).toBe(false);
-  });
-});
+  it("reverts when called again with other rewards or with none", () => {
+    itemDb.applyRelicRewardVaulting([reward(ALPHA_BARREL, true), reward(ALPHA_BLUEPRINT, true)]);
+    expect(vaultedOf(ALPHA)).toBe(true);
 
-describe("itemDatabase part vaulting without refinement drop data", () => {
-  beforeAll(() => {
-    source.rows = rows(false);
-    itemDb.buildDatabase();
-  });
-
-  it("keeps the WFCD flags", () => {
+    expect(
+      itemDb.applyRelicRewardVaulting([
+        reward(BRAVO_BARREL, false),
+        reward(BRAVO_BLUEPRINT, false),
+      ]),
+    ).toBe(true);
     expect(vaultedOf(ALPHA)).toBe(false);
     expect(vaultedOf(ALPHA_BARREL)).toBe(false);
+    expect(vaultedOf(BRAVO)).toBe(false);
+
+    expect(itemDb.applyRelicRewardVaulting([])).toBe(true);
+    expect(vaultedOf(ALPHA)).toBe(false);
     expect(vaultedOf(BRAVO)).toBe(true);
     expect(vaultedOf(BRAVO_BARREL)).toBe(true);
+  });
+
+  it("reports a change only when vault state moved", () => {
+    const rewards = [reward(ALPHA_BARREL, true), reward(ALPHA_BLUEPRINT, true)];
+    expect(itemDb.applyRelicRewardVaulting(rewards)).toBe(true);
+    expect(itemDb.applyRelicRewardVaulting(rewards)).toBe(false);
+    expect(itemDb.applyRelicRewardVaulting([])).toBe(true);
+    expect(itemDb.applyRelicRewardVaulting([])).toBe(false);
+    // The same state as the flags is no change.
+    expect(itemDb.applyRelicRewardVaulting([reward(ALPHA_BARREL, false)])).toBe(false);
+  });
+
+  it("drops stale state after a rebuild", () => {
+    itemDb.applyRelicRewardVaulting([reward(ALPHA_BARREL, true), reward(ALPHA_BLUEPRINT, true)]);
+    itemDb.buildDatabase();
+    expect(vaultedOf(ALPHA)).toBe(false);
+    expect(itemDb.applyRelicRewardVaulting([])).toBe(false);
+    expect(vaultedOf(ALPHA_BARREL)).toBe(false);
+  });
+
+  it("refreshes the renderer lookup", () => {
+    expect(itemDb.getRendererLookup()[ALPHA_BARREL]?.vaulted).toBe(false);
+    itemDb.applyRelicRewardVaulting([reward(ALPHA_BARREL, true)]);
+    expect(itemDb.getRendererLookup()[ALPHA_BARREL]?.vaulted).toBe(true);
+  });
+
+  it("vaults Venari with her frame, and unvaults her with it", () => {
+    expect(vaultedOf(DELTA_VENARI)).toBe(false);
+    itemDb.applyRelicRewardVaulting([
+      reward(DELTA_BLUEPRINT, true),
+      reward(DELTA_SYSTEMS_BLUEPRINT, true),
+    ]);
     expect(vaultedOf(DELTA)).toBe(true);
-    expect(vaultedOf(DELTA_SYSTEMS_COMPONENT)).toBe(true);
+    expect(vaultedOf(DELTA_VENARI)).toBe(true);
+
+    itemDb.applyRelicRewardVaulting([]);
+    expect(vaultedOf(DELTA_VENARI)).toBe(false);
+  });
+
+  it("lets a sentinel weapon follow its sentinel both ways", () => {
+    // The WFCD flag vaults the sentinel at build, and its weapon with it.
+    expect(vaultedOf(WYRM)).toBe(true);
+    expect(vaultedOf(WYRM_WEAPON)).toBe(true);
+
+    itemDb.applyRelicRewardVaulting([reward(WYRM, false, "Wyrm Prime Blueprint")]);
+    expect(vaultedOf(WYRM)).toBe(false);
+    expect(vaultedOf(WYRM_WEAPON)).toBe(false);
+
+    itemDb.applyRelicRewardVaulting([]);
+    expect(vaultedOf(WYRM)).toBe(true);
+    expect(vaultedOf(WYRM_WEAPON)).toBe(true);
   });
 });
