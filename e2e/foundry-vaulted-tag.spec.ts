@@ -6,15 +6,16 @@ import {
   type ElectronTestHarness,
 } from "./electronTestHarness";
 
-// Frost Prime drops from no relic, so it is vaulted; the Burston is not a Prime item.
-const FROST_PRIME_BP = "/Lotus/Types/Recipes/WarframeRecipes/FrostPrimeBlueprint";
+// None of Saryn Prime's relics drops anywhere, so it is vaulted; the Burston is not a Prime
+// item. Frost Prime used to be the vaulted pick until Perita brought four of its relics back.
+const SARYN_PRIME_BP = "/Lotus/Types/Recipes/WarframeRecipes/SarynPrimeBlueprint";
 const BURSTON_BP = "/Lotus/Types/Recipes/Weapons/BurstonRifleBlueprint";
 
 function inventory() {
   return {
     Suits: [],
     Recipes: [
-      { ItemType: FROST_PRIME_BP, ItemCount: 1 },
+      { ItemType: SARYN_PRIME_BP, ItemCount: 1 },
       { ItemType: BURSTON_BP, ItemCount: 1 },
     ],
     MiscItems: [],
@@ -38,10 +39,10 @@ test.describe("Foundry vaulted tag", () => {
 
   test("a vaulted blueprint's tile carries the tag, an unvaulted one does not", async () => {
     const page = harness!.page;
-    const frost = page.locator(".resource-card", { hasText: "Frost Prime" });
+    const saryn = page.locator(".resource-card", { hasText: "Saryn Prime" });
     const burston = page.locator(".resource-card", { hasText: "Burston" });
 
-    await expect(frost.locator("[data-foundry-vaulted]")).toBeVisible({ timeout: 30_000 });
+    await expect(saryn.locator("[data-foundry-vaulted]")).toBeVisible({ timeout: 30_000 });
     await expect(burston).toBeVisible();
     await expect(burston.locator("[data-foundry-vaulted]")).toHaveCount(0);
   });
@@ -51,8 +52,8 @@ test.describe("Foundry vaulted tag", () => {
     await page.evaluate(() => localStorage.setItem("wf_show_vaulted_badges", "0"));
     await page.reload();
     await page.locator('#sidebar [data-view="foundry"]').click();
-    const frost = page.locator(".resource-card", { hasText: "Frost Prime" });
-    await expect(frost).toBeVisible({ timeout: 90_000 });
-    await expect(frost.locator("[data-foundry-vaulted]")).toHaveCount(0);
+    const saryn = page.locator(".resource-card", { hasText: "Saryn Prime" });
+    await expect(saryn).toBeVisible({ timeout: 90_000 });
+    await expect(saryn.locator("[data-foundry-vaulted]")).toHaveCount(0);
   });
 });
