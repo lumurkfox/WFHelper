@@ -8,9 +8,12 @@ async function setup() {
   vi.resetModules();
   const getSyndicateWiki = vi.fn<() => Promise<SyndicateWikiData>>().mockResolvedValue(data);
   const onItemDbUpdated = vi.fn((_callback: () => void) => () => {});
-  vi.stubGlobal("window", { api: { getSyndicateWiki, onItemDbUpdated } });
+  const onSyndicateVendorsUpdated = vi.fn((_callback: () => void) => () => {});
+  vi.stubGlobal("window", {
+    api: { getSyndicateWiki, onItemDbUpdated, onSyndicateVendorsUpdated },
+  });
   const store = await import("../../../src/stores/syndicateWiki.js");
-  return { ...store, getSyndicateWiki, onItemDbUpdated };
+  return { ...store, getSyndicateWiki, onItemDbUpdated, onSyndicateVendorsUpdated };
 }
 
 afterEach(() => {
@@ -64,4 +67,24 @@ it("coalesces updates during a pull without publishing the obsolete response", a
   stop();
   expect(locales).toEqual(["de"]);
   expect(getSyndicateWiki).toHaveBeenCalledTimes(2);
+});
+
+it("refreshes live vendor stock without leaving the ready state or dropping data on failure", async () => {
+  const { syndicateWiki, ensureSyndicateWiki, getSyndicateWiki, onSyndicateVendorsUpdated } =
+    await setup();
+  const states: string[] = [];
+  await ensureSyndicateWiki();
+  const stop = syndicateWiki.subscribe(({ status }) => states.push(status));
+  const live = { ...data, locale: "live" };
+  getSyndicateWiki.mockResolvedValueOnce(live);
+  onSyndicateVendorsUpdated.mock.calls[0][0]();
+  await ensureSyndicateWiki();
+  expect(get(syndicateWiki).data).toEqual(live);
+  getSyndicateWiki.mockRejectedValueOnce(new Error("offline"));
+  onSyndicateVendorsUpdated.mock.calls[0][0]();
+  await ensureSyndicateWiki();
+  stop();
+  expect(get(syndicateWiki)).toEqual({ status: "ready", data: live, error: null });
+  expect(states).not.toContain("loading");
+  expect(states).not.toContain("error");
 });

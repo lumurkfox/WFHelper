@@ -27,6 +27,8 @@ import {
   vendorCurrencies,
   vendorCycleCount,
   vendorGroupTiming,
+  vendorLiveNow,
+  vendorLiveStock,
   vendorRotates,
   vendorsFor,
 } from "../../../../src/lib/syndicates/detail.js";
@@ -589,4 +591,52 @@ describe("paid rank costs", () => {
   it("omits paid cost text for a free Ventkids rank", () => {
     expect(paidCostText({ credits: 0, items: [] }, "Credits", {}, "en")).toBeNull();
   });
+});
+
+it("splits a live group into on-sale offers and the rest until DE's expiry", () => {
+  const item = { ...mod, quantity: 1, purchaseLimit: null, prices: [] };
+  const other = { ...item, storeItem: "/Lotus/StoreItems/Other", itemType: "/Lotus/Other" };
+  const until = new Date(now + 3600000).toISOString();
+  const group = {
+    id: "commissions",
+    cadence: { kind: "rotating", periodHours: 8, anchor: "2026-12-12T00:00:00.000Z" } as const,
+    offeredPerCycle: null,
+    items: [item, other],
+    live: { until, storeItems: [other.storeItem] },
+  };
+  expect(vendorLiveStock(group, now)).toEqual({ onSale: [other], rest: [item] });
+  expect(vendorLiveNow({ groups: [group] }, now)).toBe(true);
+  // Once the rotation ends the bundled view returns until the next answer.
+  expect(vendorLiveStock(group, Date.parse(until))).toBeNull();
+  expect(vendorLiveNow({ groups: [group] }, Date.parse(until))).toBe(false);
+  const { live: _live, ...bundled } = group;
+  expect(vendorLiveStock(bundled, now)).toBeNull();
+  expect(vendorLiveNow({ groups: [{ ...group, live: { until, storeItems: [] } }] }, now)).toBe(
+    false,
+  );
+});
+
+it("merges live stock of same-schedule manifests and keeps the earlier expiry", () => {
+  const item = { ...mod, quantity: 1, purchaseLimit: null, prices: [] };
+  const cadence = { kind: "rotating", periodHours: 8, anchor: "2026-12-12T00:00:00.000Z" } as const;
+  const early = new Date(now + 1000).toISOString();
+  const late = new Date(now + 2000).toISOString();
+  const group = (storeItem: string, until?: string) => ({
+    id: "commissions",
+    cadence,
+    offeredPerCycle: null,
+    items: [{ ...item, storeItem }],
+    ...(until ? { live: { until, storeItems: [storeItem] } } : {}),
+  });
+  const block = (groups: ReturnType<typeof group>[], live: boolean) =>
+    vendorsFor(
+      { vendors: groups.map((g, i) => ({ ...vendor, id: String(i), live, groups: [g] })) },
+      kahl.tag,
+    )[0];
+  const both = block([group("/a", late), group("/b", early)], true);
+  expect(both.live).toBe(true);
+  expect(both.groups[0].live).toEqual({ until: early, storeItems: ["/a", "/b"] });
+  const one = block([group("/a"), group("/b", late)], false);
+  expect(one.live).toBe(false);
+  expect(one.groups[0].live).toEqual({ until: late, storeItems: ["/b"] });
 });

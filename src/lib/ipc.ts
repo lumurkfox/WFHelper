@@ -88,6 +88,10 @@ const eventApiMap: Record<
     ),
   "item-db-updated": (cb) =>
     window.api.onItemDbUpdated(cb as (data: IpcEventMap["item-db-updated"]) => void),
+  "syndicate-vendors-updated": (cb) =>
+    window.api.onSyndicateVendorsUpdated(
+      cb as (data: IpcEventMap["syndicate-vendors-updated"]) => void,
+    ),
   "relic-db-updated": (cb) =>
     window.api.onRelicDbUpdated(cb as (data: IpcEventMap["relic-db-updated"]) => void),
   "app-update-status": (cb) =>

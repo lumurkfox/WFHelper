@@ -2424,6 +2424,8 @@
   "syndicates.nextRotation": "Próxima rotación en {time}",
   "syndicates.possibleStock": "Inventario posible",
   "syndicates.vendorFullList": "Aquí aparece todo lo que {vendor} puede ofrecer, no lo que vende hoy. El juego no publica el inventario actual, así que compruébalo en el juego.",
+  "syndicates.onSaleNow": "En venta ahora",
+  "syndicates.vendorLiveList": "«En venta ahora» es lo que {vendor} vende en esta rotación, según lo informa el juego para tu cuenta. «Inventario posible» muestra todo lo demás que {vendor} puede ofrecer.",
   "syndicates.untimedCycle": "Sin cuenta atrás: el juego no publica cuándo empezó este ciclo.",
   "syndicates.perWeek": "Se ofrecen {count} de estos cada semana",
   "syndicates.perCycle": "Se ofrecen {count} de estos cada ciclo",

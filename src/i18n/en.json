@@ -2573,6 +2573,8 @@
   "syndicates.nextRotation": "Next rotation in {time}",
   "syndicates.possibleStock": "Possible stock",
   "syndicates.vendorFullList": "This lists everything {vendor} can offer, not what is on sale today. The game does not publish current vendor stock, so check in game.",
+  "syndicates.onSaleNow": "On sale now",
+  "syndicates.vendorLiveList": "On sale now is what {vendor} sells this rotation, as the game reports it for your account. Possible stock lists everything else {vendor} can offer.",
   "syndicates.untimedCycle": "No countdown: the game does not publish when this cycle started.",
   "syndicates.perWeek": "{count} of these are offered each week",
   "syndicates.perCycle": "{count} of these are offered each cycle",

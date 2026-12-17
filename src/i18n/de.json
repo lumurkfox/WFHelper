@@ -2553,6 +2553,8 @@
   "syndicates.nextRotation": "Nächster Wechsel in {time}",
   "syndicates.possibleStock": "Mögliches Sortiment",
   "syndicates.vendorFullList": "Hier steht alles, was {vendor} anbieten kann, nicht das heutige Sortiment. Das Spiel veröffentlicht das aktuelle Sortiment nicht, sieh also im Spiel nach.",
+  "syndicates.onSaleNow": "Jetzt im Angebot",
+  "syndicates.vendorLiveList": "„Jetzt im Angebot“ ist, was {vendor} in dieser Rotation verkauft, so wie das Spiel es für dein Konto meldet. „Mögliches Sortiment“ listet alles andere, was {vendor} anbieten kann.",
   "syndicates.untimedCycle": "Kein Countdown: Das Spiel veröffentlicht nicht, wann dieser Zyklus begonnen hat.",
   "syndicates.perWeek": "Davon werden jede Woche {count} angeboten",
   "syndicates.perCycle": "Davon werden pro Zyklus {count} angeboten",

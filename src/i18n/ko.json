@@ -2376,6 +2376,8 @@
   "syndicates.daysToday": "오늘 한도 내 가능",
   "syndicates.daysEstimate": "약 {days}일",
   "syndicates.vendorFullList": "{vendor}이(가) 판매할 수 있는 모든 아이템 목록이며, 오늘 판매 중인 아이템이 아닙니다. 게임이 현재 상인 재고를 공개하지 않으니 게임에서 확인하세요.",
+  "syndicates.onSaleNow": "지금 판매 중",
+  "syndicates.vendorLiveList": "'지금 판매 중'은 게임이 내 계정에 알려 준 이번 로테이션의 {vendor} 판매 목록입니다. 나머지는 {vendor}이(가) 판매할 수 있는 다른 아이템입니다.",
   "syndicates.untimedCycle": "카운트다운 없음: 게임이 이 로테이션의 시작 시각을 공개하지 않습니다.",
   "rewardEditor.title": "보상 오버레이 편집기",
   "rewardEditor.hint": "미리보기에서 텍스트나 아이콘을 드래그하세요. 반복되는 행은 같은 필드 배치를 공유합니다.",

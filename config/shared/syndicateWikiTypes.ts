@@ -151,6 +151,13 @@ export interface SyndicateVendorGroup {
   offeredPerCycle: number | null;
   /** All possible offers in this group. */
   items: SyndicateVendorItem[];
+  /** Offers DE reported on sale this rotation, absent without a live answer. */
+  live?: {
+    /** When this stock leaves, in ISO format. */
+    until: string;
+    /** Store paths of the offers on sale. */
+    storeItems: string[];
+  };
 }
 
 export interface SyndicateVendor {
@@ -160,8 +167,8 @@ export interface SyndicateVendor {
   name: string;
   /** Associated affiliation, if any. */
   syndicateTag: string | null;
-  /** Bundled manifests only describe possible stock. */
-  live: false;
+  /** Whether DE's vendor endpoint supplied this rotation's timing and stock. */
+  live: boolean;
   /** Possible stock grouped by refresh schedule. */
   groups: SyndicateVendorGroup[];
 }

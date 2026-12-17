@@ -15,7 +15,8 @@ export const syndicateWiki = readonly(state);
 let inFlight: Promise<void> | null = null;
 let invalidated = false;
 
-async function pull(): Promise<void> {
+/** `quiet` keeps the shown data when a background refresh fails. */
+async function pull(quiet = false): Promise<void> {
   // An update during IPC can invalidate even the first response. Coalesce
   // updates until the outstanding request settles, then fetch the new locale.
   do {
@@ -28,6 +29,7 @@ async function pull(): Promise<void> {
     } catch (error) {
       if (invalidated) continue;
       inFlight = null;
+      if (quiet && get(state).status === "ready") return;
       state.set({
         status: "error",
         data: null,
@@ -51,6 +53,11 @@ export function ensureSyndicateWiki(): Promise<void> {
     on("item-db-updated", () => {
       if (inFlight) invalidated = true;
       else void load();
+    });
+    // Live vendor stock changes only the vendor tab, so the page stays up while it reloads.
+    on("syndicate-vendors-updated", () => {
+      if (inFlight) invalidated = true;
+      else if (get(state).status === "ready") inFlight = pull(true);
     });
   }
   return load();
