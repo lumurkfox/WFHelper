@@ -1002,6 +1002,7 @@ export interface IpcEventMap {
   "profile-account-changed": void;
   "inventory-status-updated": InventoryStatus;
   "item-db-updated": undefined;
+  "syndicate-vendors-updated": undefined;
   "relic-db-updated": undefined;
   "app-update-status": AppUpdateState;
   "wfm:notification": WfmNotification;

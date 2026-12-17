@@ -6,6 +6,7 @@ import * as itemDb from "../services/itemDatabase";
 import { setGameLocale } from "../services/gameLocale";
 import { getSyndicateNames } from "../services/syndicateNames";
 import { getSyndicateWiki } from "../services/syndicateWiki";
+import { onLiveVendorsChanged } from "../services/vendorLive";
 import { getRivenStatNames, getRivenWeaponLabels } from "../services/rivenNames";
 import * as wfmCatalog from "../services/wfmCatalog";
 import * as masteryHelper from "../services/masteryHelper";
@@ -27,6 +28,7 @@ import {
   DB_GET_ITEM_DATABASE,
   GAME_LOCALE_UPDATED,
   ITEM_DB_UPDATED,
+  SYNDICATE_VENDORS_UPDATED,
   DB_GET_WFM_ITEMS,
   DB_GET_SYNDICATE_NAMES,
   DB_GET_SYNDICATE_WIKI,
@@ -107,6 +109,7 @@ function register(): void {
 
   handleAuthorized(DB_GET_SYNDICATE_NAMES, assertMainRendererSender, () => getSyndicateNames());
   handleAuthorized(DB_GET_SYNDICATE_WIKI, assertMainRendererSender, () => getSyndicateWiki());
+  onLiveVendorsChanged(() => broadcastToRenderers(SYNDICATE_VENDORS_UPDATED));
   handleAuthorized(DB_GET_RIVEN_STAT_NAMES, assertMainRendererSender, () => getRivenStatNames());
   handleAuthorized(DB_GET_RIVEN_WEAPON_LABELS, assertMainRendererSender, () =>
     getRivenWeaponLabels(),

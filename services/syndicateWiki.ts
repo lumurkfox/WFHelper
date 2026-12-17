@@ -30,6 +30,7 @@ import {
 import { packIconSource, UNLISTED_ITEMS } from "./itemIconFallbacks";
 import { withScope } from "./logger";
 import { localizedDictValue } from "./regionNames";
+import { getLiveVendors, type LiveVendorStock } from "./vendorLive";
 import { STEEL_PATH_EPOCH_MS } from "./worldStateSteelPath";
 
 const log = withScope("syndicateWiki");
@@ -298,7 +299,8 @@ const cadences = {
     anchor: new Date(STEEL_PATH_EPOCH_MS).toISOString(),
   },
   // The wiki gives Yonta's 8-hour refresh but no start time, and neither the
-  // worldstate nor the export carries one, so these show no countdown.
+  // worldstate nor the export carries one. Only DE's vendor answer, read with
+  // the game's session, times them (see withLiveStock).
   commissions: { kind: "rotating", periodHours: 8, anchor: null },
   decor: { kind: "rotating", periodHours: 24, anchor: null },
   shards: { kind: "rotating", periodHours: 168, anchor: "2022-09-12T00:00:00.000Z" },
@@ -379,7 +381,69 @@ function buildVendors(): SyndicateVendor[] {
   return vendors;
 }
 
+const HOUR_MS = 60 * 60_000;
+// The export writes some offers as /Lotus/Types/StoreItems/... and others as
+// /Lotus/StoreItems/Types/...; either way the wrapper segment is not part of the item.
+const storeKey = (path: string) => path.replace("/StoreItems/", "/");
+// Clock skew between DE and this machine.
+const EXPIRY_SLACK_MS = 5 * 60_000;
+
+/** Fills a group's missing anchor from DE's expiry and marks what is on sale. Only an
+ *  expiry within one period after the answer was read counts; without one a group keeps
+ *  its bundled cadence and possible stock. */
+export function withLiveStock(
+  vendor: SyndicateVendor,
+  live: LiveVendorStock | undefined,
+  nowMs: number,
+): SyndicateVendor {
+  if (!live) return vendor;
+  const rotating = vendor.groups.filter((group) => group.cadence.kind === "rotating");
+  const plausible = (ms: number | null, periodMs: number): ms is number =>
+    ms !== null && ms > live.fetchedAt && ms - live.fetchedAt <= periodMs + EXPIRY_SLACK_MS;
+  let anyLive = false;
+  const groups = vendor.groups.map((group) => {
+    const { cadence } = group;
+    if (cadence.kind !== "rotating") return group;
+    const periodMs = cadence.periodHours * HOUR_MS;
+    const stocked = new Map(group.items.map((item) => [storeKey(item.storeItem), item.storeItem]));
+    const offers = live.offers.flatMap((offer) => {
+      const storeItem = stocked.get(storeKey(offer.storeItem));
+      return storeItem ? [{ ...offer, storeItem }] : [];
+    });
+    const expiries = offers.map((offer) => offer.expiryMs).filter((ms) => plausible(ms, periodMs));
+    // The vendor expiry is the soonest offer's, so it only times a vendor with one schedule.
+    const vendorExpiry =
+      rotating.length === 1 && plausible(live.expiryMs, periodMs) ? live.expiryMs : null;
+    const end = expiries.length ? Math.min(...expiries) : vendorExpiry;
+    if (end === null) return group;
+    const anchor = cadence.anchor ?? new Date(end - periodMs).toISOString();
+    const timed = { ...group, cadence: { ...cadence, anchor } };
+    // Without offers the answer still times the group but says nothing about its stock.
+    if (!offers.length || nowMs >= end) return timed;
+    anyLive = true;
+    return {
+      ...timed,
+      live: {
+        until: new Date(end).toISOString(),
+        storeItems: [...new Set(offers.map((offer) => offer.storeItem))],
+      },
+    };
+  });
+  return { ...vendor, live: anyLive, groups };
+}
+
 export function getSyndicateWiki(): SyndicateWikiData {
+  const data = bundledSyndicateWiki();
+  const live = getLiveVendors();
+  if (!live.size) return data;
+  const now = Date.now();
+  return {
+    ...data,
+    vendors: data.vendors.map((vendor) => withLiveStock(vendor, live.get(vendor.id), now)),
+  };
+}
+
+function bundledSyndicateWiki(): SyndicateWikiData {
   const generation = getItemDatabaseGeneration();
   if (generation !== cachedGeneration) {
     cache.clear();

@@ -268,6 +268,7 @@ export function vendorsFor(data: Pick<SyndicateWikiData, "vendors">, tag: string
       block = { ...vendor, groups: [] };
       blocks.set(vendor.name, block);
     }
+    block.live ||= vendor.live;
     for (const group of vendor.groups) {
       // Group IDs are local to a manifest. Keep them for hooks and key rows by schedule.
       const { cadence } = group;
@@ -278,6 +279,12 @@ export function vendorsFor(data: Pick<SyndicateWikiData, "vendors">, tag: string
         continue;
       }
       existing.items.push(...group.items);
+      if (existing.live && group.live) {
+        existing.live = {
+          until: existing.live.until < group.live.until ? existing.live.until : group.live.until,
+          storeItems: [...existing.live.storeItems, ...group.live.storeItems],
+        };
+      } else if (group.live) existing.live = group.live;
       existing.offeredPerCycle =
         existing.offeredPerCycle === null || group.offeredPerCycle === null
           ? null
@@ -285,6 +292,20 @@ export function vendorsFor(data: Pick<SyndicateWikiData, "vendors">, tag: string
     }
   }
   return [...blocks.values()];
+}
+
+/** Offers on sale now and the rest of the pool, or null once DE's answer has expired. */
+export function vendorLiveStock({ items, live }: SyndicateVendorGroup, nowMs: number) {
+  if (!live || !(nowMs < Date.parse(live.until))) return null;
+  const onSale = new Set(live.storeItems);
+  return {
+    onSale: items.filter((item) => onSale.has(item.storeItem)),
+    rest: items.filter((item) => !onSale.has(item.storeItem)),
+  };
+}
+
+export function vendorLiveNow(vendor: Pick<SyndicateVendor, "groups">, nowMs: number) {
+  return vendor.groups.some((group) => vendorLiveStock(group, nowMs)?.onSale.length);
 }
 
 export function vendorCurrencies(vendor: SyndicateVendor) {

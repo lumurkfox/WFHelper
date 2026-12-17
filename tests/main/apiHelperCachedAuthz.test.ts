@@ -127,4 +127,22 @@ describe("runOnce with a cached auth token (Windows)", () => {
     expect(h.invalidate).toHaveBeenCalledOnce();
     expect(runner.getStatus().lastRunReason).toBe("api-failed");
   });
+
+  it("asks for live vendor stock once, on the inventory's host with the same auth", async () => {
+    h.cached = { authz: "?accountId=live&nonce=7", reason: "cached" };
+    h.httpGet.mockImplementation((url: string) =>
+      url.startsWith("https://api.warframe.com/api/inventory.php") ? rejected : ok,
+    );
+    const vendorUrls = () =>
+      h.httpGet.mock.calls.map(([u]) => String(u)).filter((u) => u.includes("getVendorInfo"));
+
+    await expect(runner.runOnce()).resolves.toBe(true);
+    await vi.waitFor(() => expect(vendorUrls()).toHaveLength(3));
+
+    for (const url of vendorUrls()) {
+      expect(url).toMatch(
+        /^https:\/\/mobile\.warframe\.com\/api\/getVendorInfo\.php\?accountId=live&nonce=7&vendor=%2FLotus%2F/,
+      );
+    }
+  });
 });

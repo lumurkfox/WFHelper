@@ -9,6 +9,7 @@ import * as codexProfile from "./codexProfile";
 import { resolveEeLogPath } from "./eeLogPath";
 import { withScope } from "./logger";
 import { userDataPath } from "./userDataPath";
+import { refreshLiveVendors } from "./vendorLive";
 import { getWarframeProcessState, isWarframeRunningCached } from "./warframeStatus";
 
 const log = withScope("apiHelperRunner");
@@ -356,6 +357,8 @@ async function fetchInventoryWithAuthz(
         codexProfile.noteInventorySnapshot(authz, res.body);
         fs.writeFileSync(destPath, res.body);
         log.info(`Inventory fetched from ${host} (${res.body.length} bytes)`);
+        // Not awaited: vendor stock is extra, so it never delays or fails the inventory run.
+        void refreshLiveVendors(authz, host, httpsGetBuffer, () => started === generation);
         return;
       }
       lastErr = new Error(`${host} returned HTTP ${res.statusCode} (${res.body.length} bytes)`);

@@ -9,6 +9,8 @@
     vendorCurrencies,
     vendorCycleCount,
     vendorGroupTiming,
+    vendorLiveNow,
+    vendorLiveStock,
     vendorRotates,
     vendorsFor,
   } from "../../lib/syndicates/detail.js";
@@ -57,7 +59,11 @@
             </span>
           {/each}
         </header>
-        {#if vendorRotates(vendor)}
+        {#if vendorLiveNow(vendor, $clock)}
+          <p data-vendor-live-list class="m-0 text-xs text-text-muted">
+            {$tr("syndicates.vendorLiveList", { vendor: vendor.name })}
+          </p>
+        {:else if vendorRotates(vendor)}
           <p data-vendor-full-list class="m-0 text-xs text-text-muted">
             {$tr("syndicates.vendorFullList", { vendor: vendor.name })}
           </p>
@@ -66,6 +72,8 @@
           {@const label = cadenceLabel(group.cadence)}
           {@const timing = vendorGroupTiming(group.cadence, $clock)}
           {@const cycleCount = vendorCycleCount(group)}
+          {@const liveStock = vendorLiveStock(group, $clock)}
+          {@const possible = liveStock?.onSale.length ? liveStock.rest : group.items}
           <section data-vendor-group={group.id} class="grid gap-2">
             <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
               <h4 data-vendor-cadence class="m-0 text-sm font-semibold text-text-primary">
@@ -93,26 +101,45 @@
                 </span>
               {/if}
             </div>
-            <div class="flex flex-wrap items-center gap-2 text-xs">
-              <span
-                data-vendor-possible
-                class="rounded-full border border-border-subtle px-2 py-0.5 font-semibold text-text-primary"
-                >{$tr("syndicates.possibleStock")}</span
+            {#if liveStock?.onSale.length}
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span
+                  data-vendor-on-sale
+                  class="rounded-full border border-accent px-2 py-0.5 font-semibold text-accent"
+                  >{$tr("syndicates.onSaleNow")}</span
+                >
+              </div>
+              <div
+                data-vendor-on-sale-items
+                class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,24rem),1fr))] gap-2"
               >
-              {#if cycleCount !== null}
-                {$tr(
-                  timing.kind === "rotating" && timing.periodHours === 168
-                    ? "syndicates.perWeek"
-                    : "syndicates.perCycle",
-                  { count: cycleCount },
-                )}
-              {/if}
-            </div>
-            <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,24rem),1fr))] gap-2">
-              {#each group.items as item}
-                <OfferingRow {item} value={values.get(offeringKey(item))} />
-              {/each}
-            </div>
+                {#each liveStock.onSale as item}
+                  <OfferingRow {item} value={values.get(offeringKey(item))} />
+                {/each}
+              </div>
+            {/if}
+            {#if possible.length}
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span
+                  data-vendor-possible
+                  class="rounded-full border border-border-subtle px-2 py-0.5 font-semibold text-text-primary"
+                  >{$tr("syndicates.possibleStock")}</span
+                >
+                {#if cycleCount !== null && !liveStock?.onSale.length}
+                  {$tr(
+                    timing.kind === "rotating" && timing.periodHours === 168
+                      ? "syndicates.perWeek"
+                      : "syndicates.perCycle",
+                    { count: cycleCount },
+                  )}
+                {/if}
+              </div>
+              <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,24rem),1fr))] gap-2">
+                {#each possible as item}
+                  <OfferingRow {item} value={values.get(offeringKey(item))} />
+                {/each}
+              </div>
+            {/if}
           </section>
         {/each}
       </ThemedPanel>
