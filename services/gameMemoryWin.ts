@@ -7,6 +7,7 @@ import {
   type ScannableRegion,
 } from "./gameMemoryAuthz";
 import { withScope } from "./logger";
+import { createScanPacer } from "./scanPace";
 import { enumProcessIds, exePathOfPid, isWarframeExePath } from "./win32Process";
 
 const log = withScope("gameMemoryWin");
@@ -283,12 +284,13 @@ function residentRuns(
 
 /** Walks every Warframe.x64 process's memory read-only; the filter picks the regions.
  *  residentOnly skips pages outside the game's working set: reading them pages them
- *  back into the game (2.2 GB read against 973 MB game RAM lagged it, 2026-09-24). */
+ *  back into the game (2.2 GB read against 973 MB game RAM lagged it, 2026-09-24).
+ *  A scan rests between reads per the PC performance profile unless paced is false. */
 export async function scanGameMemoryWin(
   visitor: MemoryScanVisitor,
   include: RegionFilter,
   apiOverride?: Win32,
-  residentOnly = false,
+  { residentOnly = false, paced = true }: { residentOnly?: boolean; paced?: boolean } = {},
 ): Promise<WinMemoryScan> {
   const result: WinMemoryScan = {
     failure: null,
@@ -314,6 +316,7 @@ export async function scanGameMemoryWin(
   const readerBytesBuf = Buffer.alloc(8);
   const ws = Buffer.alloc((CHUNK / PAGE_SIZE + 1) * WS_ENTRY_SIZE);
   let iterations = 0;
+  const pacer = paced ? createScanPacer() : null;
   let firstOpenError: number | null = null;
 
   for (const pid of pids) {
@@ -373,6 +376,7 @@ export async function scanGameMemoryWin(
               }
               result.skippedBytes += len - resident;
             }
+            await pacer?.rest();
             if (len <= OVERLAP) break;
             off += BigInt(len - OVERLAP);
             if (++iterations % 16 === 0) await new Promise((r) => setImmediate(r));

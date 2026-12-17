@@ -77,6 +77,11 @@
   import type { InventorySource, OverlaySettings, OverlayWindowKey } from "../types/ipc.js";
   import type { InventoryExportError } from "../../config/shared/inventorySource.js";
   import {
+    SCAN_PROFILES,
+    type PcSpecs,
+    type ScanProfile,
+  } from "../../config/shared/scanProfile.js";
+  import {
     DEFAULT_SOURCE_CHANNELS,
     ROUTABLE_NOTIFICATION_SOURCES,
   } from "../../config/shared/notifications.js";
@@ -192,6 +197,35 @@
   }));
   $: autoSyncApplies = inventorySource === "helper";
 
+  const SCAN_PROFILE_KEYS: Record<ScanProfile, { label: MessageKey; desc: MessageKey }> = {
+    high: { label: "settings.scanProfile.high", desc: "settings.scanProfile.highDesc" },
+    balanced: { label: "settings.scanProfile.balanced", desc: "settings.scanProfile.balancedDesc" },
+    low: { label: "settings.scanProfile.low", desc: "settings.scanProfile.lowDesc" },
+  };
+  $: scanProfileOptions = SCAN_PROFILES.map((value) => ({
+    value,
+    label: $tr(SCAN_PROFILE_KEYS[value].label),
+  }));
+  let pcSpecs: PcSpecs | null = null;
+
+  async function refreshPcSpecs(): Promise<void> {
+    try {
+      pcSpecs = (await invoke("getHelperStatus")).pcSpecs ?? null;
+    } catch {
+      // without specs the row just leaves out its recommendation
+    }
+  }
+
+  // The profile main last accepted. The store is stale while a save is in flight, so a
+  // failed save puts the row back to this.
+  let committedScanProfile: ScanProfile = $overlaySettings.scanProfile;
+
+  function selectScanProfile(next: ScanProfile): void {
+    if (form.scanProfile === next) return;
+    form.scanProfile = next;
+    autoSave();
+  }
+
   async function refreshInventorySource(): Promise<void> {
     try {
       const status = await invoke("getInventoryStatus");
@@ -266,7 +300,7 @@
       const saved = await invoke("getOverlaySettings");
       if (saved) {
         applyOverlaySettingsResponse(saved);
-        applyToForm($overlaySettings);
+        applyCommittedSettings();
       }
     } catch {
       flashStatus($tr("settings.saveFailed"), true);
@@ -316,6 +350,7 @@
     "arbiTrackingEnabled",
     "missionTrackingEnabled",
     "autoInventorySyncEnabled",
+    "scanProfile",
     "ocrDebugImagesEnabled",
     "blockThirdPartyInjection",
     "keepRunningOnClose",
@@ -427,6 +462,13 @@
 
   let form = normalizeOverlayForm(OVERLAY_DEFAULTS);
   let overlayScale = OVERLAY_DEFAULTS.overlayScale;
+
+  /** Loads the form from settings main has confirmed, so they also become the
+   *  profile a rejected save falls back to. */
+  function applyCommittedSettings(): void {
+    applyToForm($overlaySettings);
+    committedScanProfile = form.scanProfile;
+  }
 
   function applyToForm(s: OverlaySettingsFormInput): void {
     form = normalizeOverlayForm(s);
@@ -597,10 +639,11 @@
         statusError = true;
       }
     }
-    applyToForm($overlaySettings);
+    applyCommittedSettings();
     await refreshDetectedUiScale();
     window.addEventListener("focus", refreshDetectedUiScale);
     await refreshInventorySource();
+    await refreshPcSpecs();
     await refreshChannels();
     discordPingDraft = channelState?.discordPingUserId ?? "";
   }
@@ -628,6 +671,7 @@
     saveQueue = saveQueue.then(async () => {
       try {
         const saved = await invoke("setOverlaySettings", payload);
+        committedScanProfile = saved?.scanProfile ?? payload.scanProfile;
         if (revision !== saveRevision) return;
         if (saved) {
           applyOverlaySettingsResponse(saved);
@@ -635,7 +679,10 @@
         }
         flashStatus(successMessage, false);
       } catch {
-        if (revision === saveRevision) flashStatus(failureMessage, true);
+        if (revision !== saveRevision) return;
+        // Main kept the old profile: show it, so picking the option again retries.
+        form.scanProfile = committedScanProfile;
+        flashStatus(failureMessage, true);
       }
     });
     return saveQueue;
@@ -835,6 +882,31 @@
                   disabled={!autoSyncApplies}
                 />
               </SettingsRow>
+              <SettingsRow
+                as="div"
+                label={$tr("settings.scanProfile")}
+                hint={$tr("settings.scanProfileHint")}
+                dataSetting="scan-profile"
+                wrapControl
+              >
+                <SegmentedControl
+                  value={form.scanProfile}
+                  options={scanProfileOptions}
+                  onChange={selectScanProfile}
+                />
+              </SettingsRow>
+              <p class="text-xs leading-relaxed text-text-secondary" data-scan-profile-desc>
+                {$tr(SCAN_PROFILE_KEYS[form.scanProfile].desc)}
+                {#if pcSpecs}
+                  <span class="block" data-scan-profile-this-pc
+                    >{$tr("settings.scanProfileThisPc", {
+                      ram: String(Math.round(pcSpecs.ramGiB)),
+                      threads: String(pcSpecs.threads),
+                      profile: $tr(SCAN_PROFILE_KEYS[pcSpecs.recommendedScanProfile].label),
+                    })}</span
+                  >
+                {/if}
+              </p>
               <SettingsRow
                 as="div"
                 label={$tr("settings.exportInventory")}
@@ -1502,7 +1574,7 @@
               {/key}
               <WorkspaceSection
                 onCustomizationApplied={() => {
-                  applyToForm($overlaySettings);
+                  applyCommittedSettings();
                   customizationRevision += 1;
                 }}
               />

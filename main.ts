@@ -144,6 +144,7 @@ import * as arbiRunTracker from "./services/arbiRunTracker";
 import { initArbiVitusLink, stopArbiVitusLink } from "./services/arbiVitusLink";
 import * as ptRunTracker from "./services/profitTakerTracker";
 import { setOcrDebugDumpsEnabled } from "./services/rewardScanDebug";
+import { setScanProfile } from "./services/scanPace";
 import * as arbiIpc from "./ipc/arbiIpc";
 import * as profitTakerIpc from "./ipc/profitTakerIpc";
 import * as arbiScheduleIpc from "./ipc/arbiScheduleIpc";
@@ -518,6 +519,7 @@ function initTrackersAndSettings(profileStage: ProfileStage): void {
   trayIpc.configureTray(revealMainWindow);
   if (ctx.overlaySettings.keepRunningOnClose === true) trayIpc.createTray();
   setOcrDebugDumpsEnabled(ctx.overlaySettings.ocrDebugImagesEnabled !== false);
+  setScanProfile(ctx.overlaySettings.scanProfile);
   wfmPresence.setOptions({
     autoIngameEnabled: ctx.overlaySettings.wfmAutoIngameEnabled === true,
     holdMinutes: ctx.overlaySettings.wfmStatusHoldMinutes,

@@ -42,6 +42,8 @@ vi.mock("../../services/codexProfile", () => ({
 vi.mock("node:https", () => ({
   default: { get: h.getInventory },
 }));
+// No EE.log found: a scan miss can only be read as not-logged-in.
+vi.mock("../../services/eeLogPath", () => ({ resolveEeLogPath: () => null }));
 vi.mock("../../services/warframeStatus", () => ({
   getWarframeProcessState: () => h.running,
   isWarframeRunningCached: () => h.running,
@@ -276,4 +278,51 @@ it("starts a fresh run after cancelForQuit and shares it after the cancelled run
     h.getInventory.mockReset();
     fs.rmSync(inventoryPath, { force: true });
   }
+});
+
+describe("helper polling while the game sits logged out", () => {
+  beforeEach(() => {
+    h.running = true;
+    h.nativeScan.mockResolvedValue({ authz: null, reason: "crumbs-not-found" });
+  });
+
+  afterEach(() => {
+    h.nativeScan.mockReset();
+    h.nativeScan.mockResolvedValue({ authz: null, reason: "process-not-found" });
+  });
+
+  it("rescans less often each time, up to the regular interval", async () => {
+    runner.startPolling(INTERVAL);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.nativeScan).toHaveBeenCalledTimes(1);
+    expect(runner.getStatus().lastRunReason).toBe("not-logged-in");
+
+    let scans = 1;
+    for (const wait of [90_000, 180_000, 360_000, 600_000, 600_000]) {
+      await vi.advanceTimersByTimeAsync(wait - 1);
+      expect(h.nativeScan).toHaveBeenCalledTimes(scans);
+      await vi.advanceTimersByTimeAsync(1);
+      scans += 1;
+      expect(h.nativeScan).toHaveBeenCalledTimes(scans);
+    }
+  });
+
+  it("starts the backoff over after a run that ends any other way", async () => {
+    runner.startPolling(INTERVAL);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(h.nativeScan).toHaveBeenCalledTimes(2);
+
+    // The game closed: the next poll settles game-not-running without a scan.
+    h.running = false;
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(h.nativeScan).toHaveBeenCalledTimes(2);
+
+    h.running = true;
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(h.nativeScan).toHaveBeenCalledTimes(3);
+    // Back at the first step, not the third.
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(h.nativeScan).toHaveBeenCalledTimes(4);
+  });
 });

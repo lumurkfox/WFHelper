@@ -10,9 +10,18 @@ import {
 
 test("Settings, feedback and overlay previews keep their reviewed appearance", async () => {
   test.skip(process.platform !== "win32", "Reviewed Windows font and Chromium baselines");
+  // The references are CI's renders. Windows draws glyphs with each user's text
+  // contrast and gamma, so another PC differs by a pixel of antialiasing even at the
+  // same size, and the pre-push hook could only ever fail here.
+  // WFH_VISUAL_BASELINES=1 runs it on a PC set up like CI.
+  test.skip(
+    !process.env.CI && !process.env.WFH_VISUAL_BASELINES,
+    "Compares against CI renders; WFH_VISUAL_BASELINES=1 runs it locally",
+  );
   let harness: ElectronTestHarness | undefined;
   try {
     harness = await launchElectronTestHarness("wfh-visual-baselines-", {
+      displayWorkArea: { width: 1920, height: 1040 },
       storage: { wf_theme_settings: JSON.stringify({ preset: "default" }) },
       onPage: async (page) => {
         await page.route("**/renderer/fonts/**", (route) => route.abort());

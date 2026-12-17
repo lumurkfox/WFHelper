@@ -1,3 +1,5 @@
+import type { PcSpecs } from "./scanProfile";
+
 export type HelperRunReason =
   | "game-not-running"
   | "access-denied"
@@ -12,4 +14,6 @@ export interface HelperStatus {
   lastRunOk: boolean | null;
   lastRunReason: HelperRunReason | null;
   inventoryLastModified: number | null;
+  /** This PC's RAM and threads, for the scan profile setting's recommendation. */
+  pcSpecs?: PcSpecs;
 }

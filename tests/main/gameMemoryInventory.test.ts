@@ -214,7 +214,7 @@ describe("Windows inventory walk", () => {
       collector,
       isPrivateReadWriteRegion,
       withResidency as never,
-      true,
+      { residentOnly: true },
     );
     expect(collector.result().newest?.syncId).toBe(OLD_SYNC);
     expect(scan.skippedBytes).toBeGreaterThanOrEqual(heap.length - inRam.length);

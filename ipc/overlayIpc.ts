@@ -36,6 +36,7 @@ import * as wfmPresence from "../services/wfmPresence";
 import * as inventorySync from "../services/inventorySync";
 import { setOcrDebugDumpsEnabled } from "../services/rewardScanDebug";
 import { setBetaUpdatesEnabled } from "../services/autoUpdater";
+import { setScanProfile } from "../services/scanPace";
 import { applyMainWindowZoom } from "./mainWindowZoom";
 import {
   isArbiSummaryOverlayEnabled,
@@ -489,6 +490,7 @@ function register(): void {
       else destroyTray();
       setBetaUpdatesEnabled(settings.betaUpdatesEnabled === true);
       setOcrDebugDumpsEnabled(settings.ocrDebugImagesEnabled !== false);
+      setScanProfile(settings.scanProfile);
       inventorySync.apply("settings");
       wfmPresence.setOptions({
         autoIngameEnabled: settings.wfmAutoIngameEnabled === true,

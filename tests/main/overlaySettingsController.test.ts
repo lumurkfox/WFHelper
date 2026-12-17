@@ -513,6 +513,19 @@ describe("overlay settings controller", () => {
     expect(betaFor(true)).toBe(true);
   });
 
+  it("keeps the scan profile at full speed unless a known profile is saved", () => {
+    const { controller } = buildController();
+    const profileFor = (value: unknown) =>
+      controller.normalizeOverlaySettings({ scanProfile: value }).scanProfile;
+
+    expect(controller.normalizeOverlaySettings({}).scanProfile).toBe("high");
+    expect(profileFor("balanced")).toBe("balanced");
+    expect(profileFor("low")).toBe("low");
+    expect(profileFor("LOW")).toBe("high");
+    expect(profileFor(3)).toBe("high");
+    expect(profileFor(null)).toBe("high");
+  });
+
   it("keeps tray mode and the injection guard at their opposite defaults", () => {
     const { controller } = buildController();
 

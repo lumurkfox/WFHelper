@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import https from "node:https";
+import os from "node:os";
 import path from "node:path";
 
 import type { HelperRunReason, HelperStatus } from "../config/shared/apiHelperTypes";
+import { recommendScanProfile, type PcSpecs } from "../config/shared/scanProfile";
 import { readGameAuthz } from "./gameMemoryAuthz";
 import { gameMemoryDisabled, readGameAuthzWin } from "./gameMemoryWin";
 import * as codexProfile from "./codexProfile";
@@ -19,6 +21,10 @@ const DEFAULT_POLL_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes
 // Runs that failed before reaching DE's API (game closed, elevated, or not
 // logged in) never consumed the cooldown, so they may retry much sooner.
 const LOCAL_FAILURE_RETRY_MS = 90 * 1000;
+// A not-logged-in miss scanned the whole game, and on a PC where EE.log cannot
+// confirm the login it repeats all session. Back off; EE.log's login line still
+// retries at once (runAfterGameLogin).
+const NOT_LOGGED_IN_RETRY_MS = [90_000, 180_000, 360_000, 600_000] as const;
 const NETWORK_TIMEOUT_MS = 30_000;
 // Real inventories are already ~0.9 MiB and only grow; keep this well above them.
 const MAX_INVENTORY_RESPONSE_BYTES = 16 * 1024 * 1024;
@@ -35,6 +41,8 @@ let _lastRunOk: boolean | null = null;
 let _lastRunReason: HelperRunReason | null = null;
 let _runAndNotify: (() => void) | null = null;
 let _waitingForGame = false;
+/** Not-logged-in runs in a row; sets how long the next retry waits. */
+let _notLoggedInStreak = 0;
 
 /** Only a sample that answered counts; unknown still runs the helper. */
 function gameKnownClosed(): boolean {
@@ -45,6 +53,7 @@ function settleRun(ok: boolean, reason: HelperRunReason | null = null): boolean 
   _running = false;
   _lastRunOk = ok;
   _lastRunReason = ok ? null : (reason ?? "error");
+  _notLoggedInStreak = _lastRunReason === "not-logged-in" ? _notLoggedInStreak + 1 : 0;
   _lastRunAt = Date.now();
   return ok;
 }
@@ -60,9 +69,14 @@ export function nextHelperPollDelayMs(
   ok: boolean,
   reason: HelperRunReason | null,
   intervalMs: number,
+  notLoggedInStreak = 1,
 ): number {
   const delay = initialHelperPollDelayMs(intervalMs, 0);
-  if (reason === "game-not-running" || reason === "access-denied" || reason === "not-logged-in") {
+  if (reason === "not-logged-in") {
+    const step = Math.min(Math.max(1, notLoggedInStreak), NOT_LOGGED_IN_RETRY_MS.length) - 1;
+    return Math.min(NOT_LOGGED_IN_RETRY_MS[step], delay);
+  }
+  if (reason === "game-not-running" || reason === "access-denied") {
     return Math.min(LOCAL_FAILURE_RETRY_MS, delay);
   }
   return delay;
@@ -181,6 +195,19 @@ function getInventoryMtime(): number | null {
   }
 }
 
+let _pcSpecs: PcSpecs | null = null;
+
+/** RAM and thread count do not change while the app runs, so read them once. */
+function getPcSpecs(): PcSpecs {
+  if (!_pcSpecs) {
+    const ramGiB = Math.round((os.totalmem() / 1024 ** 3) * 10) / 10;
+    const threads =
+      typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length;
+    _pcSpecs = { ramGiB, threads, recommendedScanProfile: recommendScanProfile(ramGiB, threads) };
+  }
+  return _pcSpecs;
+}
+
 export function getStatus(): HelperStatus {
   return {
     running: _running,
@@ -188,6 +215,7 @@ export function getStatus(): HelperStatus {
     lastRunOk: _lastRunOk,
     lastRunReason: _lastRunReason,
     inventoryLastModified: getInventoryMtime(),
+    pcSpecs: getPcSpecs(),
   };
 }
 
@@ -394,7 +422,12 @@ export function startPolling(
 
   const scheduleNext = () => {
     if (session !== pollSession || !_pollingActive || _pollTimer) return;
-    const delay = nextHelperPollDelayMs(_lastRunOk === true, _lastRunReason, intervalMs);
+    const delay = nextHelperPollDelayMs(
+      _lastRunOk === true,
+      _lastRunReason,
+      intervalMs,
+      _notLoggedInStreak,
+    );
     if (delay < intervalMs && !_waitingForGame) {
       log.info(
         `Last run failed before reaching the API (${_lastRunReason}) - ` +
@@ -488,6 +521,7 @@ export function stopPolling(): void {
   _pollingActive = false;
   _runAndNotify = null;
   _waitingForGame = false;
+  _notLoggedInStreak = 0;
   if (_startupTimer) {
     clearTimeout(_startupTimer);
     _startupTimer = null;

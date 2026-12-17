@@ -39,8 +39,22 @@ describe("nextHelperPollDelayMs", () => {
     expect(nextHelperPollDelayMs(false, "token-not-found", INTERVAL)).toBe(INTERVAL);
   });
 
+  it("backs off repeated not-logged-in scans up to ten minutes", () => {
+    const waits = [1, 2, 3, 4, 5, 9].map((streak) =>
+      nextHelperPollDelayMs(false, "not-logged-in", INTERVAL, streak),
+    );
+    expect(waits).toEqual([90_000, 180_000, 360_000, 600_000, 600_000, 600_000]);
+    expect(nextHelperPollDelayMs(false, "not-logged-in", INTERVAL, 0)).toBe(90_000);
+  });
+
+  it("keeps the flat fast retry for failures that never scan", () => {
+    expect(nextHelperPollDelayMs(false, "game-not-running", INTERVAL, 4)).toBe(90_000);
+    expect(nextHelperPollDelayMs(false, "access-denied", INTERVAL, 4)).toBe(90_000);
+  });
+
   it("never retries slower than the configured interval", () => {
     expect(nextHelperPollDelayMs(false, "not-logged-in", 30_000)).toBe(30_000);
+    expect(nextHelperPollDelayMs(false, "not-logged-in", 120_000, 3)).toBe(120_000);
   });
 });
 

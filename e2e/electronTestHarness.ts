@@ -25,6 +25,10 @@ interface ElectronTestHarnessOptions {
   skipLanguageSeed?: boolean;
   userDataFiles?: Record<string, unknown>;
   env?: Record<string, string>;
+  /** Report this work area for the main window's display. The app zooms its UI by
+   *  display size (config/runtime/uiScale.ts), so without it a screenshot taken on
+   *  a large monitor renders at 1.3x, lands on fractional pixels and differs from CI. */
+  displayWorkArea?: { width: number; height: number };
 }
 
 export interface ElectronTestHarness {
@@ -97,6 +101,7 @@ async function startHarness(
     saveArtifacts = await collectElectronArtifacts(app, sandboxDir);
     await options.onApp?.(app);
     const page = await mainWindow(app);
+    if (options.displayWorkArea) await pinDisplayWorkArea(app, options.displayWorkArea);
     await options.onPage?.(page);
     await expect(page.locator("#app")).toBeVisible({ timeout: 90_000 });
     if (seedStorage)
@@ -178,6 +183,22 @@ async function settledInnerWidth(page: Page): Promise<number> {
     throw new Error(`viewport width never settled (${previous} -> ${applied})`);
   }
   return applied;
+}
+
+/** Every later zoom pass (load, move, settings save) reads the same display, and
+ *  "moved" makes the app apply it now. */
+async function pinDisplayWorkArea(
+  app: ElectronApplication,
+  workArea: { width: number; height: number },
+): Promise<void> {
+  await app.evaluate(({ screen, BrowserWindow }, area) => {
+    const real = screen.getDisplayMatching.bind(screen);
+    screen.getDisplayMatching = (rect) => {
+      const display = real(rect);
+      return { ...display, workArea: { ...display.workArea, ...area } };
+    };
+    for (const win of BrowserWindow.getAllWindows()) win.emit("moved");
+  }, workArea);
 }
 
 /** Sizes the renderer's CSS viewport: window.innerWidth lands on `width` at any

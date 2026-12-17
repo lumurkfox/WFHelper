@@ -5,6 +5,7 @@ import { clampNumber } from "../../config/shared/numeric";
 import { normalizeRewardOverlayLayout } from "../../config/shared/rewardOverlayLayout";
 import { normalizeWfmAwayIdleMinutes, normalizeWfmHoldMinutes } from "../../config/shared/wfm";
 import { asRecord } from "../../config/shared/objectValidation";
+import { normalizeScanProfile } from "../../config/shared/scanProfile";
 import { migrateFissureRuleMission } from "../../config/shared/missionTypes";
 import { applyBountyAlertChange, normaliseBountyAlerts } from "../../config/shared/bountyAlerts";
 import {
@@ -284,6 +285,7 @@ export function createOverlaySettingsController(options: OverlaySettingsControll
       arbiTrackingEnabled: booleanSetting("arbiTrackingEnabled"),
       missionTrackingEnabled: booleanSetting("missionTrackingEnabled"),
       autoInventorySyncEnabled: booleanSetting("autoInventorySyncEnabled"),
+      scanProfile: normalizeScanProfile(candidate.scanProfile, defaults.scanProfile),
       ocrDebugImagesEnabled: booleanSetting("ocrDebugImagesEnabled"),
       blockThirdPartyInjection: booleanSetting("blockThirdPartyInjection"),
       keepRunningOnClose: booleanSetting("keepRunningOnClose"),

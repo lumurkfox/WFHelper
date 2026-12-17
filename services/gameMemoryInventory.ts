@@ -299,10 +299,16 @@ export async function readGameInventory(): Promise<GameInventoryRead> {
   if (gameMemoryDisabled()) {
     failure = "process-not-found";
   } else if (process.platform === "win32") {
-    const scan = await scanGameMemoryWin(collector, isPrivateReadWriteRegion, undefined, true);
+    // Unpaced: the game's inventory copies live only ~20 s after a mission, so this
+    // read must not be stretched by the PC performance profile (see missionRewards.ts).
+    const scan = await scanGameMemoryWin(collector, isPrivateReadWriteRegion, undefined, {
+      residentOnly: true,
+      paced: false,
+    });
     ({ failure, bytes, skippedBytes, regions } = scan);
   } else if (process.platform === "linux") {
-    const scan = await scanGameMemoryLinux(collector);
+    // Unpaced for the same ~20 s window as above.
+    const scan = await scanGameMemoryLinux(collector, { paced: false });
     ({ failure, bytes, regions } = scan);
   } else {
     failure = "mem-open-noapi";
