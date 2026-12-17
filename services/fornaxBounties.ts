@@ -1,7 +1,7 @@
 // Fornax Alliance bounties. World state lists TauFornaxSyndicate with a seed and
 // no jobs, and the oracle does not roll it, so the app rolls the three hub boards
-// itself from the game's job manifests. Nobody has checked the result in game,
-// so every board is marked predicted and the UI says so.
+// itself from the game's job manifests. Docks and Casino have matched the game;
+// Junkyard has not, so its board is marked predicted and the UI says so.
 
 import manifests from "../src/data/tauFornaxJobManifests.json";
 import { rollChallengeBounties, type JobManifest } from "./bountyRoller";
@@ -70,7 +70,7 @@ function currentFornaxMission(
   return live.find((m) => dateMs(m.Activation) <= nowMs) ?? live[0] ?? null;
 }
 
-/** One predicted board per Fornax hub, for the rotation running at `nowMs`. */
+/** One rolled board per Fornax hub, for the rotation running at `nowMs`. */
 export function parseFornaxBounties(
   missions: readonly FornaxSyndicateMission[] | undefined,
   nowMs: number,
@@ -101,7 +101,7 @@ export function parseFornaxBounties(
       syndicate: board.name,
       syndicateKey: board.syndicateKey,
       expiry,
-      predicted: true,
+      ...(board.verified ? {} : { predicted: true }),
       jobs,
     };
   });

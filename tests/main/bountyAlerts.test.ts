@@ -344,13 +344,16 @@ describe("Fornax bounty alerts", () => {
   };
   const docks = { syndicate: "Fornax Docks", syndicateKey: "TauFornaxDocks" };
   const casino = { syndicate: "Fornax Casino", syndicateKey: "TauFornaxCasino" };
+  const junkyard = { syndicate: "Fornax Junkyard", syndicateKey: "TauFornaxJunkyard" };
   const fornaxBoard = (expiry: string, group = docks) => [{ ...group, expiry, jobs: [killEximus] }];
 
-  it("names each hub board and marks it predicted", () => {
+  it("names each hub board and marks only Junkyard predicted", () => {
     expect(syndicateDisplayName("TauFornaxDocks")).toBe("Fornax Docks");
     expect(canonicalSyndicateKey("Fornax Junkyard")).toBe("TauFornaxJunkyard");
-    expect(isPredictedBountyBoard("TauFornaxCasino")).toBe(true);
-    expect(isPredictedBountyBoard("Fornax Docks")).toBe(true);
+    expect(isPredictedBountyBoard("TauFornaxJunkyard")).toBe(true);
+    expect(isPredictedBountyBoard("Fornax Junkyard")).toBe(true);
+    expect(isPredictedBountyBoard("TauFornaxCasino")).toBe(false);
+    expect(isPredictedBountyBoard("Fornax Docks")).toBe(false);
     expect(isPredictedBountyBoard("HexSyndicate")).toBe(false);
     expect(bountyBoardLabelKey("TauFornaxJunkyard")).toBe("world.fornaxJunkyard");
     expect(bountyBoardLabelKey("HexSyndicate")).toBeNull();
@@ -370,18 +373,33 @@ describe("Fornax bounty alerts", () => {
     expect(findBountyAlert(alerts, casino, killEximus)).toBeUndefined();
   });
 
-  it("rings when a later rotation brings it back and says it is predicted", () => {
-    const alerts = applyBountyAlertChange([], bountyAlertChangeFor([], docks, killEximus));
+  it("rings when a later rotation brings it back, predicted only on Junkyard", () => {
+    const alerts = applyBountyAlertChange([], bountyAlertChangeFor([], junkyard, killEximus));
     const memory = createBountyAlertMemory();
-    expect(collectBountyAlertHits(fornaxBoard(at(30)), alerts, memory, NOW)).toEqual([]);
+    expect(collectBountyAlertHits(fornaxBoard(at(30), junkyard), alerts, memory, NOW)).toEqual([]);
     expect(
       collectBountyAlertHits(fornaxBoard(at(180), casino), alerts, memory, NOW + 31 * 60_000),
     ).toEqual([]);
-    const hits = collectBountyAlertHits(fornaxBoard(at(180)), alerts, memory, NOW + 31 * 60_000);
+    const hits = collectBountyAlertHits(
+      fornaxBoard(at(180), junkyard),
+      alerts,
+      memory,
+      NOW + 31 * 60_000,
+    );
     expect(hits).toHaveLength(1);
     expect(hits[0]).toMatchObject({ predicted: true });
     expect(formatBountyAlertBody(hits[0]!)).toBe(
-      "Fornax Docks: Spy 75-80 - Kill Eximus (predicted)",
+      "Fornax Junkyard: Spy 75-80 - Kill Eximus (predicted)",
     );
+  });
+
+  it("does not call a Docks hit predicted", () => {
+    const alerts = applyBountyAlertChange([], bountyAlertChangeFor([], docks, killEximus));
+    const memory = createBountyAlertMemory();
+    expect(collectBountyAlertHits(fornaxBoard(at(30)), alerts, memory, NOW)).toEqual([]);
+    const hits = collectBountyAlertHits(fornaxBoard(at(180)), alerts, memory, NOW + 31 * 60_000);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]!.predicted).toBeUndefined();
+    expect(formatBountyAlertBody(hits[0]!)).toBe("Fornax Docks: Spy 75-80 - Kill Eximus");
   });
 });

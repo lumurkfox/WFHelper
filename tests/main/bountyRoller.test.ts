@@ -19,7 +19,7 @@ type FornaxBoard = {
   syndicate: string;
   syndicateKey: string;
   expiry: string;
-  predicted: boolean;
+  predicted?: boolean;
   jobs: Array<{
     type: string;
     node: string;
@@ -74,11 +74,11 @@ describe("parseFornaxBounties", () => {
   const rows = (key: string) =>
     board(key).jobs.map((job) => [job.node, job.challenge.split("/").pop()]);
 
-  it("rolls one predicted board per hub for the running rotation", () => {
+  it("rolls one board per hub and marks only Junkyard predicted", () => {
     expect(boards.map((b) => [b.syndicateKey, b.syndicate, b.predicted])).toEqual([
-      ["TauFornaxDocks", "Fornax Docks", true],
+      ["TauFornaxDocks", "Fornax Docks", undefined],
       ["TauFornaxJunkyard", "Fornax Junkyard", true],
-      ["TauFornaxCasino", "Fornax Casino", true],
+      ["TauFornaxCasino", "Fornax Casino", undefined],
     ]);
     for (const b of boards) expect(b.expiry).toBe(new Date(ROTATION_END).toISOString());
   });
@@ -107,6 +107,41 @@ describe("parseFornaxBounties", () => {
       ["TauNode112", "TauFastCompleteChallenge"],
       ["TauNode102", "TauAssassinationFastCompleteHardChallenge"],
       ["TauNode124", "TauKillEximusVeryHardChallenge"],
+    ]);
+  });
+
+  // Screenshots of the game's boards, 2026-12-17 16:47 to 16:54 UTC (seed 56216).
+  it("rolls the Docks and Casino boards the game showed", () => {
+    const at = (ms: number) => ({ $date: { $numberLong: String(ms) } });
+    const ingame = parseFornaxBounties(
+      [
+        {
+          Tag: "TauFornaxSyndicate",
+          Seed: 56216,
+          Activation: at(Date.UTC(2026, 11, 17, 14, 32)),
+          Expiry: at(Date.UTC(2026, 11, 17, 17, 2)),
+        },
+      ],
+      Date.UTC(2026, 11, 17, 16, 47),
+      idText,
+    ) as FornaxBoard[];
+    const rolled = (key: string) =>
+      ingame
+        .find((b) => b.syndicateKey === key)!
+        .jobs.map((job) => [job.node, job.challenge.split("/").pop()]);
+    // Manifold 90-BF: Jackpot weapons, hive-drowned, decorations on the Racket node, 3 spins.
+    expect(rolled("TauFornaxDocks")).toEqual([
+      ["TauNode125", "TauKillWithSlotMachineWeaponEasyChallenge"],
+      ["TauNode122", "TauKillBlackRainEnemiesChallenge"],
+      ["TauNode120", "TauDestroyDecorationHardChallenge"],
+      ["TauNode113", "TauCasinoUseSlotMachineVeryHardChallenge"],
+    ]);
+    // Lastbloom Lounge: Jackpot weapons, 10 Eximus, life support on Survival, 3 spins.
+    expect(rolled("TauFornaxCasino")).toEqual([
+      ["TauNode112", "TauKillWithSlotMachineWeaponEasyChallenge"],
+      ["TauNode104", "TauKillEximusChallenge"],
+      ["TauNode124", "TauSurvivalAboveHalfHardChallenge"],
+      ["TauNode102", "TauCasinoUseSlotMachineVeryHardChallenge"],
     ]);
   });
 
