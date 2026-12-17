@@ -969,7 +969,7 @@ describe("worldStateParser.parseBountyCycleBounties", () => {
 describe("worldStateParser Fornax bounties", () => {
   const fornax = rotation.syndicateMissions[1]!;
 
-  it("adds the three predicted Fornax boards beside the other syndicates", () => {
+  it("adds the three Fornax boards beside the other syndicates", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(Number(fornax.Activation.$date.$numberLong) + 60_000);
@@ -983,9 +983,9 @@ describe("worldStateParser Fornax bounties", () => {
         }>;
       };
       expect(parsed.bounties.map((b) => [b.syndicateKey, b.predicted, b.jobs.length])).toEqual([
-        ["TauFornaxDocks", true, 4],
+        ["TauFornaxDocks", undefined, 4],
         ["TauFornaxJunkyard", true, 4],
-        ["TauFornaxCasino", true, 4],
+        ["TauFornaxCasino", undefined, 4],
       ]);
       // The bundled region table has no Tau nodes, so rows read the node id.
       expect(parsed.bounties[0]!.jobs[0]!.type).toBe("TauNode122");

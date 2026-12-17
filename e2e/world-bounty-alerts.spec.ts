@@ -202,8 +202,8 @@ function buildFornaxWorld(now: number): WorldState {
   return {
     bounties: [
       {
-        syndicate: "Fornax Docks",
-        syndicateKey: "TauFornaxDocks",
+        syndicate: "Fornax Junkyard",
+        syndicateKey: "TauFornaxJunkyard",
         expiry,
         predicted: true,
         jobs: [
@@ -231,11 +231,17 @@ function buildFornaxWorld(now: number): WorldState {
           ),
         ],
       },
+      {
+        syndicate: "Fornax Docks",
+        syndicateKey: "TauFornaxDocks",
+        expiry,
+        jobs: [job("Spy", "TauNode125", "TauKillEximusChallenge", "Kill Eximus", 1)],
+      },
     ],
   };
 }
 
-test("Fornax boards say they are predicted and can be watched", async () => {
+test("the Junkyard board says it is predicted and can be watched", async () => {
   test.setTimeout(180_000);
   const world = buildFornaxWorld(Date.now());
   let harness: ElectronTestHarness | undefined;
@@ -263,12 +269,17 @@ test("Fornax boards say they are predicted and can be watched", async () => {
     await openView(page, "world");
 
     const section = page.locator(".world-section").filter({ hasText: "Bounties" }).first();
-    const header = section.getByRole("button", { name: /Fornax Docks/ }).first();
+    const header = section.getByRole("button", { name: /Fornax Junkyard/ }).first();
     const predicted = header.locator("[data-bounty-predicted]");
     await expect(predicted).toContainText("Predicted");
+    // Docks matched the game, so its board carries no badge.
+    const docksHeader = section.getByRole("button", { name: /Fornax Docks/ }).first();
+    await expect(docksHeader).toBeVisible();
+    await expect(docksHeader.locator("[data-bounty-predicted]")).toHaveCount(0);
     await expect(predicted).toHaveAttribute("title", /not been confirmed in game/);
     if ((await header.getAttribute("aria-expanded")) !== "true") await header.click();
-    const rows = section.locator("[data-bounty-row]");
+    // The Docks board is open too, so count only the Junkyard rows.
+    const rows = header.locator("xpath=..").locator("[data-bounty-row]");
     await expect(rows).toHaveCount(4);
     // A node DE has not named yet keeps its id rather than a mangled title.
     const eximus = rows.filter({ hasText: "Kill Eximus" });
@@ -285,7 +296,7 @@ test("Fornax boards say they are predicted and can be watched", async () => {
 
     await openView(page, "settings");
     const list = page.locator("[data-bounty-alerts]");
-    await expect(list).toContainText("Fornax Docks");
+    await expect(list).toContainText("Fornax Junkyard");
     await expect(list).toContainText("TauNode113");
     await expect(list).toContainText("Kill Eximus");
     await expect(list.locator("[data-bounty-predicted]")).toHaveAttribute(

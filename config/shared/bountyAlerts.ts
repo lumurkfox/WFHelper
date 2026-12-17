@@ -42,15 +42,19 @@ export interface BountyJobLike {
 export type FornaxHub = "docks" | "junkyard" | "casino";
 
 /** Fornax runs three hub boards off one TauFornaxSyndicate seed; each gets its
- *  own key so a watch names the hub, after the manifest tags Docks, Junkyard, Casino. */
+ *  own key so a watch names the hub, after the manifest tags Docks, Junkyard, Casino.
+ *  `verified` hubs matched the game's board for a whole rotation (2026-12-17,
+ *  14:32 to 17:02 UTC: Manifold 90-BF and Lastbloom Lounge). Junkyard (Elder
+ *  Rustgarden) rolled a different board that rotation, so it stays predicted. */
 export const FORNAX_BOUNTY_BOARDS: ReadonlyArray<{
   hub: FornaxHub;
   syndicateKey: string;
   name: string;
+  verified: boolean;
 }> = [
-  { hub: "docks", syndicateKey: "TauFornaxDocks", name: "Fornax Docks" },
-  { hub: "junkyard", syndicateKey: "TauFornaxJunkyard", name: "Fornax Junkyard" },
-  { hub: "casino", syndicateKey: "TauFornaxCasino", name: "Fornax Casino" },
+  { hub: "docks", syndicateKey: "TauFornaxDocks", name: "Fornax Docks", verified: true },
+  { hub: "junkyard", syndicateKey: "TauFornaxJunkyard", name: "Fornax Junkyard", verified: false },
+  { hub: "casino", syndicateKey: "TauFornaxCasino", name: "Fornax Casino", verified: true },
 ];
 
 const SYNDICATE_TAGS: Record<string, string> = {
@@ -63,10 +67,10 @@ const SYNDICATE_TAGS: Record<string, string> = {
   ...Object.fromEntries(FORNAX_BOUNTY_BOARDS.map((board) => [board.name, board.syndicateKey])),
 };
 
-/** Boards the app rolls itself and nobody has checked in game. */
+/** Boards the app rolls itself that have not matched the game yet. */
 export function isPredictedBountyBoard(syndicateKey: string): boolean {
   const tag = canonicalSyndicateKey(syndicateKey);
-  return FORNAX_BOUNTY_BOARDS.some((board) => board.syndicateKey === tag);
+  return FORNAX_BOUNTY_BOARDS.some((board) => board.syndicateKey === tag && !board.verified);
 }
 
 /** The Fornax hub a board key names, if it is one. */
