@@ -10,6 +10,7 @@ import {
 } from "../lib/persistence.js";
 
 export const hideFounderMasteryItems = persistedBoolean("wf_hide_founder_mastery_items", false);
+export const showUnownedInventory = persistedBoolean("wf_show_unowned_inventory", false);
 export const hideFoundryClaims = persistedBoolean("wf_hide_foundry_claims", true);
 export const autoFocusSearch = persistedBoolean("wf_auto_focus_search", false);
 export const showMasteredBadges = persistedBoolean("wf_show_mastered_badges", true);

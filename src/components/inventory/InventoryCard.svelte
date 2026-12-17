@@ -23,7 +23,7 @@
   import { tr } from "../../lib/i18n.js";
   import { showsRankOrderBoxes, type InventoryViewItem } from "../../lib/inventoryMarket.js";
   import { isRankedGroup } from "../../../config/shared/numeric.js";
-  import { isMissingModRow } from "../../lib/inventory/modCollection.js";
+  import { isUnownedRow } from "../../lib/inventory/modCollection.js";
 
   export let item: InventoryViewItem;
   export let showDucats = true;
@@ -54,16 +54,17 @@
     : "";
 
   $: marks = itemMarksFor(item);
-  $: missingMod = isMissingModRow(item);
+  $: unowned = isUnownedRow(item);
 
-  $: mastered = item.rank >= item.maxRank && item.maxRank > 1;
-  $: canShowRank = item.maxRank > 1 && isRankedGroup(item.inventoryGroup);
+  $: canSelect = selectable && !unowned;
+  $: mastered = !unowned && item.rank >= item.maxRank && item.maxRank > 1;
+  $: canShowRank = !unowned && item.maxRank > 1 && isRankedGroup(item.inventoryGroup);
   $: rankFillPct =
     canShowRank && item.maxRank > 0
       ? Math.max(0, Math.min(100, (item.rank / item.maxRank) * 100))
       : 0;
 
-  $: showRankOrderSummary = showsRankOrderBoxes(item);
+  $: showRankOrderSummary = !unowned && showsRankOrderBoxes(item);
   $: rankCapLabel = Number.isFinite(item.maxRank) ? Math.max(0, Math.floor(item.maxRank)) : 0;
 
   $: wtsRank0Label = item.wtsR0 != null ? `${item.wtsR0}p` : "-";
@@ -73,7 +74,11 @@
 
   function selectCard(event: MouseEvent | KeyboardEvent): void {
     if (selectionMode) {
-      if (selectable) dispatch("toggle", { item, shiftKey: event.shiftKey });
+      if (canSelect) dispatch("toggle", { item, shiftKey: event.shiftKey });
+      return;
+    }
+    if (unowned) {
+      if (canExpand) dispatch("expand", item);
       return;
     }
     dispatch("select", item);
@@ -115,18 +120,18 @@
   data-inventory-card={item.internalName}
   class="item-card group relative {mastered ? 'border-success/25' : ''} {item.isPrime
     ? 'border-accent/30'
-    : ''} {selectionMode && !selectable ? 'opacity-45' : ''} {selected
+    : ''} {selectionMode && !canSelect ? 'opacity-45' : ''} {selected
     ? 'outline outline-2 outline-offset-[-2px] outline-[color:var(--accent)]'
     : ''}"
   role="button"
   tabindex="0"
   aria-label={!selectionMode
     ? $tr("common.openDetailsFor", { name: itemLabel(item) })
-    : selectable
+    : canSelect
       ? $tr("inventory.selectItem", { name: itemLabel(item) })
       : $tr("inventory.notSellableItem", { name: itemLabel(item) })}
   aria-pressed={selectionMode ? selected : undefined}
-  aria-disabled={selectionMode && !selectable ? true : undefined}
+  aria-disabled={selectionMode && !canSelect ? true : undefined}
   on:click={selectCard}
   on:keydown={(event) => (event.key === "Enter" || event.key === " ") && selectCard(event)}
   bind:this={cardEl}
@@ -136,13 +141,13 @@
       type="checkbox"
       class="absolute top-1.5 right-1.5 z-10"
       checked={selected}
-      disabled={!selectable}
+      disabled={!canSelect}
       data-inventory-select-item={item.internalName}
-      title={selectable ? undefined : $tr("inventory.notSellable")}
+      title={canSelect ? undefined : $tr("inventory.notSellable")}
       aria-hidden="true"
       tabindex="-1"
       on:click|stopPropagation={(event) => {
-        if (selectable) dispatch("toggle", { item, shiftKey: event.shiftKey });
+        if (canSelect) dispatch("toggle", { item, shiftKey: event.shiftKey });
       }}
     />
   {:else if canExpand}
@@ -156,8 +161,7 @@
       {$tr("common.details")}
     </button>
   {/if}
-  <!-- A mod the account lacks (mod collection view) reads as greyed out, like the codex. -->
-  <div class="item-img-wrap" class:opacity-40={missingMod} class:grayscale={missingMod}>
+  <div class="item-img-wrap" class:opacity-40={unowned} class:grayscale={unowned}>
     <ItemImage {...inventoryCardImage(item)} />
     {#if ($showVaultedBadges && item.vaulted) || ($showMasteredBadges && marks.mastered) || ($showOwnedParentBadges && marks.crafted) || ($showFoundryReadyBadges && marks.foundry)}
       <span class="item-mark-row">
@@ -179,7 +183,7 @@
           >{/if}
       </span>
     {/if}
-    {#if shardCopies.length > 0}
+    {#if !unowned && shardCopies.length > 0}
       <span class="absolute bottom-1.5 left-1.5 flex flex-col items-start gap-0.5">
         {#each shardCopies as copy, copyIndex (copy.instanceId ?? copyIndex)}
           <ArchonShardPips
@@ -192,7 +196,7 @@
         {/each}
       </span>
     {/if}
-    {#if item.orderPlaced}
+    {#if !unowned && item.orderPlaced}
       <span
         class="absolute top-1.5 left-1.5 inline-flex items-center justify-center rounded-full border border-border bg-bg-deep/50 p-1"
         title={$tr("inventory.listedOnWfm")}
@@ -205,10 +209,11 @@
         class="absolute right-2 bottom-1.5 font-display text-base font-bold text-info drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
         >{item.ownedPartTypes ?? 0}/{item.totalPartTypes ?? 0}</span
       >
-    {:else if missingMod}
+    {:else if unowned}
       <span
         class="absolute right-2 bottom-1.5 font-display text-sm font-bold text-text-muted drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
-        data-card-missing>{$tr("mods.ownership.missing")}</span
+        data-card-missing
+        >{$tr(item.inventoryGroup === "mods" ? "mods.ownership.missing" : "mastery.notOwned")}</span
       >
     {:else}
       <span
@@ -302,7 +307,7 @@
       <span class="item-rank-text">{item.rank}/{item.maxRank}</span>
     {/if}
 
-    {#if item.equippedSummary}
+    {#if !unowned && item.equippedSummary}
       <span class="text-xs text-success whitespace-nowrap overflow-hidden text-ellipsis"
         >{item.equippedSummary}</span
       >

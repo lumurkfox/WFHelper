@@ -12,6 +12,7 @@
     toggleFilterCustomize,
   } from "../stores/filterCustomize.js";
   import { resetSharedFilters, sharedFilters, updateSharedFilters } from "../stores/filters.js";
+  import { showUnownedInventory } from "../stores/preferences.js";
   import { filterLayout } from "../stores/filterLayout.js";
   import {
     FILTER_CONTROL_IDS,
@@ -135,12 +136,14 @@
     ...(fullBasic && showSubsumed ? (["subsumed"] as FilterControlId[]) : []),
     ...(isInventoryScope && showAdvanced ? ADVANCED_CONTROLS : []),
   ]);
-  // Basic before advanced whatever the stored order says: the two are separate rows
-  // of the bar, and only inventory renders both (from two bar instances).
-  $: shown = layout.order.filter((id) => enabled.has(id) && !layout.hidden.includes(id));
   // Customizing edits the scope-wide layout, so the popover lists every control the
   // scope supports, not only the ones this bar instance shows.
-  $: customizeOrder = layout.order.filter((id) => FILTER_CONTROL_SUPPORT[scope].includes(id));
+  $: customizeOrder = layout.order.filter(
+    (id) => FILTER_CONTROL_SUPPORT[scope].includes(id) && (id !== "owned" || $showUnownedInventory),
+  );
+  $: shown = customizeOrder.filter((id) => enabled.has(id) && !layout.hidden.includes(id));
+  // Basic before advanced whatever the stored order says: the two are separate rows
+  // of the bar, and only inventory renders both (from two bar instances).
   $: visibleControls = [
     ...shown.filter((id) => isBasicFilterControl(id)),
     ...shown.filter((id) => !isBasicFilterControl(id)),
@@ -174,6 +177,7 @@
 
   function setYesNoFilter(
     key:
+      | "owned"
       | "orderPlaced"
       | "mastered"
       | "spares"
@@ -432,6 +436,19 @@
                 class="filter-tab"
                 class:active={state.leveledUp === mode}
                 on:click={() => setYesNoFilter("leveledUp", mode)}>{label}</button
+              >
+            {/each}
+          </div>
+        </div>
+      {:else if id === "owned"}
+        <div class="shared-chip-group">
+          <span class="shared-chip-label">{$tr("common.owned")}</span>
+          <div class="filter-tabs">
+            {#each YES_NO_OPTIONS as [mode, label]}
+              <button
+                class="filter-tab"
+                class:active={state.owned === mode}
+                on:click={() => setYesNoFilter("owned", mode)}>{label}</button
               >
             {/each}
           </div>

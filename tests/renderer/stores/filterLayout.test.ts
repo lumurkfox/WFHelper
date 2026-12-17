@@ -158,16 +158,23 @@ describe("moveControl", () => {
 describe("setHidden", () => {
   it("resets the filter the hidden control drove", async () => {
     const { setHidden, sharedFilters, updateSharedFilters } = await loadModules();
-    updateSharedFilters("inventory", { search: "loki", minimumPlatinum: 40, spares: "yes" });
+    updateSharedFilters("inventory", {
+      search: "loki",
+      minimumPlatinum: 40,
+      spares: "yes",
+      owned: "no",
+    });
 
     setHidden("inventory", "search", true);
     setHidden("inventory", "minPlatinum", true);
     setHidden("inventory", "spares", true);
+    setHidden("inventory", "owned", true);
 
     const state = get(sharedFilters("inventory"));
     expect(state.search).toBe("");
     expect(state.minimumPlatinum).toBe(0);
     expect(state.spares).toBe("all");
+    expect(state.owned).toBe("all");
   });
 
   it("resets a hidden sort to the scope default, not the generic one", async () => {

@@ -28,7 +28,7 @@
   import type { InventoryViewItem } from "../../lib/inventoryMarket.js";
   import type { SharedSortKey, SortDirection } from "../../types/filters.js";
   import { isRankedGroup } from "../../../config/shared/numeric.js";
-  import { isMissingModRow } from "../../lib/inventory/modCollection.js";
+  import { isUnownedRow } from "../../lib/inventory/modCollection.js";
 
   interface Props {
     items: InventoryViewItem[];
@@ -152,23 +152,21 @@
     onSort(nextColumnSort({ sortBy, sortDirection }, sortKey));
   }
 
-  function openRow(item: InventoryViewItem, event?: MouseEvent | KeyboardEvent): void {
+  function openRow(item: InventoryViewItem, event: MouseEvent, details = false): void {
     if (selectionMode) {
-      if (isSelectable(item)) onToggleSelect(item, event?.shiftKey === true);
+      if (isSelectable(item)) onToggleSelect(item, event.shiftKey);
       return;
     }
-    // A row click opens the order book, as a card click does, so selling works from here.
-    onSelect(item);
-  }
-
-  function openDetails(item: InventoryViewItem, event: MouseEvent): void {
-    if (selectionMode) return openRow(item, event);
-    if (!detailKeys || detailKeys.has(item.internalName)) onExpand(item);
-    else onSelect(item);
+    const unowned = isUnownedRow(item);
+    if ((details || unowned) && (!detailKeys || detailKeys.has(item.internalName))) {
+      onExpand(item);
+    } else if (!unowned) {
+      onSelect(item);
+    }
   }
 
   function isSelectable(item: InventoryViewItem): boolean {
-    return eligibleKeys?.has(item.internalName) ?? false;
+    return !isUnownedRow(item) && (eligibleKeys?.has(item.internalName) ?? false);
   }
 
   function ownedLabel(item: InventoryViewItem, code: string): string {
@@ -240,12 +238,14 @@
       </thead>
       <tbody>
         {#each items as item (item.internalName)}
-          {@const shardCopies =
-            $archonShardsBySuit.get(item.uniqueName || item.internalName || "") ?? []}
+          {@const unowned = isUnownedRow(item)}
+          {@const shardCopies = unowned
+            ? []
+            : ($archonShardsBySuit.get(item.uniqueName || item.internalName || "") ?? [])}
           {@const selected = selectedKeys?.has(item.internalName) ?? false}
           {@const marks = itemMarksFor(item)}
           {@const verdict = verdictFor(item, $inventorySafetyVerdicts)}
-          {@const reserved = showsSafetyBadge(item, verdict) ? verdict : null}
+          {@const reserved = !unowned && showsSafetyBadge(item, verdict) ? verdict : null}
           {@const safeTitle = reserved
             ? [
                 $t("inventory.safety.safeCount", { count: reserved.safe }),
@@ -278,6 +278,8 @@
             {/if}
             <td class="border-b border-border/50 px-2 py-1">
               <span
+                class:grayscale={unowned}
+                class:opacity-40={unowned}
                 class="flex h-8 w-8 items-center justify-center overflow-hidden rounded border border-border/60 bg-surface-card"
               >
                 <ItemImage {...inventoryCardImage(item)} cls="max-h-7 max-w-7 object-contain" />
@@ -293,7 +295,7 @@
                 data-list-details={item.internalName}
                 onclick={(event) => {
                   event.stopPropagation();
-                  openDetails(item, event);
+                  openRow(item, event, true);
                 }}
               >
                 {itemLabel(item)}
@@ -330,21 +332,23 @@
               </span>
             </td>
             <td
-              class="border-b border-border/50 px-2 py-1 text-right font-semibold tabular-nums {isMissingModRow(
-                item,
-              )
+              class="border-b border-border/50 px-2 py-1 text-right font-semibold tabular-nums {unowned
                 ? 'text-text-muted'
                 : 'text-success'}"
-              data-owned-zero={isMissingModRow(item) ? "" : undefined}
+              data-owned-zero={unowned ? "" : undefined}
             >
-              {ownedLabel(item, $locale)}{#if reserved}<span
+              {unowned
+                ? $t(item.inventoryGroup === "mods" ? "mods.ownership.missing" : "mastery.notOwned")
+                : ownedLabel(item, $locale)}{#if reserved}<span
                   class="ml-1 text-xs text-warning"
                   data-safe-to-sell={reserved.safe}
                   title={safeTitle}>({reserved.safe})</span
                 >{/if}
             </td>
             <td class="border-b border-border/50 px-2 py-1 text-xs whitespace-nowrap">
-              {#if showsRank(item)}
+              {#if unowned}
+                <span class="text-text-muted">-</span>
+              {:else if showsRank(item)}
                 <span
                   class="tabular-nums {isMaxRank(item) ? 'text-success' : 'text-text-secondary'}"
                   >{item.rank}/{item.maxRank}</span
@@ -376,24 +380,28 @@
               </td>
             {/if}
             <td class="border-b border-border/50 px-2 py-1">
-              <button
-                type="button"
-                class="inline-flex items-center gap-1 text-xs text-text-muted hover:text-accent"
-                data-list-order-state={item.orderPlaced ? "listed" : "unlisted"}
-                title={item.orderPlaced ? $t("inventory.listedOnWfm") : $t("browse.tabOrders")}
-                aria-label={item.orderPlaced ? $t("inventory.listedOnWfm") : $t("browse.tabOrders")}
-                onclick={(event) => {
-                  event.stopPropagation();
-                  if (selectionMode) openRow(item, event);
-                  else onSelect(item);
-                }}
-              >
-                {#if item.orderPlaced}
-                  <img src={NAV_ICON_URLS.market} alt="" class="h-3.5 w-3.5" />
-                {:else}
-                  <span aria-hidden="true">-</span>
-                {/if}
-              </button>
+              {#if !unowned}
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1 text-xs text-text-muted hover:text-accent"
+                  data-list-order-state={item.orderPlaced ? "listed" : "unlisted"}
+                  title={item.orderPlaced ? $t("inventory.listedOnWfm") : $t("browse.tabOrders")}
+                  aria-label={item.orderPlaced
+                    ? $t("inventory.listedOnWfm")
+                    : $t("browse.tabOrders")}
+                  onclick={(event) => {
+                    event.stopPropagation();
+                    if (selectionMode) openRow(item, event);
+                    else onSelect(item);
+                  }}
+                >
+                  {#if item.orderPlaced}
+                    <img src={NAV_ICON_URLS.market} alt="" class="h-3.5 w-3.5" />
+                  {:else}
+                    <span aria-hidden="true">-</span>
+                  {/if}
+                </button>
+              {/if}
             </td>
           </tr>
         {/each}

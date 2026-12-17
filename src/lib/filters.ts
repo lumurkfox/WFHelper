@@ -7,6 +7,7 @@ import type {
   SortDirection,
 } from "../types/filters.js";
 import type { MasteryStatus, PartType } from "../types/inventory.js";
+import { isUnownedRow } from "./inventory/modCollection.js";
 import { itemLabel } from "./itemLabel.js";
 
 // Value-like sorts read best-first; name/tier/time and "parts to complete"
@@ -214,6 +215,13 @@ export function compareNullableNumber(
   return direction * (a - b);
 }
 
+export function effectiveInventoryFilters(
+  filters: SharedFiltersState,
+  showUnownedInventory: boolean,
+): SharedFiltersState {
+  return showUnownedInventory || filters.owned === "all" ? filters : { ...filters, owned: "all" };
+}
+
 export function matchesSharedFilters(item: FilterableItem, filters: SharedFiltersState): boolean {
   if (!matchesSearch(item, filters.search)) return false;
 
@@ -223,6 +231,7 @@ export function matchesSharedFilters(item: FilterableItem, filters: SharedFilter
   if (filters.masteredMode === "mastered" && !isMastered(item)) return false;
   if (filters.masteredMode === "not_mastered" && isMastered(item)) return false;
 
+  if (filters.owned !== "all" && !matchesYesNo(filters.owned, !isUnownedRow(item))) return false;
   if (!matchesYesNo(filters.orderPlaced, item.orderPlaced)) return false;
   // Strict tri-state: rows with no masterable owner drop out while active.
   if (filters.mastered !== "all" && item.parentMastered !== (filters.mastered === "yes")) {
@@ -330,6 +339,7 @@ export const FILTER_CONTROL_IDS: readonly FilterControlId[] = [
   "minAmount",
   "equipped",
   "leveledUp",
+  "owned",
 ];
 
 // The bar keeps its two rows: basic controls always render before advanced ones,
@@ -369,6 +379,7 @@ export const FILTER_CONTROL_FIELDS: Record<FilterControlId, readonly (keyof Shar
     minAmount: ["minimumAmount"],
     equipped: ["equipped"],
     leveledUp: ["leveledUp"],
+    owned: ["owned"],
   };
 
 export const FILTER_CONTROL_LABEL_KEYS: Record<FilterControlId, MessageKey> = {
@@ -389,6 +400,7 @@ export const FILTER_CONTROL_LABEL_KEYS: Record<FilterControlId, MessageKey> = {
   minAmount: "filters.amount",
   equipped: "common.equippedModsOnly",
   leveledUp: "filters.leveledUpLabel",
+  owned: "common.owned",
 };
 
 /** What each scope's views actually let the bar render, mirroring the props they
@@ -408,6 +420,7 @@ export const FILTER_CONTROL_SUPPORT: Record<FilterScope, readonly FilterControlI
     "minAmount",
     "equipped",
     "leveledUp",
+    "owned",
   ],
   mastery: ["search", "prime", "mastery", "foundryState", "vaulted", "subsumed", "sort"],
   market: ["search", "sort"],

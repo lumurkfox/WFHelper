@@ -200,6 +200,7 @@ interface ItemEntry extends MarketAcquisition {
   vaulted: boolean;
   exalted?: boolean;
   incarnon?: true;
+  excludeFromCodex?: true;
   description: string;
   /** `/Lotus/Language/...` key `name` was resolved from, for game-language lookup. */
   nameKey?: string | null;
@@ -378,6 +379,7 @@ function loadPublicExportPlus(): number {
           masteryReq: item.masteryReq || 0,
           tradable: normalizeOptionalBoolean(item.tradable),
           vaulted: item.vaulted || false,
+          ...(item.excludeFromCodex === true ? { excludeFromCodex: true as const } : {}),
           description: resolveName(item.description) || "",
           productCategory: item.productCategory || null,
           ducats: pepDucats,
@@ -447,6 +449,7 @@ function loadWfcdItems(): number {
             : item.vaulted || false,
         exalted: item.exalted || false,
         ...(item.tags?.includes("Incarnon") ? { incarnon: true as const } : {}),
+        ...(item.excludeFromCodex === true ? { excludeFromCodex: true as const } : {}),
         components: item.components || [],
         drops: item.drops || [],
         description: item.description || "",
@@ -644,6 +647,7 @@ function loadWfcdItems(): number {
         existing.wikiaUrl = item.wikiaUrl || null;
         existing.exalted = item.exalted || false;
         if (wfcdEntry.incarnon) existing.incarnon = true;
+        if (wfcdEntry.excludeFromCodex) existing.excludeFromCodex = true;
         if (typeof item.masterable === "boolean") {
           existing.masterable = item.masterable;
         }
@@ -1353,6 +1357,7 @@ export function getRendererLookup(): Record<string, RendererItemEntry> {
       vaulted: item.vaulted || false,
       exalted: item.exalted || false,
       ...(item.incarnon ? { incarnon: true as const } : {}),
+      ...(item.excludeFromCodex ? { excludeFromCodex: true as const } : {}),
       masterable: typeof item.masterable === "boolean" ? item.masterable : undefined,
       type: item.type || "",
       isBuildComponent: item.isBuildComponent === true,

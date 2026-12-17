@@ -11,7 +11,7 @@ import {
 
 export type ModOwnership = "owned" | "all" | "missing";
 
-const MISSING_SUFFIX = "#missing";
+export const MISSING_SUFFIX = "#missing";
 
 export interface ModCollectionFilters {
   ownership: ModOwnership;
@@ -177,11 +177,8 @@ export function modDbKey(internalName: string): string {
   return hash < 0 ? internalName : internalName.slice(0, hash);
 }
 
-/**
- * A card the account lacks, built by buildMissingModItems. Full Sets incomplete-set rows also
- * hold zero copies but are real rows, so the zero amount alone does not say "missing".
- */
-export function isMissingModRow(item: { internalName?: string }): boolean {
+/** Incomplete sets also have zero copies, so only the row key identifies unowned items. */
+export function isUnownedRow(item: { internalName?: string }): boolean {
   return item.internalName?.endsWith(MISSING_SUFFIX) ?? false;
 }
 

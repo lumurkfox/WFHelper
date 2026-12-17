@@ -56,6 +56,7 @@ export interface ItemDbEntry {
   category?: string;
   productCategory?: string;
   type?: string;
+  excludeFromCodex?: true;
   isPrime?: boolean;
   isBuildComponent?: boolean;
   componentOf?: string;

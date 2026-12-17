@@ -1513,6 +1513,8 @@
   "settings.footerDisclaimer": "非官方粉丝项目，与 Digital Extremes 无关联，也未获其认可。星际战甲及相关资源归 Digital Extremes Ltd. 所有。",
   "settings.helperSourceOnly": "仅助手来源",
   "settings.hideFounderItems": "隐藏创始者物品",
+  "settings.showUnownedInventory": "在库存中显示未拥有的物品",
+  "settings.showUnownedInventoryHint": "未拥有的战甲、武器、同伴和赋能会在库存的相应标签页中灰显。可按「已拥有」筛选。「全部物品」仍只显示已拥有的物品。",
   "settings.hideFoundryPending": "隐藏锻造中待领取的蓝图",
   "settings.autoFocusSearch": "打开标签页时自动聚焦搜索框",
   "settings.betaUpdates": "测试版更新",

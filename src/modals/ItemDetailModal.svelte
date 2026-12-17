@@ -40,6 +40,7 @@
     archonShardUpgradeLabel,
   } from "../lib/inventory/archonShards.js";
   import { archonShardsBySuit } from "../stores/archonShards.js";
+  import { isUnownedRow } from "../lib/inventory/modCollection.js";
   import { parsePetGenetics } from "../lib/inventory/petGenetics.js";
   import {
     inventorySafetyVerdicts,
@@ -71,6 +72,8 @@
   let navigationStack: Array<{ item: ParsedItem; showCraftingTree: boolean }> = [];
 
   $: item = $activeItem;
+  $: unowned =
+    item != null && isUnownedRow({ internalName: item.inventoryKey ?? item.internalName });
   $: partMastery = sharedPartMasteryResolver($itemDb, $masteryData, $foundryData);
   $: marks = itemMarksFor(item ? { ...item, ...partMastery(item) } : {});
 
@@ -105,7 +108,7 @@
     ? enrichComponents(item.components || [], $componentOwnership, $itemDb || {}, itemKey)
     : [];
 
-  $: safetyVerdict = item ? verdictFor(item, $inventorySafetyVerdicts) : null;
+  $: safetyVerdict = item && !unowned ? verdictFor(item, $inventorySafetyVerdicts) : null;
   $: reservations =
     item && safetyVerdict && showsSafetyBadge(item, safetyVerdict)
       ? safetyVerdict.reservations
@@ -400,7 +403,7 @@
           </div>
         {/if}
 
-        {#if shardCopies.length > 0}
+        {#if !unowned && shardCopies.length > 0}
           <div class="detail-section" data-archon-slots>
             <h3>{$tr("archon.title")}</h3>
             {#each shardCopies as copy, copyIndex (copy.instanceId ?? copyIndex)}
@@ -436,7 +439,7 @@
           </div>
         {/if}
 
-        {#if petSpecies.length > 0 || petPrints.length > 0}
+        {#if !unowned && (petSpecies.length > 0 || petPrints.length > 0)}
           <div class="detail-section" data-pet-genetics data-pet-species={itemKey}>
             <h3>{$tr("pet.title")}</h3>
             <PetGenetics pets={petSpecies} prints={petPrints} locale={$locale} />

@@ -16,12 +16,23 @@ async function loadPreferences(stored: Record<string, string> = {}): Promise<{
   return { prefs, mem };
 }
 
-describe("showFoundryReadyBadges", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.resetModules();
-  });
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.resetModules();
+});
 
+describe("showUnownedInventory", () => {
+  it("defaults to off and restores the saved choice", async () => {
+    const { prefs, mem } = await loadPreferences();
+    expect(get(prefs.showUnownedInventory)).toBe(false);
+    prefs.showUnownedInventory.set(true);
+    expect(mem.get("wf_show_unowned_inventory")).toBe("1");
+    const restored = await loadPreferences(Object.fromEntries(mem));
+    expect(get(restored.prefs.showUnownedInventory)).toBe(true);
+  });
+});
+
+describe("showFoundryReadyBadges", () => {
   it("defaults to shown so existing users keep the F badge", async () => {
     const { prefs } = await loadPreferences();
     expect(get(prefs.showFoundryReadyBadges)).toBe(true);

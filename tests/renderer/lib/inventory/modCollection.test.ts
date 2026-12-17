@@ -5,7 +5,7 @@ import {
   buildMissingModItems,
   MOD_SOURCE_LABEL_KEYS,
   countActiveModFilters,
-  isMissingModRow,
+  isUnownedRow,
   matchesModFilters,
   missingModItemsFor,
   modCollectionNeedsInventory,
@@ -152,22 +152,27 @@ describe("modCollectionNeedsInventory", () => {
   });
 });
 
-describe("isMissingModRow", () => {
+describe("isUnownedRow", () => {
   it("is true for the rows built for unowned mods", () => {
     const [row] = buildMissingModItems(DB, owned);
     expect(row.amount).toBe(0);
     // Base inventory items (what the cards render) carry the inventoryKey as internalName.
-    expect(isMissingModRow({ internalName: row.inventoryKey ?? "" })).toBe(true);
-    expect(isMissingModRow({ internalName: `${SYNTH_REFLEX}#missing` })).toBe(true);
+    expect(isUnownedRow({ internalName: row.inventoryKey ?? "" })).toBe(true);
+    expect(isUnownedRow({ internalName: `${SYNTH_REFLEX}#missing` })).toBe(true);
+  });
+
+  it("recognizes unowned equipment and arcanes by the same suffix", () => {
+    expect(isUnownedRow({ internalName: "/Lotus/Powersuits/Excalibur#missing" })).toBe(true);
+    expect(isUnownedRow({ internalName: "/Lotus/Arcanes/Energize#missing" })).toBe(true);
   });
 
   it("is false for owned mods and for Full Sets incomplete-set rows", () => {
-    expect(isMissingModRow({ internalName: `${SYNTH_DECONSTRUCT}#r0m5` })).toBe(false);
+    expect(isUnownedRow({ internalName: `${SYNTH_DECONSTRUCT}#r0m5` })).toBe(false);
     // fullSets.ts rows hold amount 0 too but key by the item itself.
-    expect(isMissingModRow({ internalName: "/Lotus/Powersuits/Excalibur/ExcaliburPrime" })).toBe(
+    expect(isUnownedRow({ internalName: "/Lotus/Powersuits/Excalibur/ExcaliburPrime" })).toBe(
       false,
     );
-    expect(isMissingModRow({})).toBe(false);
+    expect(isUnownedRow({})).toBe(false);
   });
 });
 

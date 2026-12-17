@@ -96,7 +96,7 @@
   import IncarnonTracker from "../components/incarnon/IncarnonTracker.svelte";
   import { parseArchonShards, summarizeArchonShards } from "../lib/inventory/archonShards.js";
   import { fallbackNameFromUniqueName } from "../../config/shared/displayName.js";
-  import { masteryCategoryLabel } from "../lib/masteryCategories.js";
+  import { isFounderItem, masteryCategoryLabel } from "../lib/masteryCategories.js";
   import type { MasteryCategoryStats, ProgressPair } from "../types/inventory.js";
   import type { FoundryState } from "../types/filters.js";
 
@@ -136,7 +136,6 @@
     ["mastery_xp", $tr("mastery.sort.masteryXp")],
     ["platinum", $tr("common.platinum")],
   ] as Array<["name" | "owned" | "parts_owned" | "mastery_xp" | "platinum", string]>;
-  const FOUNDER_ITEM_NAMES = new Set(["Excalibur Prime", "Lato Prime", "Skana Prime"]);
 
   const INCOMPLETE_SETS_TAB = "__incomplete_sets";
   const VIEW_TAB_KEY = "wf_mastery_view_tab";
@@ -208,10 +207,6 @@
     const ordered = CAT_ORDER.filter((c) => keys.includes(c));
     const extras = keys.filter((c) => !CAT_ORDER.includes(c)).sort((a, b) => a.localeCompare(b));
     return [...ordered, ...extras];
-  }
-
-  function isFounderItem(name: string): boolean {
-    return FOUNDER_ITEM_NAMES.has(name);
   }
 
   function masteryStatsForItems(

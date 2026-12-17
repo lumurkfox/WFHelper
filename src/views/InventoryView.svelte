@@ -75,13 +75,19 @@
     parseModFilters,
     type ModCollectionFilters,
   } from "../lib/inventory/modCollection.js";
+  import { createMissingItemsSelector } from "../lib/inventory/unownedItems.js";
   import { parseResources } from "../lib/inventory.js";
   import {
     EQUIPMENT_CATEGORY_LABEL_KEYS,
     EQUIPMENT_CATEGORY_ORDER,
     classifyForFoundry,
   } from "../lib/inventory/foundryResources.js";
-  import { applySharedFiltersAndSort, compareNames, matchesSearch } from "../lib/filters.js";
+  import {
+    applySharedFiltersAndSort,
+    compareNames,
+    effectiveInventoryFilters,
+    matchesSearch,
+  } from "../lib/filters.js";
   import { itemLabel } from "../lib/itemLabel.js";
   import { buildDetailKeys } from "../lib/inventory/detailKeys.js";
   import { setRootOf } from "../lib/inventory/fullSets.js";
@@ -118,7 +124,12 @@
   import { devMode, placeholderIcons } from "../stores/devMode.js";
   import { sharedFilters, updateSharedFilters } from "../stores/filters.js";
   import { inventoryViewMode } from "../stores/inventoryViewMode.js";
-  import { inventoryValueAllTradables, inventoryValueMinPlatinum } from "../stores/preferences.js";
+  import {
+    hideFounderMasteryItems,
+    inventoryValueAllTradables,
+    inventoryValueMinPlatinum,
+    showUnownedInventory,
+  } from "../stores/preferences.js";
   import { activeItem, activeRelic } from "../stores/modals.js";
   import { inventorySafetyContext, inventorySafetyVerdicts } from "../stores/inventorySafety.js";
   import {
@@ -330,9 +341,8 @@
     }
   }
 
-  // Missing mod cards open the same details modal, for their drop locations.
   $: detailKeys = buildDetailKeys(
-    missingModItems.length > 0 ? [...$parsedItems, ...missingModItems] : $parsedItems,
+    missingItems.length > 0 ? [...$parsedItems, ...missingItems] : $parsedItems,
   );
 
   function handleItemExpand(item: InventoryViewItem): void {
@@ -346,7 +356,7 @@
     const parsed =
       $parsedItems.find((entry) => entry.inventoryKey === cardKey) ??
       $parsedItems.find((entry) => entry.internalName === cardKey) ??
-      missingModItems.find((entry) => entry.inventoryKey === cardKey);
+      missingItems.find((entry) => entry.inventoryKey === cardKey);
     // Base items predate hydration - carry the slug so the modal prices by it.
     if (parsed) activeItem.set({ ...parsed, marketSlug: item.marketSlug });
   }
@@ -525,19 +535,25 @@
           orderedSubtypes,
         )
       : [];
-  // The Mods tab can list the cards the account lacks; nothing else builds them.
+  const missingItemsFor = createMissingItemsSelector();
   $: showsModCollection = filter === "mods";
   $: ownedModItems = showsModCollection ? ownedCollectionMods($parsedItems, $itemDb) : [];
-  // Unowned means nothing until an inventory is loaded, or every mod would be missing.
+  // Without a loaded inventory the whole catalog would read as missing.
   $: inventoryLoaded = $inventoryData != null;
-  $: missingModItems = showsModCollection
+  $: missingItems = showsModCollection
     ? missingModItemsFor($itemDb, ownedModItems, modFilters.ownership, inventoryLoaded)
-    : [];
-  $: missingModBaseItems =
-    missingModItems.length > 0
+    : missingItemsFor($masteryData?.items, $parsedItems, {
+        tab: filter,
+        enabled: $showUnownedInventory,
+        itemDb: $itemDb,
+        inventoryLoaded,
+        hideFounder: $hideFounderMasteryItems,
+      });
+  $: missingBaseItems =
+    missingItems.length > 0
       ? buildBaseInventoryItems(
-          missingModItems,
-          "mods",
+          missingItems,
+          filter,
           $wfmItems,
           orderedNames,
           orderedSlugs,
@@ -583,7 +599,7 @@
         orderedSubtypes,
       ),
       ...incompleteSetBaseItems,
-      ...missingModBaseItems,
+      ...missingBaseItems,
     ],
     filter,
     enabledEverythingSources,
@@ -635,7 +651,8 @@
     partMastery,
     $inventorySafetyVerdicts,
   );
-  $: sortedTabItems = applySharedFiltersAndSort(masteredTabItems, $inventoryFilters);
+  $: effectiveFilters = effectiveInventoryFilters($inventoryFilters, $showUnownedInventory);
+  $: sortedTabItems = applySharedFiltersAndSort(masteredTabItems, effectiveFilters);
   $: filtered =
     filter === "full_sets" && hiddenSetCategories.length > 0
       ? sortedTabItems.filter((item) => enabledSetCategories.has(setCategoryFor(item, $itemDb)))
@@ -747,11 +764,12 @@
     if (state.favorite !== "all") active++;
     if (state.equipped !== "all") active++;
     if (state.leveledUp !== "all") active++;
+    if (state.owned !== "all") active++;
     if (state.minimumPlatinum > 0) active++;
     if (state.minimumAmount > 0) active++;
     return active;
   }
-  $: activeAdvancedCount = countActiveAdvancedFilters($inventoryFilters);
+  $: activeAdvancedCount = countActiveAdvancedFilters(effectiveFilters);
   $: tabSortOptions = SORT_OPTIONS_BY_TAB[filter] ?? PRICED_SORT_OPTIONS;
   // A column header only sorts by a key this tab can compute; anything else
   // would silently fall back to a name sort, exactly like the sort dropdown.

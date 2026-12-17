@@ -8,6 +8,7 @@ import {
   FILTER_SCOPES,
   applySharedFiltersAndSort,
   defaultSortDirection,
+  effectiveInventoryFilters,
   isBasicFilterControl,
   matchesSearch,
   matchesSharedFilters,
@@ -31,6 +32,7 @@ function defaultFilters(): SharedFiltersState {
     minimumAmount: 0,
     equipped: "all",
     leveledUp: "all",
+    owned: "all",
     subsumed: "all",
     foundryState: "all",
   };
@@ -77,6 +79,29 @@ describe("matchesSearch", () => {
         matchesSearch(resource, query),
       );
     }
+  });
+});
+
+describe("inventory ownership", () => {
+  const owned = { name: "A", internalName: "/Mods/A#r0m5" };
+  const missing = { name: "B", internalName: "/Mods/B#missing" };
+  const gear = { name: "C", internalName: "/Gear/C#missing" };
+  const rows = [owned, missing, gear];
+
+  it.each(["yes", "no"] as const)("filters by owned=%s only while enabled", (mode) => {
+    const filters = { ...defaultFilters(), owned: mode };
+    expect(applySharedFiltersAndSort(rows, effectiveInventoryFilters(filters, true))).toEqual(
+      mode === "yes" ? [owned] : [missing, gear],
+    );
+    expect(applySharedFiltersAndSort(rows, effectiveInventoryFilters(filters, false))).toEqual(
+      rows,
+    );
+  });
+
+  it("offers Owned only in Inventory", () => {
+    expect(
+      FILTER_SCOPES.filter((scope) => FILTER_CONTROL_SUPPORT[scope].includes("owned")),
+    ).toEqual(["inventory"]);
   });
 });
 

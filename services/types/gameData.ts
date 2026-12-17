@@ -11,6 +11,7 @@ export interface PepExportItem {
   primeSellingPrice?: number;
   tradable?: boolean;
   vaulted?: boolean;
+  excludeFromCodex?: boolean;
   productCategory?: string;
   era?: string;
   category?: string;
@@ -70,6 +71,7 @@ export interface RendererItemEntry {
   vaulted: boolean;
   exalted?: boolean;
   incarnon?: true;
+  excludeFromCodex?: true;
   masterable?: boolean;
   type: string;
   isBuildComponent: boolean;

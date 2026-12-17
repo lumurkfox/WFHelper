@@ -1403,6 +1403,8 @@
   "settings.footerDisclaimer": "Proyecto de fans no oficial, no afiliado ni respaldado por Digital Extremes. Warframe y sus recursos relacionados son propiedad de Digital Extremes Ltd.",
   "settings.helperSourceOnly": "Solo fuente del ayudante",
   "settings.hideFounderItems": "Ocultar objetos de Fundador",
+  "settings.showUnownedInventory": "Mostrar objetos que no tienes en el inventario",
+  "settings.showUnownedInventoryHint": "Los warframes, armas, compañeros y arcanos que no tienes aparecen en gris en sus respectivas pestañas del inventario. Usa el filtro «En posesión» para acotar la lista. La pestaña «Todo» sigue mostrando solo lo que tienes.",
   "settings.hideFoundryPending": "Ocultar planos pendientes en la Fundición",
   "settings.autoFocusSearch": "Enfocar el campo de búsqueda al abrir una pestaña",
   "settings.betaUpdates": "Actualizaciones beta",

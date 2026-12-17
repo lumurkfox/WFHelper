@@ -52,7 +52,8 @@ export type FilterControlId =
   | "minPlatinum"
   | "minAmount"
   | "equipped"
-  | "leveledUp";
+  | "leveledUp"
+  | "owned";
 
 /** Per-scope bar customization. Ids only: labels and values stay derived. */
 export interface FilterLayout {
@@ -77,6 +78,7 @@ export interface SharedFiltersState {
   minimumAmount: 0 | 2;
   equipped: YesNoFilterMode;
   leveledUp: YesNoFilterMode;
+  owned: YesNoFilterMode;
   subsumed: YesNoFilterMode;
   foundryState: FoundryStateFilterMode;
 }

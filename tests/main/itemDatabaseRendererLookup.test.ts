@@ -78,6 +78,18 @@ describe("renderer item lookup", () => {
     expect(lookup["/Lotus/Weapons/Tenno/Pistol/HeavyPistol"]?.mod).toBeUndefined();
   });
 
+  it("projects Codex exclusion only for flagged entries", () => {
+    const lookup = itemDb.getRendererLookup();
+    expect(
+      lookup["/Lotus/Upgrades/CosmeticEnhancers/Utility/NoCostCastChanceAbility1Listener"]
+        ?.excludeFromCodex,
+    ).toBe(true);
+    expect(
+      lookup["/Lotus/Upgrades/CosmeticEnhancers/Offensive/AbilityStrengthForMaxHealth"]
+        ?.excludeFromCodex,
+    ).toBeUndefined();
+  });
+
   // Tags come from every own drop, so each one must be backed by a drop the renderer gets.
   it("backs every mod source tag with an own drop in the renderer lookup", () => {
     const lookup = itemDb.getRendererLookup();

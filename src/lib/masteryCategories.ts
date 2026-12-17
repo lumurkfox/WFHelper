@@ -1,5 +1,11 @@
 import type { MessageKey, Translator } from "./i18n.js";
 
+const FOUNDER_ITEM_NAMES = new Set(["Excalibur Prime", "Lato Prime", "Skana Prime"]);
+
+export function isFounderItem(name: string): boolean {
+  return FOUNDER_ITEM_NAMES.has(name);
+}
+
 // Mastery categories are English data values (masteryHelper's PRODUCT_DISPLAY);
 // the same word in the foundry shares its label.
 const LABEL_KEYS: Record<string, MessageKey> = {

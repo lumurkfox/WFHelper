@@ -59,6 +59,7 @@
     autoFocusSearch,
     hideFoundryClaims,
     hideFounderMasteryItems,
+    showUnownedInventory,
     settingsCategory,
     settingsSectionTarget,
     SETTINGS_CATEGORIES,
@@ -1251,6 +1252,12 @@
               </SettingsRow>
               <SettingsRow label={$tr("settings.hideFounderItems")}>
                 <input type="checkbox" bind:checked={$hideFounderMasteryItems} />
+              </SettingsRow>
+              <SettingsRow
+                label={$tr("settings.showUnownedInventory")}
+                hint={$tr("settings.showUnownedInventoryHint")}
+              >
+                <input type="checkbox" bind:checked={$showUnownedInventory} />
               </SettingsRow>
             </div>
           </SettingsSection>

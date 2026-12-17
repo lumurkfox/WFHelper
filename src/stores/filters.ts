@@ -18,6 +18,7 @@ function createDefaultSharedFiltersState(): SharedFiltersState {
     minimumAmount: 0,
     equipped: "all",
     leveledUp: "all",
+    owned: "all",
     subsumed: "all",
     foundryState: "all",
   };

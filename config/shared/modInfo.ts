@@ -169,11 +169,13 @@ export function rendererModDrops<D extends object = Record<string, unknown>>(row
   return ranked.filter((c) => picked.has(c.index)).map((c) => c.drop as unknown as D);
 }
 
-export function buildModInfo(row: ModRow): ModInfo | undefined {
-  if (row.category !== "Mods") return undefined;
-  if (row.excludeFromCodex === true) return undefined;
+export function isCollectionEntry(row: ModRow): boolean {
   const type = text(row.type);
-  if (type && NON_COLLECTION_TYPE.test(type)) return undefined;
+  return row.excludeFromCodex !== true && !(type && NON_COLLECTION_TYPE.test(type));
+}
+
+export function buildModInfo(row: ModRow): ModInfo | undefined {
+  if (row.category !== "Mods" || !isCollectionEntry(row)) return undefined;
 
   const set = text(row.modSet)
     ?.split("/")

@@ -565,6 +565,8 @@
   "settings.footerDisclaimer": "Inoffizielles Fan-Projekt, nicht mit Digital Extremes verbunden oder von ihnen unterstützt. Warframe und zugehörige Inhalte sind Eigentum von Digital Extremes Ltd.",
   "settings.helperSourceOnly": "Nur bei Helper-Quelle",
   "settings.hideFounderItems": "Founder-Items ausblenden",
+  "settings.showUnownedInventory": "Nicht besessene Gegenstände im Inventar anzeigen",
+  "settings.showUnownedInventoryHint": "Warframes, Waffen, Begleiter und Arkana, die du nicht besitzt, erscheinen in den jeweiligen Inventar-Tabs ausgegraut. Mit dem Filter „Im Besitz“ kannst du die Liste eingrenzen. Unter „Alles“ siehst du weiterhin nur Gegenstände, die du besitzt.",
   "settings.hideFoundryPending": "Blaupausen ausblenden, die in der Schmiede warten",
   "settings.autoFocusSearch": "Suchfeld beim Öffnen eines Tabs fokussieren",
   "settings.betaUpdates": "Beta-Updates",
