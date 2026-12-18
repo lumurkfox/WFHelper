@@ -36,8 +36,13 @@ export interface ComponentInfo {
   /** Copies actually crafted, which a held blueprint does not add to. */
   built?: number;
   building?: boolean;
+  /** Units the pending Foundry builds will yield: recipe output times copies. A resource
+   *  batch makes many (Fersteel Alloy x20), so one unit would understate it. */
+  buildingUnits?: number;
   /** Its blueprint is in the inventory but the part itself has not been crafted. */
   blueprintHeld?: boolean;
+  /** A farmed resource, not a part: relics and the market never supply it. */
+  resource?: boolean;
   drops?: DropInfo[];
   [key: string]: unknown;
 }

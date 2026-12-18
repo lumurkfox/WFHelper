@@ -23,7 +23,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { invoke, on, send } from "../lib/ipc.js";
-  import { itemLabel } from "../lib/itemLabel.js";
+  import { itemLabel, withDbComponentName } from "../lib/itemLabel.js";
   import { SvelteMap } from "svelte/reactivity";
   import EditLayoutBar from "../components/layout/EditLayoutBar.svelte";
   import LayoutGrid from "../components/layout/LayoutGrid.svelte";
@@ -38,14 +38,16 @@
     componentOwnership,
   } from "../stores/data.js";
   import { buildSubsumedFamilySet, isFrameSubsumed, isSubsumableFrame } from "../lib/helminth.js";
-  import { componentUniqueNameAliases } from "../../config/shared/componentNames.js";
   import { buildPartState, type PartState } from "../lib/craftingTree.js";
+  import { isRecipeResource } from "../lib/inventory/partConsumers.js";
   import { buildMasteryLookup, normalizeLookupKey } from "../lib/masteryLookup.js";
   import { masteryProjectionSubtext } from "../lib/masteryProjection.js";
   import {
     buildMasteryRoadmap,
     componentPartState,
+    componentBuildingUnits,
     estimateMasteryPurchaseCost,
+    foundryUnitsByProduct,
     componentMarketSlug,
     isComponentHeld,
     masteryBuildReadiness,
@@ -338,9 +340,13 @@
   ) as Array<[string, ProgressPair]>;
 
   type FoundryStatus = "in-progress" | "claimable";
-  function buildFoundryIndex(foundry: typeof $foundryData): {
+  function buildFoundryIndex(
+    foundry: typeof $foundryData,
+    db: typeof $itemDb,
+  ): {
     byUnique: SvelteMap<string, FoundryStatus>;
     byName: SvelteMap<string, FoundryStatus>;
+    unitsByUnique: Map<string, number>;
   } {
     const byUnique = new SvelteMap<string, FoundryStatus>();
     const byName = new SvelteMap<string, FoundryStatus>();
@@ -354,7 +360,7 @@
       const nameKey = b.name.trim().toLowerCase();
       if (nameKey && byName.get(nameKey) !== "claimable") byName.set(nameKey, status);
     }
-    return { byUnique, byName };
+    return { byUnique, byName, unitsByUnique: foundryUnitsByProduct(foundry.building, db) };
   }
 
   function foundryStatusFor(
@@ -382,7 +388,7 @@
     return buildable ? "buildable" : undefined;
   }
 
-  $: foundryIndex = buildFoundryIndex($foundryData);
+  $: foundryIndex = buildFoundryIndex($foundryData, $itemDb);
   $: subsumedFamilies = buildSubsumedFamilySet($inventoryData, $itemDb);
 
   $: archonShards = parseArchonShards($inventoryData);
@@ -422,21 +428,33 @@
         item.category === "Warframes" && isSubsumableFrame(item.name)
           ? isFrameSubsumed(item.name, subsumed)
           : undefined;
-      const components = (item.components || []).map((comp) => ({
-        ...comp,
+      const components = (item.components || []).map((rawComp) => {
+        const comp = withDbComponentName(
+          rawComp,
+          rawComp.uniqueName ? db?.[rawComp.uniqueName] : undefined,
+        );
         // Sets name a part ...Component while the foundry builds ...Blueprint.
-        building: comp.uniqueName
-          ? componentUniqueNameAliases(comp.uniqueName).some((un) => foundry.byUnique.has(un))
-          : false,
-        blueprintHeld: comp.uniqueName
-          ? buildPartState(
-              { uniqueName: comp.uniqueName, count: comp.itemCount || 1 },
-              ownership,
-              db,
-              item.uniqueName,
-            ) === "blueprint"
-          : false,
-      }));
+        const buildingUnits = comp.uniqueName
+          ? componentBuildingUnits(comp.uniqueName, foundry.byUnique, foundry.unitsByUnique)
+          : null;
+        const resource = comp.uniqueName
+          ? isRecipeResource(comp.uniqueName, db?.[comp.uniqueName])
+          : false;
+        return {
+          ...comp,
+          building: buildingUnits != null,
+          ...(buildingUnits != null ? { buildingUnits } : {}),
+          blueprintHeld: comp.uniqueName
+            ? buildPartState(
+                { uniqueName: comp.uniqueName, count: comp.itemCount || 1 },
+                ownership,
+                db,
+                item.uniqueName,
+              ) === "blueprint"
+            : false,
+          resource,
+        };
+      });
       const partsOwned =
         components.length > 0 ? masteryPartCounts(components.map(componentPartState)).built : null;
       const owned = item.currentlyOwned === true;
@@ -444,7 +462,8 @@
       const rootPrice = wfm?.url_name ? (getCachedPriceState(wfm.url_name)?.median ?? null) : null;
       const estimatedCost = estimateMasteryPurchaseCost(rootPrice, components, (component) => {
         const slug = componentMarketSlug(item.name, component, wfmLookup);
-        return slug ? (getCachedPriceState(slug)?.median ?? null) : null;
+        // No slug: the market never sells it. A slug with no cached price is only unknown.
+        return slug ? (getCachedPriceState(slug)?.median ?? null) : "unlisted";
       });
       return {
         ...item,

@@ -1,6 +1,6 @@
 import { componentUniqueNameAliases } from "../../config/shared/componentNames.js";
 import { getLookupByName } from "./inventoryMarket.js";
-import { isReservablePart } from "./inventory/partConsumers.js";
+import { isCraftingResource, isReservablePart } from "./inventory/partConsumers.js";
 import type { PartState } from "./craftingTree.js";
 import type { ComponentInfo, ItemDbEntry, ParsedItem } from "../types/inventory.js";
 import type { FoundryState } from "../types/filters.js";
@@ -15,7 +15,8 @@ type MasteryRoadmapAccess =
   | "buildable"
   | "foundryParts"
   | "craftParts"
-  | "marketBlueprint";
+  | "marketBlueprint"
+  | "needsResources";
 
 interface MissingMasteryComponent {
   component: ComponentInfo;
@@ -96,34 +97,134 @@ export function componentPartState(component: ComponentInfo): PartState {
 function missingMasteryComponents(components: ComponentInfo[]): MissingMasteryComponent[] {
   return components
     .map((component) => {
-      const foundry = component.building ? 1 : 0;
+      const foundry =
+        typeof component.buildingUnits === "number"
+          ? component.buildingUnits
+          : component.building
+            ? 1
+            : 0;
       const count = requiredComponentUnits(component) - ownedComponentUnits(component) - foundry;
       return { component, count: Math.max(0, count) };
     })
     .filter((entry) => entry.count > 0);
 }
 
+// Orokin Cells and other resources are farmed: no relic drops them, so they never
+// decide relic access. Most are not market-listed either; the few that are (cut
+// gems) are priced separately in estimateMasteryPurchaseCost.
+function isMasteryResource(component: ComponentInfo): boolean {
+  if (typeof component.resource === "boolean") return component.resource;
+  return component.uniqueName != null && isCraftingResource(component.uniqueName);
+}
+
+function missingMasteryParts(components: ComponentInfo[]): MissingMasteryComponent[] {
+  return missingMasteryComponents(components).filter(
+    (entry) => !isMasteryResource(entry.component),
+  );
+}
+
+function missingMasteryResources(components: ComponentInfo[]): MissingMasteryComponent[] {
+  return missingMasteryComponents(components).filter((entry) => isMasteryResource(entry.component));
+}
+
+// A Foundry product already ate its resources, and an owned item needs none.
+const NO_RESOURCES_ACCESS = new Set<MasteryRoadmapRecommendation["access"]>([
+  "owned",
+  "gild",
+  "claimable",
+  "building",
+]);
+
+/** Resources still short for the final build, shown beside every plan that still builds it. */
+export function roadmapResourcesShort(
+  item: Pick<MasteryRoadmapRecommendation, "access" | "components">,
+): MissingMasteryComponent[] {
+  if (NO_RESOURCES_ACCESS.has(item.access)) return [];
+  return missingMasteryResources(item.components);
+}
+
+/** What the market says about one component: a median, `null` for a listed item whose
+ *  price is not cached (or expired), or "unlisted" for an item the market never sells. */
+export type MasteryComponentPrice = number | null | "unlisted";
+
+function isUsablePrice(price: MasteryComponentPrice): price is number {
+  return typeof price === "number" && Number.isFinite(price) && price > 0;
+}
+
 export function estimateMasteryPurchaseCost(
   rootPrice: number | null,
   components: MasteryRoadmapSourceItem["components"],
-  componentPrice: (component: MasteryRoadmapSourceItem["components"][number]) => number | null,
+  componentPrice: (
+    component: MasteryRoadmapSourceItem["components"][number],
+  ) => MasteryComponentPrice,
 ): number | null {
   if (components.length === 0) return rootPrice;
 
-  const missing = missingMasteryComponents(components);
-  if (missing.length === 0) return null;
+  const missing = missingMasteryParts(components);
+  const resources = missingMasteryResources(components);
+  if (missing.length === 0 && resources.length === 0) return null;
 
   // An unpriced part means no estimate: quoting the full set for one missing
   // part reads as the part's price (issue #47).
-  let componentTotal = 0;
+  let partsTotal = 0;
   for (const entry of missing) {
     const price = componentPrice(entry.component);
-    if (price == null || !Number.isFinite(price) || price <= 0) return null;
-    componentTotal += price * entry.count;
+    if (!isUsablePrice(price)) return null;
+    partsTotal += price * entry.count;
   }
 
-  if (rootPrice == null || !Number.isFinite(rootPrice) || rootPrice <= 0) return componentTotal;
-  return Math.min(rootPrice, componentTotal);
+  // A listed resource (a cut gem) is bought like a part, so an unknown price leaves
+  // the total partial and gives no estimate. An unlisted one (Orokin Cells) is
+  // farmed and adds nothing.
+  let resourceTotal = 0;
+  let pricedResource = false;
+  for (const entry of resources) {
+    const price = componentPrice(entry.component);
+    if (price === "unlisted") continue;
+    if (!isUsablePrice(price)) return null;
+    resourceTotal += price * entry.count;
+    pricedResource = true;
+  }
+  // Nothing buyable is missing (only farmed resources), so there is no cost to quote.
+  if (missing.length === 0 && !pricedResource) return null;
+  if (missing.length === 0) return resourceTotal;
+
+  // The set price covers parts only, so resources are added on top, never capped by it.
+  if (rootPrice == null || !Number.isFinite(rootPrice) || rootPrice <= 0) {
+    return partsTotal + resourceTotal;
+  }
+  return Math.min(rootPrice, partsTotal) + resourceTotal;
+}
+
+/** Units a pending Foundry batch yields, per product. One entry is one batch, and a
+ *  resource batch makes several units (Purified Heciphron x10), so entries are not 1 each. */
+export function foundryUnitsByProduct(
+  building: ReadonlyArray<{ productUniqueName: string | null; uniqueName: string | null }>,
+  db: Record<string, ItemDbEntry> | null | undefined,
+): Map<string, number> {
+  const units = new Map<string, number>();
+  for (const batch of building) {
+    if (!batch.productUniqueName) continue;
+    const num =
+      db?.[batch.productUniqueName]?.recipe?.num ??
+      (batch.uniqueName ? db?.[batch.uniqueName]?.recipe?.num : undefined) ??
+      1;
+    const count = Number.isFinite(num) && num > 0 ? num : 1;
+    units.set(batch.productUniqueName, (units.get(batch.productUniqueName) ?? 0) + count);
+  }
+  return units;
+}
+
+/** Pending units of a component across its Component/Blueprint aliases; `null` when
+ *  none of them is in the Foundry. A product the index has no count for counts 1. */
+export function componentBuildingUnits(
+  uniqueName: string,
+  building: { has(uniqueName: string): boolean },
+  unitsByProduct: ReadonlyMap<string, number>,
+): number | null {
+  const keys = componentUniqueNameAliases(uniqueName).filter((un) => building.has(un));
+  if (keys.length === 0) return null;
+  return keys.reduce((sum, un) => sum + (unitsByProduct.get(un) ?? 1), 0);
 }
 
 export interface MasteryRoadmap {
@@ -142,8 +243,24 @@ const ACCESS_PRIORITY: Record<MasteryRoadmapAccess, number> = {
   craftParts: 6,
   // A Market blueprint is one credit purchase away, but the parts it needs are
   // still missing, so it ranks below everything the foundry can already finish.
+  // One that is also short on resources drops below needsResources (see easyRank),
+  // so buying the blueprint never ranks an item lower than before.
   marketBlueprint: 7,
+  // Every part is in hand; only resources stand between it and the Foundry.
+  needsResources: 8,
 };
+
+// A Market blueprint item short on resources needs both the purchase and the
+// farming, so it must trail an item that only needs the same farming.
+const MARKET_BLUEPRINT_NEEDS_RESOURCES_RANK = ACCESS_PRIORITY.needsResources + 1;
+
+function easyRank(entry: MasteryRoadmapRecommendation): number {
+  const access = entry.access as MasteryRoadmapAccess;
+  if (access === "marketBlueprint" && roadmapResourcesShort(entry).length > 0) {
+    return MARKET_BLUEPRINT_NEEDS_RESOURCES_RANK;
+  }
+  return ACCESS_PRIORITY[access];
+}
 
 export function masteryBuildReadiness(
   components: ComponentInfo[],
@@ -202,9 +319,17 @@ function partsWaitingInFoundry(item: MasteryRoadmapSourceItem): boolean {
 // with unfarmed parts stays in the relic/platinum lists where they get priced.
 function marketBlueprintFinishesIt(item: MasteryRoadmapSourceItem): boolean {
   if (!item.marketBuyable) return false;
-  const missing = missingMasteryComponents(item.components);
+  const missing = missingMasteryParts(item.components);
   if (missing.length === 0) return false;
   return missing.every((entry) => /\bblueprint$/i.test(entry.component.name.trim()));
+}
+
+function onlyResourcesMissing(item: MasteryRoadmapSourceItem): boolean {
+  if (item.components.length === 0) return false;
+  return (
+    missingMasteryParts(item.components).length === 0 &&
+    missingMasteryResources(item.components).length > 0
+  );
 }
 
 function easyAccess(item: MasteryRoadmapSourceItem): MasteryRoadmapAccess | null {
@@ -218,6 +343,7 @@ function easyAccess(item: MasteryRoadmapSourceItem): MasteryRoadmapAccess | null
   if (partsWaitingInFoundry(item)) return "foundryParts";
   if (readiness === "craftParts") return "craftParts";
   if (marketBlueprintFinishesIt(item)) return "marketBlueprint";
+  if (onlyResourcesMissing(item)) return "needsResources";
   return null;
 }
 
@@ -279,7 +405,7 @@ function calculateOwnedRelicCompletion(
   item: MasteryRoadmapSourceItem,
   pools: OwnedRelicPool[],
 ): { probability: number; relicCount: number } | null {
-  const missing = missingMasteryComponents(item.components);
+  const missing = missingMasteryParts(item.components);
   if (missing.length === 0 || pools.length === 0) return null;
 
   const matchers = missing.map((entry) => componentMatcher(item, entry.component));
@@ -367,7 +493,9 @@ export function buildMasteryRoadmap(
         relicProbability: null,
         relevantRelicCount: 0,
       });
-      continue;
+      // Listed resources can be bought, so Easy keeps the item and With Platinum
+      // prices it too; every other access has nothing left to buy.
+      if (access !== "needsResources") continue;
     }
 
     const relicPlan = calculateOwnedRelicCompletion(item, ownedRelicPools);
@@ -398,8 +526,7 @@ export function buildMasteryRoadmap(
 
   easy.sort(
     (a, b) =>
-      ACCESS_PRIORITY[a.access as MasteryRoadmapAccess] -
-        ACCESS_PRIORITY[b.access as MasteryRoadmapAccess] ||
+      easyRank(a) - easyRank(b) ||
       b.masteryXpRemaining - a.masteryXpRemaining ||
       a.name.localeCompare(b.name),
   );

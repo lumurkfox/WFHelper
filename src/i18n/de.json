@@ -999,6 +999,8 @@
   "mastery.roadmap.dojoResearchTitle": "Wird im Clan-Dojo erforscht",
   "mastery.roadmap.accessFoundryParts": "Teile in der Schmiede: abholen, dann bauen",
   "mastery.roadmap.accessCraftParts": "Baupläne vorhanden: zuerst die Teile bauen",
+  "mastery.roadmap.accessNeedsResources": "Ressourcen fehlen",
+  "mastery.roadmap.alsoNeedsResources": "Benötigt außerdem {resources}",
   "mastery.roadmap.mrLockedTitle": "Benötigt MR {rank}, du bist MR {current}",
   "mastery.roadmap.easyDesc": "Items im Besitz oder über die Schmiede verfügbar: {count}",
   "mastery.roadmap.easyDescWithRank": "Items im Besitz oder über die Schmiede verfügbar: {count}, möglicher MR {rank}",

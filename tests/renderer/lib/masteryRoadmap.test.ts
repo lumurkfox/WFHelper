@@ -4,11 +4,15 @@ import {
   buildMasteryRoadmap,
   componentMarketSlug,
   componentPartState,
+  componentBuildingUnits,
   estimateMasteryPurchaseCost,
+  foundryUnitsByProduct,
   masteryBuildReadiness,
   masteryCraftableCount,
   masteryPartCounts,
   masteryPartRows,
+  roadmapResourcesShort,
+  type MasteryComponentPrice,
   type MasteryRoadmapSourceItem,
 } from "../../../src/lib/masteryRoadmap.js";
 import type { ComponentInfo, ItemDbEntry } from "../../../src/types/inventory.js";
@@ -634,5 +638,613 @@ describe("masteryPartRows", () => {
       { name: "Orokin Cell", uniqueName: OROKIN_CELL, ownedCount: 0, itemCount: 5 },
     ];
     expect(masteryPartCounts(rows.map(componentPartState)).total).toBe(3);
+  });
+});
+
+describe("farmed resources in the roadmap", () => {
+  const CELL = "/Lotus/Types/Items/MiscItems/OrokinCell";
+  const cellsShort = { name: "Orokin Cell", uniqueName: CELL, itemCount: 10, ownedCount: 4 };
+
+  it("keeps a relic plan when the only other shortfall is Orokin Cells", () => {
+    const { db, owned } = relicInventory([reward("Vitrica Prime Blade", "/Blade", 20)], 1);
+    const roadmap = buildMasteryRoadmap(
+      [
+        item({
+          name: "Vitrica Prime",
+          components: [
+            { name: "Blueprint", uniqueName: "/Bp", owned: true },
+            { name: "Blade", uniqueName: "/Blade" },
+            cellsShort,
+          ],
+        }),
+      ],
+      db,
+      owned,
+    );
+
+    expect(roadmap.relics.map((entry) => entry.name)).toEqual(["Vitrica Prime"]);
+    expect(roadmap.relics[0].relicProbability).toBeCloseTo(0.2);
+  });
+
+  it("prices the missing parts and leaves the unsold Orokin Cells out", () => {
+    expect(
+      estimateMasteryPurchaseCost(
+        60,
+        [{ name: "Blueprint", owned: true }, { name: "Blade", owned: false }, cellsShort],
+        (component) => (component.name === "Blade" ? 9 : "unlisted"),
+      ),
+    ).toBe(9);
+  });
+
+  it("lists an item whose parts are all in hand under Easy as short on resources", () => {
+    const { db, owned } = relicInventory([reward("Other Part", "/Other", 100)], 3);
+    const roadmap = buildMasteryRoadmap(
+      [
+        item({
+          name: "Kullervo",
+          platinum: 50,
+          components: [
+            { name: "Blueprint", uniqueName: "/Bp", owned: true },
+            { name: "Chassis", uniqueName: "/Chassis", owned: true },
+            cellsShort,
+          ],
+        }),
+        item({ name: "Mag", foundryState: "buildable" }),
+      ],
+      db,
+      owned,
+    );
+
+    expect(roadmap.easy.map((entry) => [entry.name, entry.access])).toEqual([
+      ["Mag", "buildable"],
+      ["Kullervo", "needsResources"],
+    ]);
+    expect(roadmap.relics).toEqual([]);
+    expect(roadmap.platinum).toEqual([]);
+  });
+
+  it("still offers a Market blueprint when Orokin Cells are short too", () => {
+    const roadmap = buildMasteryRoadmap([
+      item({
+        name: "Rhino",
+        marketBuyable: true,
+        components: [{ name: "Blueprint", uniqueName: "/Bp", ownedCount: 0 }, cellsShort],
+      }),
+    ]);
+
+    expect(roadmap.easy.map((entry) => entry.access)).toEqual(["marketBlueprint"]);
+  });
+
+  it("reports how many of each resource are still short", () => {
+    expect(
+      roadmapResourcesShort({
+        access: "platinum",
+        components: [
+          { name: "Blade", uniqueName: "/Blade" },
+          cellsShort,
+          {
+            name: "Argon Crystal",
+            uniqueName: "/Lotus/Types/Items/MiscItems/ArgonCrystal",
+            itemCount: 1,
+            ownedCount: 1,
+          },
+        ],
+      }).map(({ component, count }) => [component.name, count]),
+    ).toEqual([["Orokin Cell", 6]]);
+  });
+
+  describe("resources outside the MiscItems path", () => {
+    const PATHOS_CLAMP = "/Lotus/Types/Gameplay/Duviri/Resource/DuviriDragonDropItem";
+    const clampsShort = {
+      name: "Pathos Clamp",
+      uniqueName: PATHOS_CLAMP,
+      itemCount: 10,
+      ownedCount: 4,
+    };
+    const kullervo = (clamp: ComponentInfo) =>
+      item({
+        name: "Kullervo",
+        platinum: 50,
+        components: [
+          { name: "Blueprint", uniqueName: "/Bp", owned: true },
+          { name: "Chassis", uniqueName: "/Chassis", owned: true },
+          clamp,
+        ],
+      });
+
+    it("lands Kullervo in Easy as short on resources once the catalog flags the clamp", () => {
+      const roadmap = buildMasteryRoadmap([kullervo({ ...clampsShort, resource: true })]);
+
+      expect(roadmap.easy.map((entry) => [entry.name, entry.access])).toEqual([
+        ["Kullervo", "needsResources"],
+      ]);
+      expect(roadmapResourcesShort(roadmap.easy[0]).map(({ count }) => count)).toEqual([6]);
+    });
+
+    it("trusts the flag over the path in both directions", () => {
+      const cell = { ...cellsShort, resource: false };
+      const roadmap = buildMasteryRoadmap([kullervo(cell)]);
+
+      expect(roadmap.easy).toEqual([]);
+    });
+
+    it("reads an unflagged clamp as a missing part, as before", () => {
+      expect(buildMasteryRoadmap([kullervo(clampsShort)]).easy).toEqual([]);
+    });
+  });
+
+  describe("Necramech engine", () => {
+    const engine = {
+      name: "Voidrig Engine",
+      uniqueName:
+        "/Lotus/Types/Gameplay/InfestedMicroplanet/Resources/Mechs/NecromechPartEngineItem",
+      resource: false,
+    };
+    const voidrig = (components: ComponentInfo[]) =>
+      item({ name: "Voidrig", platinum: 100, components });
+
+    it("prices an engine that is the only missing piece", () => {
+      expect(
+        estimateMasteryPurchaseCost(
+          null,
+          [{ name: "Blueprint", owned: true }, engine],
+          (component) => (component.name === "Voidrig Engine" ? 40 : null),
+        ),
+      ).toBe(40);
+    });
+
+    it("prices the engine alongside another missing part", () => {
+      expect(
+        estimateMasteryPurchaseCost(
+          null,
+          [{ name: "Capsule", owned: false }, engine],
+          (component) => (component.name === "Voidrig Engine" ? 40 : 25),
+        ),
+      ).toBe(65);
+    });
+
+    it("does not file a Voidrig missing only its engine as short on resources", () => {
+      const roadmap = buildMasteryRoadmap([
+        voidrig([{ name: "Blueprint", uniqueName: "/Bp", owned: true }, engine]),
+      ]);
+
+      expect(roadmap.easy.map((entry) => entry.access)).not.toContain("needsResources");
+      expect(roadmapResourcesShort({ access: "platinum", components: [engine] })).toEqual([]);
+    });
+  });
+
+  describe("resources in the Foundry", () => {
+    const alloy = (extra: Partial<ComponentInfo>): ComponentInfo => ({
+      name: "Fersteel Alloy",
+      uniqueName: "/Lotus/Types/Items/Gems/Eidolon/UncommonOreAAlloyAItem",
+      itemCount: 15,
+      ownedCount: 0,
+      resource: true,
+      building: true,
+      ...extra,
+    });
+    const kit = (component: ComponentInfo) => ({
+      access: "platinum" as const,
+      components: [component],
+    });
+
+    it("counts a whole batch against the need", () => {
+      expect(roadmapResourcesShort(kit(alloy({ buildingUnits: 20 })))).toEqual([]);
+      const roadmap = buildMasteryRoadmap([
+        item({
+          name: "Kullervo",
+          components: [
+            { name: "Blueprint", uniqueName: "/Bp", owned: true },
+            alloy({ buildingUnits: 20 }),
+          ],
+        }),
+      ]);
+      expect(roadmap.easy.map((entry) => entry.access)).not.toContain("needsResources");
+    });
+
+    it("reports what a smaller batch leaves short", () => {
+      expect(
+        roadmapResourcesShort(kit(alloy({ buildingUnits: 10 }))).map(({ count }) => count),
+      ).toEqual([5]);
+    });
+
+    it("keeps one unit per build when no batch size is known", () => {
+      expect(roadmapResourcesShort(kit(alloy({}))).map(({ count }) => count)).toEqual([14]);
+    });
+  });
+
+  describe("roadmapResourcesShort", () => {
+    const parts = [{ name: "Blueprint", uniqueName: "/Bp", owned: true }, cellsShort];
+
+    it.each(["claimable", "building"] as const)(
+      "names nothing for an item already %s in the Foundry",
+      (foundryState) => {
+        const roadmap = buildMasteryRoadmap([
+          item({ name: "Kullervo", foundryState, components: parts }),
+        ]);
+
+        expect(roadmap.easy.map((entry) => entry.access)).toEqual([foundryState]);
+        expect(roadmapResourcesShort(roadmap.easy[0])).toEqual([]);
+      },
+    );
+
+    it("names nothing for an owned or gilded item", () => {
+      expect(roadmapResourcesShort({ access: "owned", components: parts })).toEqual([]);
+      expect(roadmapResourcesShort({ access: "gild", components: parts })).toEqual([]);
+    });
+
+    it.each([
+      "foundryParts",
+      "craftParts",
+      "marketBlueprint",
+      "needsResources",
+      "relics",
+      "platinum",
+    ] as const)("keeps the shortfall for a %s plan", (access) => {
+      expect(
+        roadmapResourcesShort({ access, components: parts }).map(({ count }) => count),
+      ).toEqual([6]);
+    });
+  });
+});
+
+describe("tradable resources in the platinum estimate", () => {
+  const HECIPHRON = "/Lotus/Types/Items/Gems/Deimos/DeimosUncommonGemACutItem";
+  const CELL = "/Lotus/Types/Items/MiscItems/OrokinCell";
+  const gems = {
+    name: "Purified Heciphron",
+    uniqueName: HECIPHRON,
+    itemCount: 10,
+    ownedCount: 0,
+    resource: true,
+  };
+  const cells = {
+    name: "Orokin Cell",
+    uniqueName: CELL,
+    itemCount: 5,
+    ownedCount: 0,
+    resource: true,
+  };
+  // Priced names return their price. `listed` names are market-listed with no cached
+  // price (null); anything else is not sold on the market at all.
+  const price =
+    (prices: Record<string, number>, listed: string[] = []) =>
+    (component: { name: string }): MasteryComponentPrice =>
+      prices[component.name] ?? (listed.includes(component.name) ? null : "unlisted");
+
+  it("prices missing market-listed gems at price times count", () => {
+    const components = [{ name: "Blueprint", owned: true }, gems];
+    expect(estimateMasteryPurchaseCost(null, components, price({ "Purified Heciphron": 12 }))).toBe(
+      120,
+    );
+    // The set price never covers gems, so it cannot cap a gem-only shortfall.
+    expect(estimateMasteryPurchaseCost(90, components, price({ "Purified Heciphron": 12 }))).toBe(
+      120,
+    );
+  });
+
+  it("caps only the parts by the set price and adds the gems on top", () => {
+    const twoGems = { ...gems, itemCount: 2 };
+    expect(
+      estimateMasteryPurchaseCost(
+        25,
+        [{ name: "Blade", owned: false }, twoGems],
+        price({ Blade: 30, "Purified Heciphron": 10 }),
+      ),
+    ).toBe(45);
+    // A set price above the parts leaves the parts total in place.
+    expect(
+      estimateMasteryPurchaseCost(
+        50,
+        [{ name: "Blade", owned: false }, twoGems],
+        price({ Blade: 30, "Purified Heciphron": 10 }),
+      ),
+    ).toBe(50);
+  });
+
+  it("adds the gems to a missing priced part", () => {
+    expect(
+      estimateMasteryPurchaseCost(
+        null,
+        [{ name: "Blade", owned: false }, gems],
+        price({ Blade: 9, "Purified Heciphron": 12 }),
+      ),
+    ).toBe(129);
+  });
+
+  it("leaves unpriced Orokin Cells out beside a priced part", () => {
+    expect(
+      estimateMasteryPurchaseCost(
+        null,
+        [{ name: "Blade", owned: false }, cells],
+        price({ Blade: 9 }),
+      ),
+    ).toBe(9);
+  });
+
+  it("still gives no estimate for an unpriced part, whatever the gems cost", () => {
+    expect(
+      estimateMasteryPurchaseCost(
+        null,
+        [{ name: "Blade", owned: false }, gems],
+        price({ "Purified Heciphron": 12 }),
+      ),
+    ).toBeNull();
+  });
+
+  it("prices only the gems when the cells beside them are not market-listed", () => {
+    expect(
+      estimateMasteryPurchaseCost(
+        null,
+        [{ name: "Blueprint", owned: true }, gems, cells],
+        price({ "Purified Heciphron": 12 }),
+      ),
+    ).toBe(120);
+  });
+
+  it("gives no estimate when only unlisted resources are missing", () => {
+    expect(
+      estimateMasteryPurchaseCost(null, [{ name: "Blueprint", owned: true }, cells], price({})),
+    ).toBeNull();
+  });
+
+  // Arum Spinosa: a Rivet and cut gems. The Rivet price alone would pass for the whole cost.
+  it("gives no estimate for a priced part plus a listed gem with no cached price", () => {
+    expect(
+      estimateMasteryPurchaseCost(
+        null,
+        [{ name: "Rivet", owned: false }, gems],
+        price({ Rivet: 9 }, ["Purified Heciphron"]),
+      ),
+    ).toBeNull();
+  });
+
+  it("gives no estimate when only a listed gem is missing and its price is unknown", () => {
+    expect(
+      estimateMasteryPurchaseCost(
+        null,
+        [{ name: "Blueprint", owned: true }, gems],
+        price({}, ["Purified Heciphron"]),
+      ),
+    ).toBeNull();
+  });
+
+  it("sums a priced part and a priced gem", () => {
+    expect(
+      estimateMasteryPurchaseCost(
+        null,
+        [{ name: "Rivet", owned: false }, gems],
+        price({ Rivet: 9, "Purified Heciphron": 12 }, ["Purified Heciphron"]),
+      ),
+    ).toBe(129);
+  });
+
+  it("prices a part and leaves unlisted Orokin Cells out beside it", () => {
+    expect(
+      estimateMasteryPurchaseCost(
+        null,
+        [{ name: "Rivet", owned: false }, cells],
+        price({ Rivet: 9 }),
+      ),
+    ).toBe(9);
+  });
+
+  it("keeps a resource-only item in Easy and also lists it under platinum when priced", () => {
+    const parts = [{ name: "Blueprint", uniqueName: "/Bp", owned: true }, gems];
+    const roadmap = buildMasteryRoadmap([
+      item({ name: "Vitrica", estimatedCost: 120, components: parts }),
+      item({ name: "Unpriced", estimatedCost: null, components: parts }),
+    ]);
+
+    expect(roadmap.easy.map((entry) => [entry.name, entry.access])).toEqual([
+      ["Unpriced", "needsResources"],
+      ["Vitrica", "needsResources"],
+    ]);
+    expect(roadmap.platinum.map((entry) => entry.name)).toEqual(["Vitrica"]);
+  });
+
+  it("does not add a platinum entry for other Easy accesses", () => {
+    const roadmap = buildMasteryRoadmap([
+      item({ name: "Mag", foundryState: "buildable", estimatedCost: 40 }),
+    ]);
+
+    expect(roadmap.easy.map((entry) => entry.access)).toEqual(["buildable"]);
+    expect(roadmap.platinum).toEqual([]);
+  });
+});
+
+describe("items short only on resources", () => {
+  const ALLOY = "/Lotus/Types/Items/Gems/Eidolon/UncommonOreAAlloyAItem";
+  const bp = { name: "Blueprint", uniqueName: "/Bp", owned: true };
+  const alloy: ComponentInfo = {
+    name: "Fersteel Alloy",
+    uniqueName: ALLOY,
+    itemCount: 15,
+    ownedCount: 0,
+    resource: true,
+  };
+
+  it("is needsResources only while every part is in hand", () => {
+    const missingPart = { name: "Barrel", uniqueName: "/Barrel", owned: false };
+    const access = (components: ComponentInfo[]) =>
+      buildMasteryRoadmap([item({ name: "Quartakk", components })]).easy.map((e) => e.access);
+
+    expect(access([bp, alloy])).toEqual(["needsResources"]);
+    expect(access([missingPart, alloy])).toEqual([]);
+  });
+
+  it("keeps the shortfall line beside the item", () => {
+    const roadmap = buildMasteryRoadmap([item({ name: "Quartakk", components: [bp, alloy] })]);
+
+    expect(roadmapResourcesShort(roadmap.easy[0]).map(({ count }) => count)).toEqual([15]);
+  });
+
+  it("lists the item in platinum once it has a priced estimate", () => {
+    const roadmap = buildMasteryRoadmap([
+      item({ name: "Quartakk", estimatedCost: 50, components: [bp, alloy] }),
+    ]);
+
+    expect(roadmap.easy.map((entry) => entry.access)).toEqual(["needsResources"]);
+    expect(roadmap.platinum.map((entry) => entry.name)).toEqual(["Quartakk"]);
+  });
+
+  it("keeps the item out of platinum while its resources are unpriced", () => {
+    const roadmap = buildMasteryRoadmap([
+      item({ name: "Quartakk", estimatedCost: null, components: [bp, alloy] }),
+    ]);
+
+    expect(roadmap.platinum).toEqual([]);
+  });
+});
+
+describe("Easy order for a Market blueprint short on resources", () => {
+  const neurodes: ComponentInfo = {
+    name: "Neurodes",
+    uniqueName: "/Lotus/Types/Items/MiscItems/Neurode",
+    itemCount: 3,
+    ownedCount: 1,
+    resource: true,
+  };
+  const blueprint = (owned: boolean): ComponentInfo => ({
+    name: "Blueprint",
+    uniqueName: "/Bp",
+    owned,
+  });
+  const amphis = (blueprintOwned: boolean) =>
+    item({
+      name: "Amphis",
+      marketBuyable: true,
+      components: [blueprint(blueprintOwned), neurodes],
+    });
+  const order = (items: MasteryRoadmapSourceItem[]) =>
+    buildMasteryRoadmap(items).easy.map((entry) => entry.name);
+
+  it("ranks an item still missing its blueprint after one that only needs the same resources", () => {
+    const boltor = item({ name: "Boltor", components: [blueprint(true), neurodes] });
+
+    expect(order([amphis(false), boltor])).toEqual(["Boltor", "Amphis"]);
+    // The label and the resource line stay on the market card.
+    const entry = buildMasteryRoadmap([amphis(false)]).easy[0];
+    expect(entry.access).toBe("marketBlueprint");
+    expect(roadmapResourcesShort(entry).map(({ count }) => count)).toEqual([2]);
+  });
+
+  it("keeps a Market blueprint item with no resource shortfall ahead of needsResources", () => {
+    const rhino = item({
+      name: "Rhino",
+      marketBuyable: true,
+      components: [blueprint(false)],
+    });
+    const boltor = item({ name: "Boltor", components: [blueprint(true), neurodes] });
+
+    expect(order([boltor, rhino])).toEqual(["Rhino", "Boltor"]);
+  });
+
+  it.each([
+    ["a Market blueprint item with no shortfall", { masteryXpRemaining: 3_000 }, true],
+    ["a needsResources item with more XP", { masteryXpRemaining: 9_000 }, false],
+    ["a needsResources item with less XP", { masteryXpRemaining: 1_000 }, false],
+  ])("never lowers its rank by owning the blueprint, against %s", (_label, xp, otherIsMarket) => {
+    const other = otherIsMarket
+      ? item({ name: "Other", marketBuyable: true, components: [blueprint(false)], ...xp })
+      : item({ name: "Other", components: [blueprint(true), neurodes], ...xp });
+    const place = (owned: boolean) => order([amphis(owned), other]).indexOf("Amphis");
+
+    expect(place(true)).toBeLessThanOrEqual(place(false));
+  });
+});
+
+describe("Foundry units for a pending component", () => {
+  // Vitrica needs 10 Purified Heciphron; one Foundry batch of it yields 10.
+  const HECIPHRON = "/Lotus/Types/Items/Gems/Deimos/DeimosUncommonGemACutItem";
+  const HECIPHRON_BP = "/Lotus/Types/Recipes/Components/PurifiedHeciphronBlueprint";
+  const batch = (
+    productUniqueName: string | null = HECIPHRON,
+    uniqueName: string | null = null,
+  ) => ({
+    productUniqueName,
+    uniqueName,
+  });
+  const recipeDb = (num?: number): Record<string, ItemDbEntry> => ({
+    [HECIPHRON]: {
+      name: "Purified Heciphron",
+      recipe: { buildPrice: 0, buildTime: 0, ...(num == null ? {} : { num }), ingredients: [] },
+    } as unknown as ItemDbEntry,
+  });
+  const gems = (buildingUnits: number | null): ComponentInfo => ({
+    name: "Purified Heciphron",
+    uniqueName: HECIPHRON,
+    itemCount: 10,
+    ownedCount: 0,
+    resource: true,
+    ...(buildingUnits == null ? {} : { building: true, buildingUnits }),
+  });
+  // The view's wiring: units index, then the per-component sum.
+  const unitsFor = (
+    building: Array<{ productUniqueName: string | null; uniqueName: string | null }>,
+    db: Record<string, ItemDbEntry>,
+    uniqueName = HECIPHRON,
+  ) => {
+    const units = foundryUnitsByProduct(building, db);
+    return componentBuildingUnits(uniqueName, units, units);
+  };
+  const shortCount = (buildingUnits: number | null) =>
+    roadmapResourcesShort({ access: "platinum", components: [gems(buildingUnits)] }).map(
+      ({ count }) => count,
+    );
+
+  it("clears the shortfall with one pending ten-unit batch", () => {
+    const units = unitsFor([batch()], recipeDb(10));
+
+    expect(units).toBe(10);
+    expect(shortCount(units)).toEqual([]);
+  });
+
+  it("leaves the remainder when the pending batch is smaller than the need", () => {
+    const units = unitsFor([batch()], recipeDb(4));
+
+    expect(units).toBe(4);
+    expect(shortCount(units)).toEqual([6]);
+  });
+
+  it("adds up two pending entries for the same product", () => {
+    const units = unitsFor([batch(), batch()], recipeDb(4));
+
+    expect(units).toBe(8);
+    expect(shortCount(units)).toEqual([2]);
+  });
+
+  it("counts one per entry when the product has no recipe output count", () => {
+    expect(unitsFor([batch(), batch()], recipeDb())).toBe(2);
+    expect(unitsFor([batch()], {})).toBe(1);
+    expect(unitsFor([batch()], recipeDb(0))).toBe(1);
+  });
+
+  it("reads the output count from the blueprint when the product has none", () => {
+    const db = {
+      [HECIPHRON_BP]: { name: "Blueprint", recipe: { num: 5 } } as unknown as ItemDbEntry,
+    };
+
+    expect(unitsFor([batch(HECIPHRON, HECIPHRON_BP)], db)).toBe(5);
+  });
+
+  it("ignores a pending entry without a product", () => {
+    expect(unitsFor([batch(null)], recipeDb(10))).toBeNull();
+  });
+
+  it("matches a Component part against a Blueprint product and the reverse", () => {
+    const COMPONENT = "/Lotus/Types/Recipes/WarframeRecipes/NekrosChassisComponent";
+    const BLUEPRINT = "/Lotus/Types/Recipes/WarframeRecipes/NekrosChassisBlueprint";
+
+    expect(unitsFor([batch(BLUEPRINT)], {}, COMPONENT)).toBe(1);
+    expect(unitsFor([batch(COMPONENT)], {}, BLUEPRINT)).toBe(1);
+    expect(unitsFor([batch(BLUEPRINT)], {}, "/Lotus/Types/Recipes/Other")).toBeNull();
+  });
+
+  it("sums both aliases when the Component and the Blueprint are each pending", () => {
+    const COMPONENT = "/Lotus/Types/Recipes/WarframeRecipes/NekrosChassisComponent";
+    const BLUEPRINT = "/Lotus/Types/Recipes/WarframeRecipes/NekrosChassisBlueprint";
+
+    expect(unitsFor([batch(BLUEPRINT), batch(COMPONENT)], {}, COMPONENT)).toBe(2);
   });
 });

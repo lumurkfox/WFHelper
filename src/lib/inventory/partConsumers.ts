@@ -1,4 +1,7 @@
-import { componentUniqueNameAliases } from "../../../config/shared/componentNames.js";
+import {
+  componentUniqueNameAliases,
+  isInfestedMechPart,
+} from "../../../config/shared/componentNames.js";
 import { mergeDuplicateIngredients } from "../../../config/shared/recipeRows.js";
 import { getFullSetOverride } from "./fullSetOverrides.js";
 import type { ItemDbEntry } from "../../types/inventory.js";
@@ -18,6 +21,42 @@ interface PartConsumer {
 /** Resources are consumed too, but they are never a part anyone builds or keeps. */
 export function isCraftingResource(uniqueName: string): boolean {
   return /\/(MiscItems|Research)\//i.test(uniqueName);
+}
+
+// WFCD files cut gems, alloys and fish parts under Misc with their own type, apart
+// from Resources: Purified Heciphron is "Misc"/"Cut Gem", Fersteel Alloy "Misc"/"Alloy".
+const RESOURCE_TYPES = new Set([
+  "resource",
+  "gem",
+  "plant",
+  "cut gem",
+  "alloy",
+  "fish part",
+  "eidolon shard",
+]);
+
+// WFCD types Dull Button plain "Misc"/"Misc", so only its folder marks it; accepting
+// every Misc/Misc would pull in keys and cosmetics.
+const MISC_RESOURCE_PATH = /\/Items\/MushroomJournal\//i;
+
+/** A farmed recipe ingredient. The path pattern misses Pathos Clamp, Cetus Wisp and
+ *  the Zariman and Entrati drops, so the catalog's own category and type decide too. */
+export function isRecipeResource(uniqueName: string, entry: ItemDbEntry | undefined): boolean {
+  if (/\/Types\/Recipes\//i.test(uniqueName)) return false;
+  // Necramech parts sit in DE's resource export but are tradable, priced parts.
+  if (isInfestedMechPart(uniqueName)) return false;
+  if (entry?.masterable === true) return false;
+  // String() because a downloaded feed can carry an array or number here.
+  const category = String(entry?.category || "").toLowerCase();
+  const type = String(entry?.type || "").toLowerCase();
+  const catalogResource =
+    category === "resource" ||
+    ((category === "resources" || category === "misc") && RESOURCE_TYPES.has(type)) ||
+    (category === "misc" && MISC_RESOURCE_PATH.test(uniqueName));
+  // The name heuristic tags Gyromag, Repeller and Atmo Systems as build parts; a
+  // catalog resource classification outranks it.
+  if (entry?.isBuildComponent === true && !catalogResource) return false;
+  return catalogResource || isCraftingResource(uniqueName);
 }
 
 /** A part the reservation engine may hold back: a recipe product or something built. */

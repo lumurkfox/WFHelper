@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { itemLabel, marketItemLabel } from "../../../src/lib/itemLabel";
+import { itemLabel, marketItemLabel, withDbComponentName } from "../../../src/lib/itemLabel";
 
 describe("itemLabel", () => {
   it("prefers the localized name and falls back to English", () => {
@@ -34,5 +34,28 @@ describe("marketItemLabel", () => {
     expect(marketItemLabel("New Prime Set", wfm, db)).toBe("New Prime Set");
     expect(marketItemLabel("Unlisted Item", wfm, db)).toBe("Unlisted Item");
     expect(marketItemLabel("", wfm, db)).toBe("");
+  });
+});
+
+describe("withDbComponentName", () => {
+  it("fills a nameless part from the item database entry", () => {
+    const part = { name: "", uniqueName: "/Lotus/Types/Items/MiscItems/Neurode" };
+    expect(withDbComponentName(part, { name: "Neurodes", displayName: "Neuroden" })).toEqual({
+      ...part,
+      name: "Neurodes",
+      displayName: "Neuroden",
+    });
+    expect(withDbComponentName(part, { name: "Neurodes" })).toEqual({ ...part, name: "Neurodes" });
+  });
+
+  it("leaves a named part untouched", () => {
+    const part = { name: "Orokin Cell", displayName: "Orokin-Zelle" };
+    expect(withDbComponentName(part, { name: "Other", displayName: "Anders" })).toBe(part);
+  });
+
+  it("stays empty when the database has no name for it", () => {
+    const part = { name: "" };
+    expect(withDbComponentName(part, undefined)).toBe(part);
+    expect(withDbComponentName(part, { category: "Resource" })).toBe(part);
   });
 });

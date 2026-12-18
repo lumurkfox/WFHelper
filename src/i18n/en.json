@@ -713,6 +713,8 @@
   "mastery.roadmap.dojoResearchTitle": "Researched in a clan dojo",
   "mastery.roadmap.accessFoundryParts": "Parts in Foundry: claim, then build",
   "mastery.roadmap.accessCraftParts": "Blueprints owned: craft the parts first",
+  "mastery.roadmap.accessNeedsResources": "Short on resources",
+  "mastery.roadmap.alsoNeedsResources": "Also needs {resources}",
   "mastery.roadmap.mrLockedTitle": "Needs MR {rank}, you are MR {current}",
   "mastery.roadmap.easyDesc": "Items owned or available through Foundry: {count}",
   "mastery.roadmap.easyDescWithRank": "Items owned or available through Foundry: {count}, potential MR {rank}",

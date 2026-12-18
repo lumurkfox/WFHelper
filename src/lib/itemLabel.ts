@@ -23,3 +23,17 @@ export function marketItemLabel(
   const ref = wfm[englishName.toLowerCase()]?.gameRef;
   return (ref && db[ref]?.displayName) || englishName;
 }
+
+// A part whose WFCD row is missing arrives nameless, yet the item database still
+// knows it. Fill only the blanks so a real WFCD name is never replaced.
+export function withDbComponentName<T extends { name: string; displayName?: string }>(
+  component: T,
+  entry: ItemDbEntry | undefined,
+): T {
+  if (component.name || !entry?.name) return component;
+  return {
+    ...component,
+    name: entry.name,
+    ...(!component.displayName && entry.displayName ? { displayName: entry.displayName } : {}),
+  };
+}

@@ -5,6 +5,7 @@ import {
   componentParentOf,
   consumersOf,
   isCraftingResource,
+  isRecipeResource,
   isReservablePart,
   partConsumerIndex,
   partDemandAliases,
@@ -183,5 +184,93 @@ describe("componentParentOf", () => {
       [aklex]: entry([{ uniqueName: lex, itemCount: 2 }]),
     };
     expect(componentParentOf(lex, db)).toBeNull();
+  });
+});
+
+describe("isRecipeResource", () => {
+  const PATHOS_CLAMP = "/Lotus/Types/Gameplay/Duviri/Resource/DuviriDragonDropItem";
+  const CETUS_WISP = "/Lotus/Types/Gameplay/Eidolon/Resources/SentientCoreItem";
+  const CARBIDE = "/Lotus/Types/Items/RailjackMiscItems/CarbidesItem";
+
+  it("reads DE's Resource category for a path no pattern matches", () => {
+    expect(isCraftingResource(PATHOS_CLAMP)).toBe(false);
+    expect(isRecipeResource(PATHOS_CLAMP, { category: "Resource" })).toBe(true);
+  });
+
+  it("reads a WFCD Resources or Misc entry typed Resource, Gem or Plant", () => {
+    expect(isRecipeResource(CETUS_WISP, { category: "Resources", type: "Resource" })).toBe(true);
+    expect(isRecipeResource(CARBIDE, { category: "Misc", type: "Gem" })).toBe(true);
+    expect(isRecipeResource(CETUS_WISP, { category: "Misc", type: "Plant" })).toBe(true);
+    expect(isRecipeResource(CETUS_WISP, { category: "Misc", type: "Key" })).toBe(false);
+  });
+
+  it("reads the WFCD Misc types for cut gems, alloys and fish parts", () => {
+    const heciphron = "/Lotus/Types/Items/Gems/Deimos/DeimosUncommonGemACutItem";
+    const alloy = "/Lotus/Types/Items/Gems/Eidolon/UncommonOreAAlloyAItem";
+    const fishPart = "/Lotus/Types/Items/Fish/FishParts/DeimosOrokinFishAPartItem";
+    expect(isCraftingResource(heciphron)).toBe(false);
+    expect(isRecipeResource(heciphron, { category: "Misc", type: "Cut Gem" })).toBe(true);
+    expect(isRecipeResource(alloy, { category: "Misc", type: "Alloy" })).toBe(true);
+    expect(isRecipeResource(fishPart, { category: "Misc", type: "Fish Part" })).toBe(true);
+    expect(isRecipeResource(heciphron, { category: "Misc", type: "Key" })).toBe(false);
+  });
+
+  it("reads the WFCD Eidolon Shard type and the Dull Button path", () => {
+    const shard = "/Lotus/Types/Gameplay/Eidolon/Resources/SentientShards/SentientShardCommonItem";
+    const dullButton = "/Lotus/Types/Items/MushroomJournal/PlainMushroomJournalItem";
+    expect(isCraftingResource(shard)).toBe(false);
+    expect(isCraftingResource(dullButton)).toBe(false);
+    expect(isRecipeResource(shard, { category: "Misc", type: "Eidolon Shard" })).toBe(true);
+    expect(isRecipeResource(dullButton, { category: "Misc", type: "Misc" })).toBe(true);
+  });
+
+  it("does not take every Misc/Misc entry for a resource", () => {
+    const cosmetic = "/Lotus/Types/Items/ShipDecos/SomeDecoItem";
+    expect(isRecipeResource(cosmetic, { category: "Misc", type: "Misc" })).toBe(false);
+    // The path alone is not enough outside Misc either.
+    const dullButton = "/Lotus/Types/Items/MushroomJournal/PlainMushroomJournalItem";
+    expect(isRecipeResource(dullButton, { category: "Warframes", type: "Misc" })).toBe(false);
+  });
+
+  it("keeps the path rule when the catalog has no entry", () => {
+    expect(isRecipeResource(CELL, undefined)).toBe(true);
+    expect(isRecipeResource(PATHOS_CLAMP, undefined)).toBe(false);
+  });
+
+  it("never calls a build part a resource, whatever the catalog says", () => {
+    expect(isRecipeResource(BRONCO, { category: "Resource", masterable: true })).toBe(false);
+    expect(isRecipeResource(LINK, { category: "Resource" })).toBe(false);
+  });
+
+  it("keeps a name-tagged build part out, unless the catalog says it is a resource", () => {
+    expect(isRecipeResource(PLASM, { category: "Misc", isBuildComponent: true })).toBe(false);
+    expect(isRecipeResource(PLASM, { category: "Warframes", isBuildComponent: true })).toBe(false);
+    expect(isRecipeResource(CELL, { isBuildComponent: true })).toBe(false);
+  });
+
+  it.each([
+    ["Gyromag Systems", "/Lotus/Types/Gameplay/Venus/Resources/CorpusWidgetAItem"],
+    ["Repeller Systems", "/Lotus/Types/Gameplay/Venus/Resources/CorpusWidgetBItem"],
+    ["Atmo Systems", "/Lotus/Types/Gameplay/Venus/Resources/CorpusWidgetCItem"],
+  ])("reads %s as a resource though its name tags it a build part", (_name, path) => {
+    expect(
+      isRecipeResource(path, { category: "Resources", type: "Resource", isBuildComponent: true }),
+    ).toBe(true);
+    expect(isRecipeResource(path, { category: "Resource", isBuildComponent: true })).toBe(true);
+  });
+
+  it("never calls a Necramech part a resource, even filed under DE's Resource category", () => {
+    const engine =
+      "/Lotus/Types/Gameplay/InfestedMicroplanet/Resources/Mechs/NecromechPartEngineItem";
+    expect(isRecipeResource(engine, { category: "Resource" })).toBe(false);
+    expect(isRecipeResource(engine, { category: "Resources", type: "Resource" })).toBe(false);
+  });
+
+  it("survives a feed that carries an array or number for type or category", () => {
+    const odd = { category: ["Resources"], type: ["Resource"] } as unknown as ItemDbEntry;
+    expect(() => isRecipeResource(PLASM, odd)).not.toThrow();
+    const many = { category: ["Misc", "x"], type: ["Gem", "y"] } as unknown as ItemDbEntry;
+    expect(isRecipeResource(PLASM, many)).toBe(false);
+    expect(() => isRecipeResource(PLASM, { type: 5 } as unknown as ItemDbEntry)).not.toThrow();
   });
 });

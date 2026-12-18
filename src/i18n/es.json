@@ -640,6 +640,8 @@
   "mastery.roadmap.dojoResearchTitle": "Investigado en un dojo del clan",
   "mastery.roadmap.accessFoundryParts": "Piezas en la Fundición: reclama y luego fabrica",
   "mastery.roadmap.accessCraftParts": "Planos obtenidos: fabrica primero las piezas",
+  "mastery.roadmap.accessNeedsResources": "Faltan recursos",
+  "mastery.roadmap.alsoNeedsResources": "También necesita {resources}",
   "mastery.roadmap.mrLockedTitle": "Requiere Rango de Maestría {rank}, tu rango es {current}",
   "mastery.roadmap.easyDesc": "Objetos obtenidos o disponibles en la Fundición: {count}",
   "mastery.roadmap.easyDescWithRank": "Objetos obtenidos o disponibles en la Fundición: {count}, Rango de Maestría potencial {rank}",

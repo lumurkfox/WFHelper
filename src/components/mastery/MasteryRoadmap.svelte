@@ -11,6 +11,7 @@
     componentPartState,
     masteryCraftableCount,
     masteryPartCounts,
+    roadmapResourcesShort,
   } from "../../lib/masteryRoadmap.js";
   import { itemDb } from "../../stores/data.js";
   import type { MasteryRoadmap, MasteryRoadmapRecommendation } from "../../lib/masteryRoadmap.js";
@@ -41,9 +42,20 @@
     foundryParts: $tr("mastery.roadmap.accessFoundryParts"),
     craftParts: $tr("mastery.roadmap.accessCraftParts"),
     marketBlueprint: $tr("mastery.roadmap.accessMarket"),
+    needsResources: $tr("mastery.roadmap.accessNeedsResources"),
     relics: $tr("mastery.roadmap.accessRelics"),
     platinum: $tr("mastery.roadmap.accessPlatinum"),
   };
+
+  // "2× Orokin Cell, 1× Argon Crystal": what is still short for the final build.
+  function resourceList(item: MasteryRoadmapRecommendation): string {
+    return roadmapResourcesShort(item)
+      .map(
+        ({ component, count }) =>
+          `${count.toLocaleString($locale)}× ${itemLabel(component) || $tr("mastery.componentFallback")}`,
+      )
+      .join(", ");
+  }
 
   function restoreMode(): RoadmapMode {
     const raw = readStorage(MODE_TAB_KEY);
@@ -213,6 +225,7 @@
           componentPartState,
           $itemDb || {},
         )}
+        {@const resourcesShort = resourceList(item)}
         <button
           type="button"
           class="grid min-w-0 grid-cols-[4rem_minmax(0,1fr)_auto] items-center gap-3 rounded-[var(--radius-lg)] border border-[var(--ui-panel-border)] bg-[var(--ui-panel-bg)] p-2.5 text-left text-inherit transition-[border-color,background-color] hover:border-accent-dim hover:bg-bg-hover"
@@ -304,6 +317,11 @@
                     owned: parts.built,
                     total: parts.total,
                   })}{:else}{$tr("mastery.notOwned")}{/if}
+              </span>
+            {/if}
+            {#if resourcesShort}
+              <span class="mt-0.5 block text-xs text-warning" data-roadmap-resources="true">
+                {$tr("mastery.roadmap.alsoNeedsResources", { resources: resourcesShort })}
               </span>
             {/if}
           </span>

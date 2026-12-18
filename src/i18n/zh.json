@@ -713,6 +713,8 @@
   "mastery.roadmap.dojoResearchTitle": "在氏族道场中研究",
   "mastery.roadmap.accessFoundryParts": "部件在锻造厂：领取后建造",
   "mastery.roadmap.accessCraftParts": "已拥有蓝图：先建造部件",
+  "mastery.roadmap.accessNeedsResources": "资源不足",
+  "mastery.roadmap.alsoNeedsResources": "还需要 {resources}",
   "mastery.roadmap.mrLockedTitle": "需要段位 {rank}，你当前为段位 {current}",
   "mastery.roadmap.easyDesc": "已拥有或可在锻造制造的物品：{count}",
   "mastery.roadmap.easyDescWithRank": "已拥有或可在锻造制造的物品：{count}，潜在段位 {rank}",

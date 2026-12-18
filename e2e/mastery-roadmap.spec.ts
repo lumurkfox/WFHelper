@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { DB_GET_MASTERY } from "../config/shared/ipcChannels";
+import { DB_GET_ITEM_DATABASE, DB_GET_MASTERY } from "../config/shared/ipcChannels";
 import {
   closeElectronTestHarness,
   evaluateInMain,
@@ -109,6 +109,90 @@ test("the roadmap marks the mastery rank, Market blueprints and dojo research", 
     expect(easyText).toMatch(/25[.,\s]?000/);
 
     await page.screenshot({ path: test.info().outputPath("mastery-roadmap.png") });
+  } finally {
+    await closeElectronTestHarness(harness);
+  }
+});
+
+// Every part is in hand and only Pathos Clamps are short: the card has to say so
+// instead of the item vanishing from every tab. Their path has no MiscItems
+// segment, so only the catalog's Resource category marks them.
+const PATHOS_CLAMP = "/Lotus/Types/Gameplay/Duviri/Resource/DuviriDragonDropItem";
+const clampsShort = {
+  items: [
+    masterable({
+      name: "Kullervo",
+      internalName: "/Kullervo",
+      category: "Warframes",
+      categoryLabel: "Warframes",
+      components: [
+        { name: "Blueprint", uniqueName: "/KullervoBp", itemCount: 1, ownedCount: 1, owned: true },
+        {
+          name: "Chassis",
+          uniqueName: "/KullervoChassis",
+          itemCount: 1,
+          ownedCount: 1,
+          owned: true,
+        },
+        {
+          name: "Pathos Clamp",
+          uniqueName: PATHOS_CLAMP,
+          itemCount: 10,
+          ownedCount: 4,
+        },
+      ],
+    }),
+  ],
+  stats: {
+    total: 1,
+    mastered: 0,
+    inProgress: 0,
+    missing: 1,
+    byCategory: { Warframes: { total: 1, mastered: 0, inProgress: 0, missing: 1 } },
+    profileMastery: { rank: 12, totalXp: 1_000_000 },
+  },
+};
+
+test("an item short only on Pathos Clamps stays in the roadmap and names them", async () => {
+  test.setTimeout(180_000);
+  let harness: ElectronTestHarness | undefined;
+  try {
+    harness = await launchElectronTestHarness("wfh-mastery-roadmap-clamps-");
+    const { app, page } = harness;
+    await evaluateInMain(
+      app,
+      ({ ipcMain }, payload) => {
+        ipcMain.removeHandler(payload.channel);
+        ipcMain.handle(payload.channel, () => payload.data);
+      },
+      { channel: DB_GET_MASTERY, data: clampsShort },
+    );
+    // The stub keeps the check on the renderer's catalog lookup, not on whichever
+    // item database the sandbox happened to download.
+    await evaluateInMain(
+      app,
+      ({ ipcMain }, payload) => {
+        ipcMain.removeHandler(payload.channel);
+        ipcMain.handle(payload.channel, () => payload.data);
+      },
+      {
+        channel: DB_GET_ITEM_DATABASE,
+        data: { [PATHOS_CLAMP]: { name: "Pathos Clamp", category: "Resource", type: "" } },
+      },
+    );
+    await page.reload();
+    await setLayoutViewport(page, 1440, 1100);
+    await openView(page, "mastery");
+    await page.locator('[data-tour-tab="roadmap"]').first().click();
+
+    const needs = page.locator('[data-roadmap-resources="true"]');
+    await expect(needs).toHaveCount(1, { timeout: 30_000 });
+    await expect(needs).toHaveText("Also needs 6× Pathos Clamp");
+    const card = page.locator("button", { has: needs });
+    await expect(card).toContainText("Kullervo");
+    await expect(card).toContainText("Short on resources");
+
+    await card.screenshot({ path: test.info().outputPath("roadmap-clamps-short.png") });
   } finally {
     await closeElectronTestHarness(harness);
   }

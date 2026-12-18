@@ -240,6 +240,9 @@ let wfcdPartsByParent = new Map<string, Set<string>>();
 let baseVaulted = new Map<ItemEntry, boolean>();
 /** Entries the last relic pass changed. */
 let relicVaultTouched = new Set<ItemEntry>();
+// Entries made from a parent's component list, which copy the parent's category and
+// type. A standalone WFCD row for the same uniqueName replaces both.
+let parentSynthesizedComponents = new Set<ItemEntry>();
 
 function loadDict(): Readonly<Record<string, string>> {
   let failure = "file missing";
@@ -518,6 +521,7 @@ function loadWfcdItems(): number {
 
             if (!existingComponent) {
               itemsByUniqueName[comp.uniqueName] = componentEntry;
+              parentSynthesizedComponents.add(componentEntry);
               wfcdComponentNewCount++;
             } else {
               if (
@@ -661,6 +665,12 @@ function loadWfcdItems(): number {
         }
         if (!existing.type && item.type) {
           existing.type = item.type;
+        }
+        // Items sort by name, so a parent can be processed before its resource; the
+        // stand-in then carries the parent's category and a "... Part" type.
+        if (parentSynthesizedComponents.delete(existing)) {
+          existing.category = wfcdEntry.category;
+          if (item.type) existing.type = item.type;
         }
         if (!existing.description && item.description) {
           existing.description = item.description;
@@ -1122,6 +1132,7 @@ export function buildDatabase(): void {
   wfcdPartsByParent = new Map();
   baseVaulted = new Map();
   relicVaultTouched = new Set();
+  parentSynthesizedComponents = new Set();
 
   const pepCount = loadPublicExportPlus();
   buildRecipeIndex();
