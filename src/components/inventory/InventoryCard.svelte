@@ -161,8 +161,12 @@
       {$tr("common.details")}
     </button>
   {/if}
-  <div class="item-img-wrap" class:opacity-40={unowned} class:grayscale={unowned}>
-    <ItemImage {...inventoryCardImage(item)} />
+  <div class="item-img-wrap">
+    <!-- Only the picture fades for an unowned item; the badges and labels on it keep their colours. -->
+    <ItemImage
+      {...inventoryCardImage(item)}
+      cls={unowned ? "item-img opacity-40 grayscale" : "item-img"}
+    />
     {#if ($showVaultedBadges && item.vaulted) || ($showMasteredBadges && marks.mastered) || ($showOwnedParentBadges && marks.crafted) || ($showFoundryReadyBadges && marks.foundry)}
       <span class="item-mark-row">
         {#if $showVaultedBadges && item.vaulted}<span class="vault-badge">V</span>{/if}
@@ -211,7 +215,7 @@
       >
     {:else if unowned}
       <span
-        class="absolute right-2 bottom-1.5 font-display text-sm font-bold text-text-muted drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
+        class="absolute right-2 bottom-1.5 font-display text-sm font-bold text-text-secondary drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
         data-card-missing
         >{$tr(item.inventoryGroup === "mods" ? "mods.ownership.missing" : "mastery.notOwned")}</span
       >

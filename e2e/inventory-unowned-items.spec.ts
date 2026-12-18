@@ -67,9 +67,16 @@ test.describe("Inventory unowned items", () => {
       await expect(prime.locator("[data-card-missing]")).toHaveText("Not owned", {
         timeout: 15_000,
       });
-      await expect(prime.locator(".item-img-wrap")).toHaveClass(/\bgrayscale\b/);
+      // Only the picture fades; the badges and the label keep their colours.
+      await expect(prime.locator(".item-img-wrap > :first-child")).toHaveClass(/\bgrayscale\b/);
+      await expect(prime.locator(".item-img-wrap")).not.toHaveClass(/\b(grayscale|opacity-40)\b/);
+      await expect(prime.locator("[data-card-missing]")).toHaveCSS("opacity", "1");
       await expect(prime.locator(".item-img-wrap")).not.toContainText(/x\d+/);
       await expect(page.locator(`[data-inventory-card="${ASH}"]`)).toContainText("x1");
+      await prime.screenshot({
+        path: test.info().outputPath("unowned-card.png"),
+        animations: "disabled",
+      });
 
       await test.step("Open and close unowned Ash Prime details", async () => {
         await prime.click();
