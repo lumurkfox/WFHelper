@@ -987,8 +987,8 @@ describe("worldStateParser Fornax bounties", () => {
         ["TauFornaxJunkyard", true, 4],
         ["TauFornaxCasino", undefined, 4],
       ]);
-      // The bundled region table has no Tau nodes, so rows read the node id.
-      expect(parsed.bounties[0]!.jobs[0]!.type).toBe("TauNode122");
+      // The bundled region table has no Tau nodes, so rows read the node's mission.
+      expect(parsed.bounties[0]!.jobs[0]!.type).toBe("Spy");
     } finally {
       vi.useRealTimers();
     }

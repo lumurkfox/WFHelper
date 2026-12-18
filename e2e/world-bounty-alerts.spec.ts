@@ -209,22 +209,22 @@ function buildFornaxWorld(now: number): WorldState {
         jobs: [
           job(
             "Spy",
-            "TauNode122",
+            "TauNode123",
             "TauCasinoUseSlotMachineEasyChallenge",
             "Casino Use Slot Machine",
             0,
           ),
           job(
-            "TauNode125",
-            "TauNode125",
+            "Racket",
+            "TauNode121",
             "TauKillBlackRainEnemiesChallenge",
             "Kill Black Rain Enemies",
             1,
           ),
-          job("TauNode113", "TauNode113", "TauKillEximusHardChallenge", "Kill Eximus", 2),
+          job("Void Cascade", "TauNode105", "TauKillEximusHardChallenge", "Kill Eximus", 2),
           job(
-            "Racket",
-            "TauNode120",
+            "Assassination",
+            "TauNode103",
             "TauKillWithSlotMachineWeaponVeryHardChallenge",
             "Kill With Slot Machine Weapon",
             3,
@@ -235,7 +235,7 @@ function buildFornaxWorld(now: number): WorldState {
         syndicate: "Fornax Docks",
         syndicateKey: "TauFornaxDocks",
         expiry,
-        jobs: [job("Spy", "TauNode125", "TauKillEximusChallenge", "Kill Eximus", 1)],
+        jobs: [job("Spy", "TauNode122", "TauKillEximusChallenge", "Kill Eximus", 1)],
       },
     ],
   };
@@ -281,9 +281,10 @@ test("the Junkyard board says it is predicted and can be watched", async () => {
     // The Docks board is open too, so count only the Junkyard rows.
     const rows = header.locator("xpath=..").locator("[data-bounty-row]");
     await expect(rows).toHaveCount(4);
-    // A node DE has not named yet keeps its id rather than a mangled title.
+    // The row names the mission the node runs, not the raw node id.
     const eximus = rows.filter({ hasText: "Kill Eximus" });
-    await expect(eximus).toContainText("TauNode113");
+    await expect(eximus).toContainText("Void Cascade");
+    await expect(eximus).not.toContainText("TauNode");
     await expect(eximus).toContainText("75-80");
     const bell = eximus.locator("[data-bounty-bell]");
     await bell.click();
@@ -297,7 +298,8 @@ test("the Junkyard board says it is predicted and can be watched", async () => {
     await openView(page, "settings");
     const list = page.locator("[data-bounty-alerts]");
     await expect(list).toContainText("Fornax Junkyard");
-    await expect(list).toContainText("TauNode113");
+    await expect(list).toContainText("Void Cascade");
+    await expect(list).not.toContainText("TauNode");
     await expect(list).toContainText("Kill Eximus");
     await expect(list.locator("[data-bounty-predicted]")).toHaveAttribute(
       "title",

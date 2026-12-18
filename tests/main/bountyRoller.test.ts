@@ -156,17 +156,44 @@ describe("parseFornaxBounties", () => {
     }
   });
 
-  it("names nodes through the caller and falls back to readable challenge text", () => {
+  it("names nodes through the caller, else by mission, and falls back to readable challenge text", () => {
     const named = parseFornaxBounties(rotation.syndicateMissions, DURING, {
-      nodeName: (nodeId) => (nodeId === "TauNode124" ? "Survival" : nodeId),
+      nodeName: (nodeId) => (nodeId === "TauNode124" ? "Überleben" : nodeId),
     }) as FornaxBoard[];
     const casino = named.find((b) => b.syndicateKey === "TauFornaxCasino")!;
     expect(casino.jobs.map((job) => [job.type, job.challengeDesc])).toEqual([
-      ["TauNode104", "Cascade Below Half"],
-      ["TauNode112", "Fast Complete"],
-      ["TauNode102", "Assassination Fast Complete"],
-      ["Survival", "Kill Eximus"],
+      ["Void Cascade", "Cascade Below Half"],
+      ["Mayhem", "Fast Complete"],
+      ["Assassination", "Assassination Fast Complete"],
+      ["Überleben", "Kill Eximus"],
     ]);
+  });
+
+  // Discord report, 2026-12-18: the game's Manifold 90-BF board read Mayhem, Spy,
+  // Survival, Racket; the app showed TauNode113 and TauNode125 because DE's
+  // region export names only the six fissure nodes. Seed 81363 is the rotation
+  // of the tester's Junkyard screenshot.
+  it("titles every hub node by its mission when the region export has no name", () => {
+    const at = (ms: number) => ({ $date: { $numberLong: String(ms) } });
+    const boards = parseFornaxBounties(
+      [
+        {
+          Tag: "TauFornaxSyndicate",
+          Seed: 81363,
+          Activation: at(Date.UTC(2026, 11, 18, 3, 2)),
+          Expiry: at(Date.UTC(2026, 11, 18, 5, 32)),
+        },
+      ],
+      Date.UTC(2026, 11, 18, 3, 10),
+      idText,
+    ) as FornaxBoard[];
+    const titles = (key: string) =>
+      boards.find((b) => b.syndicateKey === key)!.jobs.map((job) => job.type);
+    expect(titles("TauFornaxDocks")).toEqual(["Mayhem", "Spy", "Racket", "Survival"]);
+    expect(titles("TauFornaxJunkyard")).toEqual(["Racket", "Spy", "Void Cascade", "Assassination"]);
+    for (const board of boards) {
+      for (const job of board.jobs) expect(job.type).not.toMatch(/^TauNode/);
+    }
   });
 
   it("prefers DE's challenge text when the game data has it", () => {

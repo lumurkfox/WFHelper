@@ -5,7 +5,11 @@
 
 import manifests from "../src/data/tauFornaxJobManifests.json";
 import { rollChallengeBounties, type JobManifest } from "./bountyRoller";
-import { FORNAX_BOUNTY_BOARDS, type FornaxHub } from "../config/shared/bountyAlerts";
+import {
+  FORNAX_BOUNTY_BOARDS,
+  fornaxNodeMission,
+  type FornaxHub,
+} from "../config/shared/bountyAlerts";
 
 /** The 4 levelled jobs per hub, trimmed from DE's manifests
  *  /Lotus/Types/TauFornax/Jobs/Tau{Docks,Junkyard,Casino}JobManifest as
@@ -23,6 +27,14 @@ const FORNAX_LEVEL_TIERS: ReadonlyArray<[number, number]> = [
   [75, 80],
   [85, 90],
 ];
+
+/** The board title for a node: the region name when DE has one (it may be
+ *  localised), else the node's mission, else the id. */
+function fornaxNodeTitle(nodeId: string, text: FornaxBountyText): string {
+  const named = text.nodeName(nodeId);
+  if (named && named !== nodeId) return named;
+  return fornaxNodeMission(nodeId) ?? nodeId;
+}
 
 const DIFFICULTY_TAIL = /(VeryHard|Hard|Easy|Normal)?(Challenge)?$/;
 
@@ -86,7 +98,7 @@ export function parseFornaxBounties(
     const jobs = rollChallengeBounties(manifest, seed).map((rolled, index) => {
       const info = text.challengeText?.(rolled.challenge) ?? null;
       return {
-        type: text.nodeName(rolled.node),
+        type: fornaxNodeTitle(rolled.node, text),
         node: rolled.node,
         enemyLevels: FORNAX_LEVEL_TIERS[index] ?? [0, 0],
         tierIndex: index,

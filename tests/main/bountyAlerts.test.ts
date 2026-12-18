@@ -287,6 +287,31 @@ describe("normaliseBountyAlerts", () => {
     expect(rules[1]?.id).toBeTruthy();
     expect(normaliseBountyAlerts("nope")).toEqual([]);
   });
+
+  it("renames a saved Fornax node id to its mission and leaves other labels alone", () => {
+    const rules = normaliseBountyAlerts([
+      {
+        id: "a",
+        syndicateKey: "TauFornaxJunkyard",
+        jobKey: "challenge:A",
+        missionType: "TauNode103",
+      },
+      { id: "b", syndicateKey: "TauFornaxDocks", jobKey: "challenge:B", missionType: "Spy" },
+      { id: "c", syndicateKey: "HexSyndicate", jobKey: "challenge:C", missionType: "TauNode999" },
+      { id: "d", syndicateKey: "HexSyndicate", jobKey: "challenge:D", missionType: "constructor" },
+    ]);
+    expect(rules.map((r) => r.missionType)).toEqual([
+      "Assassination",
+      "Spy",
+      "TauNode999",
+      "constructor",
+    ]);
+    expect(rules[0]).toMatchObject({
+      id: "a",
+      syndicateKey: "TauFornaxJunkyard",
+      jobKey: "challenge:A",
+    });
+  });
 });
 
 describe("bell toggling", () => {

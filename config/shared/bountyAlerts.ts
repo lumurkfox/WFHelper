@@ -67,6 +67,38 @@ const SYNDICATE_TAGS: Record<string, string> = {
   ...Object.fromEntries(FORNAX_BOUNTY_BOARDS.map((board) => [board.name, board.syndicateKey])),
 };
 
+/** The mission each Fornax hub node runs, as the in-game board titles its
+ *  bounties. DE's region export names only the six fissure nodes, so the
+ *  others would show their raw id. Hub and mission per the wiki's Fornax node
+ *  list; the manifests' node-only challenges agree (TauNode103's only one is
+ *  Assassination Fast Complete, TauNode113 has Mayhem High Value Destructibles).
+ *  A Discord tester saw Mayhem, Spy, Survival, Racket on the Docks board and
+ *  Assassination, Spy, Racket, Void Cascade on the Junkyard board. */
+const FORNAX_NODE_MISSIONS: Readonly<Record<string, string>> = {
+  // Manifold 90-BF (Docks)
+  TauNode113: "Mayhem",
+  TauNode120: "Racket",
+  TauNode122: "Spy",
+  TauNode125: "Survival",
+  // Elder Rustgarden (Junkyard)
+  TauNode103: "Assassination",
+  TauNode105: "Void Cascade",
+  TauNode121: "Racket",
+  TauNode123: "Spy",
+  // Lastbloom Lounge (Casino)
+  TauNode102: "Assassination",
+  TauNode104: "Void Cascade",
+  TauNode112: "Mayhem",
+  TauNode124: "Survival",
+};
+
+/** The mission a Fornax hub node runs, or undefined for any other id. */
+export function fornaxNodeMission(nodeId: string): string | undefined {
+  return Object.prototype.hasOwnProperty.call(FORNAX_NODE_MISSIONS, nodeId)
+    ? FORNAX_NODE_MISSIONS[nodeId]
+    : undefined;
+}
+
 /** Boards the app rolls itself that have not matched the game yet. */
 export function isPredictedBountyBoard(syndicateKey: string): boolean {
   const tag = canonicalSyndicateKey(syndicateKey);
@@ -265,6 +297,12 @@ export function applyBountyAlertChange(
   ];
 }
 
+/** Watches saved before Fornax nodes had mission names kept the raw node id
+ *  (TauNode103) as their label; an exact match becomes the mission name. */
+function savedMissionType(saved: string): string {
+  return fornaxNodeMission(saved) ?? (saved || "Bounty");
+}
+
 /** Saved rules are user data from disk: keep the well-formed ones, one per bounty. */
 export function normaliseBountyAlerts(value: unknown): BountyAlert[] {
   if (!Array.isArray(value)) return [];
@@ -287,7 +325,7 @@ export function normaliseBountyAlerts(value: unknown): BountyAlert[] {
       id: text(r.id) || Math.random().toString(36).slice(2, 10),
       syndicateKey,
       jobKey,
-      missionType: text(r.missionType) || "Bounty",
+      missionType: savedMissionType(text(r.missionType)),
       ...(challengeDesc ? { challengeDesc } : {}),
       ...(challengeName ? { challengeName } : {}),
       ...(jobType ? { jobType } : {}),
