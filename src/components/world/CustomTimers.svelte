@@ -19,6 +19,8 @@
     restoreToggleOnFailure,
     scheduleSummary,
     testNotSentKey,
+    timerStoreWarningKey,
+    timersMuted,
     timersSectionView,
     timerToForm,
     weekdayOptions,
@@ -68,13 +70,8 @@
   );
   const full = $derived(timers.length >= MAX_CUSTOM_TIMERS);
   const weekdays = $derived(weekdayOptions($locale));
-  // Unknown (a popout that cannot read routing) shows no warning rather than a wrong one.
-  const muted = $derived.by(() => {
-    if (!channels) return false;
-    const route = channels.sources.customTimers;
-    if (route.native) return false;
-    return !(route.webhook && Object.values(channels.webhooks).some((w) => w.configured));
-  });
+  const muted = $derived(timersMuted(channels));
+  const storeWarning = $derived(timerStoreWarningKey(store));
   const rows = $derived(
     timers.map((timer) => {
       const next = nextTimerFireMs(timer.schedule, nowMs);
@@ -225,10 +222,8 @@
         <p class="timers-warning" data-timers-muted>{$tr("customTimers.muted")}</p>
       {/if}
 
-      {#if store === "recovered"}
-        <p class="timers-warning" data-timers-recovered>{$tr("customTimers.storeRecovered")}</p>
-      {:else if locked}
-        <p class="timers-warning" data-timers-locked>{$tr("customTimers.storeLocked")}</p>
+      {#if storeWarning}
+        <p class="timers-warning" data-timers-store={store}>{$tr(storeWarning)}</p>
       {/if}
 
       {#if view.showEmpty}

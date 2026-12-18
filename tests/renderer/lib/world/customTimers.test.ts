@@ -11,11 +11,16 @@ import {
   restoreToggleOnFailure,
   scheduleSummary,
   testNotSentKey,
+  timerStoreWarningKey,
+  timersMuted,
   timersSectionView,
   timerToForm,
   toLocalInput,
+  upcomingTimers,
   weekdayOptions,
 } from "../../../../src/lib/world/customTimers.js";
+import type { CustomTimer } from "../../../../config/shared/customTimers.js";
+import type { NotificationChannelState } from "../../../../config/shared/notifications.js";
 import type { Translator } from "../../../../src/lib/i18n.js";
 
 const t: Translator = (key, params) =>
@@ -359,5 +364,87 @@ describe("save payload for the IPC bridge", () => {
     expect(() => structuredClone(base)).not.toThrow();
     expect(base).not.toBe(proxied.source);
     expect(base?.schedule).not.toBe(proxied.source?.schedule);
+  });
+});
+
+describe("upcomingTimers", () => {
+  const HOUR = 3_600_000;
+  const timer = (id: string, enabled: boolean, anchorMs: number): CustomTimer => ({
+    id,
+    name: id,
+    notes: "",
+    enabled,
+    schedule: { kind: "interval", hours: 24, anchorMs },
+  });
+
+  it("lists switched-on timers soonest first with the time left", () => {
+    const rows = upcomingTimers(
+      [
+        timer("late", true, NOW + 5 * HOUR),
+        timer("off", false, NOW + HOUR),
+        timer("soon", true, NOW + 2 * HOUR),
+      ],
+      NOW,
+    );
+    expect(rows.map((row) => row.timer.id)).toEqual(["soon", "late"]);
+    expect(rows[0]).toMatchObject({ next: NOW + 2 * HOUR, left: 2 * HOUR });
+  });
+
+  it("moves a timer that just rang on to its next ring", () => {
+    const [row] = upcomingTimers([timer("rang", true, NOW - HOUR)], NOW);
+    expect(row?.left).toBe(23 * HOUR);
+  });
+});
+
+describe("timersMuted", () => {
+  function channels(
+    route: { native: boolean; webhook: boolean },
+    discordConfigured = false,
+  ): NotificationChannelState {
+    const status = (configured: boolean) => ({ configured, masked: "" });
+    const toggles = { native: true, webhook: false };
+    return {
+      webhooks: { discord: status(discordConfigured), generic: status(false) },
+      sources: {
+        worldState: toggles,
+        arbiSchedule: toggles,
+        whisper: toggles,
+        tradeToast: toggles,
+        marketAlerts: toggles,
+        test: toggles,
+        inventorySelections: toggles,
+        customTimers: route,
+      },
+      nativeOnlyWhileGameRunning: false,
+      discordPingUserId: "",
+    };
+  }
+
+  it("is quiet while routing is unknown, so no wrong warning shows", () => {
+    expect(timersMuted(null)).toBe(false);
+  });
+
+  it("is quiet while desktop notifications are on", () => {
+    expect(timersMuted(channels({ native: true, webhook: false }))).toBe(false);
+  });
+
+  it("is muted when neither desktop nor a webhook is on", () => {
+    expect(timersMuted(channels({ native: false, webhook: false }))).toBe(true);
+  });
+
+  it("needs a configured webhook behind the webhook toggle", () => {
+    expect(timersMuted(channels({ native: false, webhook: true }, false))).toBe(true);
+    expect(timersMuted(channels({ native: false, webhook: true }, true))).toBe(false);
+  });
+});
+
+describe("timerStoreWarningKey", () => {
+  it("has no warning for a file that was read cleanly", () => {
+    expect(timerStoreWarningKey("ok")).toBeNull();
+  });
+
+  it("names a recovered file and a locked one differently", () => {
+    expect(timerStoreWarningKey("recovered")).toBe("customTimers.storeRecovered");
+    expect(timerStoreWarningKey("locked")).toBe("customTimers.storeLocked");
   });
 });

@@ -45,3 +45,12 @@ export function setSyndicateGoal(tag: string, targetLevel: number | null): void 
 export function clearSyndicateGoals(): void {
   syndicateGoals.set({});
 }
+
+// Popout windows share this storage but hold their own copy of the store, so a
+// goal set in one is read here without writing it back.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key !== STORAGE_KEY && event.key !== null) return;
+    store.set(load());
+  });
+}

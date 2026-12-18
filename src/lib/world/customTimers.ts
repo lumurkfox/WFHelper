@@ -1,10 +1,13 @@
-import type {
-  CustomTimerBase,
-  CustomTimerStoreState,
-  CustomTimerDraft,
-  TestCustomTimerResult,
-  TimerSchedule,
+import {
+  nextTimerFireMs,
+  type CustomTimer,
+  type CustomTimerBase,
+  type CustomTimerStoreState,
+  type CustomTimerDraft,
+  type TestCustomTimerResult,
+  type TimerSchedule,
 } from "../../../config/shared/customTimers.js";
+import type { NotificationChannelState } from "../../../config/shared/notifications.js";
 import type { MessageKey, Translator } from "../i18n.js";
 
 /** A Forma takes 23 hours in the Foundry (the recipe's buildTime is 82800 s). */
@@ -163,6 +166,22 @@ export function recallOpenTimerForm(): TimerForm | null {
   return openForm ? cloneTimerForm(openForm) : null;
 }
 
+/** True when custom timers reach neither a desktop notification nor a configured
+ *  webhook. Unknown routing (a window that could not read it) is not muted, so no
+ *  warning beats a wrong one. */
+export function timersMuted(channels: NotificationChannelState | null): boolean {
+  if (!channels) return false;
+  const route = channels.sources.customTimers;
+  if (route.native) return false;
+  return !(route.webhook && Object.values(channels.webhooks).some((w) => w.configured));
+}
+
+/** The warning for a timer file that was not read cleanly, or null when it was. */
+export function timerStoreWarningKey(store: CustomTimerStoreState): MessageKey | null {
+  if (store === "ok") return null;
+  return store === "recovered" ? "customTimers.storeRecovered" : "customTimers.storeLocked";
+}
+
 /** What the section shows around its list, given how the first read went. A
  *  failed read leaves an empty list that is not the player's real one, so the
  *  first-run help and every way to add a timer wait until a read works. */
@@ -314,4 +333,18 @@ export function onWindowRegainsFocus(
     win.removeEventListener("focus", onFocus);
     doc.removeEventListener("visibilitychange", onVisible);
   };
+}
+
+/** Switched-on timers, soonest ring first; ties keep the player's own order. */
+export function upcomingTimers(
+  timers: readonly CustomTimer[],
+  nowMs: number,
+): Array<{ timer: CustomTimer; next: number; left: number }> {
+  return timers
+    .filter((timer) => timer.enabled)
+    .map((timer) => {
+      const next = nextTimerFireMs(timer.schedule, nowMs);
+      return { timer, next, left: next - nowMs };
+    })
+    .sort((a, b) => a.next - b.next);
 }

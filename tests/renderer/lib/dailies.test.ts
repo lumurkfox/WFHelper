@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { en } from "../../../src/i18n/en.js";
+import { nextDailyResetUtc } from "../../../src/lib/format.js";
 import {
   BUILTIN_TASKS,
   addCustomTask,
@@ -18,6 +19,7 @@ import {
   trackerGroup,
   trackerList,
   trackerPeriodKey,
+  trackerSummary,
   type TrackerExpiries,
   type TrackerState,
 } from "../../../src/lib/world/dailies.js";
@@ -334,5 +336,77 @@ describe("persistence", () => {
     });
 
     expect(loadTracker().seq).toBe(1);
+  });
+});
+
+describe("trackerSummary", () => {
+  const now = new Date(NOW);
+  const dailyKey = trackerPeriodKey("daily", now, NO_EXPIRIES) ?? "";
+  const weeklyKey = trackerPeriodKey("weekly", now, NO_EXPIRIES) ?? "";
+  const dailies = BUILTIN_TASKS.filter((task) => trackerGroup(task.period, task.group) === "daily");
+  const weeklies = BUILTIN_TASKS.filter(
+    (task) => trackerGroup(task.period, task.group) === "weekly",
+  );
+
+  it("counts the Daily and Weekly groups and lists what is left, dailies first", () => {
+    let state = setTrackerCount(emptyState(), "kahl", weeklyKey, 1);
+    state = setTrackerCount(state, "spIncursions", dailyKey, 2);
+    const summary = trackerSummary(state, { simaris: { count: 1 } }, now, NO_EXPIRIES);
+
+    expect(summary.total).toEqual({ daily: dailies.length, weekly: weeklies.length });
+    expect(summary.done).toEqual({ daily: 1, weekly: 1 });
+    const ids = summary.pending.map((task) => task.id);
+    expect(ids).not.toContain("kahl");
+    expect(ids).not.toContain("simaris");
+    expect(summary.pending.find((task) => task.id === "spIncursions")).toMatchObject({
+      count: 2,
+      target: 5,
+      group: "daily",
+    });
+    const firstWeekly = summary.pending.findIndex((task) => task.group === "weekly");
+    expect(summary.pending.slice(firstWeekly).every((task) => task.group === "weekly")).toBe(true);
+  });
+
+  it("leaves out hidden tasks and other groups, and keeps custom labels", () => {
+    let state = toggleTrackerHidden(emptyState(), "sortie");
+    state = addCustomTask(state, "Loid Voca", "weekly");
+    const summary = trackerSummary(state, {}, now, NO_EXPIRIES);
+    const ids = summary.pending.map((task) => task.id);
+
+    expect(ids).not.toContain("sortie");
+    expect(ids).not.toContain("palladino");
+    expect(ids).not.toContain("baro");
+    expect(summary.total.weekly).toBe(weeklies.length + 1);
+    expect(summary.pending[summary.pending.length - 1]).toMatchObject({
+      label: "Loid Voca",
+      group: "weekly",
+    });
+  });
+
+  it("carries a pending task's own expiry when it ends before the group reset", () => {
+    const sortieEnds = "2026-08-24T18:00:00.000Z";
+    const live: Record<string, string> = {
+      sortie: sortieEnds,
+      // Same instant as the daily reset, so the group countdown already says it.
+      simaris: nextDailyResetUtc(now).toISOString(),
+      kahl: "not a date",
+    };
+    const summary = trackerSummary(emptyState(), {}, now, NO_EXPIRIES, (id) => live[id]);
+    const byId = (id: string) => summary.pending.find((task) => task.id === id);
+
+    expect(byId("sortie")?.expiry).toBe(sortieEnds);
+    expect(byId("simaris")).not.toHaveProperty("expiry");
+    expect(byId("kahl")).not.toHaveProperty("expiry");
+    expect(byId("dailyFocus")).not.toHaveProperty("expiry");
+    expect(trackerSummary(emptyState(), {}, now, NO_EXPIRIES).pending[0]).not.toHaveProperty(
+      "expiry",
+    );
+  });
+
+  it("drops yesterday's ticks after the daily reset", () => {
+    const state = setTrackerCount(emptyState(), "dailyFocus", dailyKey, 1);
+    const later = new Date(NOW + 86_400_000);
+    expect(trackerSummary(state, {}, now, NO_EXPIRIES).done.daily).toBe(1);
+    expect(trackerSummary(state, {}, later, NO_EXPIRIES).done.daily).toBe(0);
   });
 });

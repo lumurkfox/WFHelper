@@ -38,6 +38,8 @@ describe("widget frame overflow footer", () => {
       .sort();
     expect(withOverflow).toEqual([
       "BaroWidget.svelte",
+      "CustomTimersWidget.svelte",
+      "DailiesWidget.svelte",
       "FissuresWidget.svelte",
       "FoundryReadyWidget.svelte",
     ]);

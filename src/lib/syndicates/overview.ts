@@ -65,7 +65,7 @@ interface DailyPool {
 }
 
 // Same snapshot boundary as dailiesAuto. Pass the inventoryModifiedAt store value.
-function writtenToday(nowMs: number, mtime?: number | null): boolean {
+export function writtenToday(nowMs: number, mtime?: number | null): boolean {
   return mtime != null && mtime >= nextDailyResetUtc(new Date(nowMs)).getTime() - DAY_MS;
 }
 

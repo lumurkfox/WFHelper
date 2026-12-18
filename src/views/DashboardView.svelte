@@ -13,7 +13,9 @@
   import EditLayoutBar from "../components/layout/EditLayoutBar.svelte";
   import LayoutGrid from "../components/layout/LayoutGrid.svelte";
   import BaroWidget from "../components/widgets/BaroWidget.svelte";
+  import CustomTimersWidget from "../components/widgets/CustomTimersWidget.svelte";
   import CyclesWidget from "../components/widgets/CyclesWidget.svelte";
+  import DailiesWidget from "../components/widgets/DailiesWidget.svelte";
   import FissuresWidget from "../components/widgets/FissuresWidget.svelte";
   import FoundryReadyWidget from "../components/widgets/FoundryReadyWidget.svelte";
   import GoalsWidget from "../components/widgets/GoalsWidget.svelte";
@@ -48,6 +50,10 @@
         <CyclesWidget nowMs={$nowClock} nowCoarseMs={$coarseClock} />
       {:else if sectionId === "dashboard.fissures"}
         <FissuresWidget nowMs={$nowClock} nowCoarseMs={$coarseClock} />
+      {:else if sectionId === "dashboard.dailies"}
+        <DailiesWidget nowMs={$nowClock} nowCoarseMs={$coarseClock} />
+      {:else if sectionId === "dashboard.customTimers"}
+        <CustomTimersWidget nowMs={$nowClock} />
       {:else if sectionId === "dashboard.foundryReady"}
         <FoundryReadyWidget nowCoarseMs={$coarseClock} />
       {:else if sectionId === "dashboard.marketAlerts"}

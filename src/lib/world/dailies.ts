@@ -442,6 +442,77 @@ export function trackerCount(
   return expiryMs !== null && expiryMs <= nowMs ? 0 : entry.count;
 }
 
+/** Ticks for this period, never below what the inventory sync already proves. */
+export function taskCount(
+  state: TrackerState,
+  id: string,
+  periodKey: string | null,
+  nowMs: number,
+  autoCount = 0,
+): number {
+  return Math.max(trackerCount(state, id, periodKey, nowMs), autoCount);
+}
+
+type SummaryGroup = "daily" | "weekly";
+
+interface PendingTask {
+  id: string;
+  label?: string;
+  labelKey?: MessageKey;
+  group: SummaryGroup;
+  count: number;
+  target: number;
+  /** The task's own expiry, only when it ends before or after its group's reset. */
+  expiry?: string;
+}
+
+interface TrackerSummary {
+  done: Record<SummaryGroup, number>;
+  total: Record<SummaryGroup, number>;
+  /** Unfinished, unhidden daily tasks, then weekly ones, in tracker order. */
+  pending: PendingTask[];
+}
+
+/** The Daily and Weekly groups as the tracker counts them, for the dashboard. */
+export function trackerSummary(
+  state: TrackerState,
+  auto: Readonly<Record<string, { count: number }>>,
+  now: Date,
+  expiries: TrackerExpiries,
+  liveExpiry: (id: string) => string | null | undefined = () => null,
+): TrackerSummary {
+  const resets = {
+    daily: nextDailyResetUtc(now).getTime(),
+    weekly: nextWeeklyResetUtc(now).getTime(),
+  };
+  const summary: TrackerSummary = {
+    done: { daily: 0, weekly: 0 },
+    total: { daily: 0, weekly: 0 },
+    pending: [],
+  };
+  for (const task of trackerList(state)) {
+    const group = trackerGroup(task.period, task.group);
+    if ((group !== "daily" && group !== "weekly") || state.hidden.includes(task.id)) continue;
+    const periodKey = trackerPeriodKey(task.period, now, expiries);
+    const count = taskCount(state, task.id, periodKey, now.getTime(), auto[task.id]?.count);
+    summary.total[group] += 1;
+    if (count >= task.target) summary.done[group] += 1;
+    else {
+      const expiry = task.label ? null : liveExpiry(task.id);
+      const ms = expiry ? Date.parse(expiry) : Number.NaN;
+      const own = expiry && Number.isFinite(ms) && ms !== resets[group] ? { expiry } : {};
+      summary.pending.push({ ...pick(task), group, count, target: task.target, ...own });
+    }
+  }
+  summary.pending.sort((a, b) => Number(a.group === "weekly") - Number(b.group === "weekly"));
+  return summary;
+}
+
+function pick(task: TrackerDef): Pick<PendingTask, "id" | "label" | "labelKey"> {
+  if (task.label) return { id: task.id, label: task.label };
+  return task.labelKey ? { id: task.id, labelKey: task.labelKey } : { id: task.id };
+}
+
 export function setTrackerCount(
   state: TrackerState,
   id: string,

@@ -36,6 +36,20 @@ export const DASHBOARD_WIDGETS: readonly WidgetDescriptor[] = [
     canPopout: true,
   },
   {
+    id: "widget.dailies",
+    labelKey: "dailies.tab",
+    defaultSpan: 1,
+    allowedSpans: SPAN_ORDER,
+    settings: { limit: "number" },
+  },
+  {
+    id: "widget.customTimers",
+    labelKey: "customTimers.title",
+    defaultSpan: 1,
+    allowedSpans: SPAN_ORDER,
+    settings: { limit: "number" },
+  },
+  {
     id: "widget.foundryReady",
     labelKey: "dashboard.foundryReady",
     defaultSpan: 1,
@@ -98,6 +112,8 @@ export const DASHBOARD_WIDGETS: readonly WidgetDescriptor[] = [
 export const WIDGET_HOME_VIEWS: Readonly<Record<string, SidebarViewName>> = {
   "widget.cycles": "world",
   "widget.fissures": "world",
+  "widget.dailies": "world",
+  "widget.customTimers": "world",
   "widget.foundryReady": "foundry",
   "widget.marketAlerts": "market",
   "widget.goals": "mastery",
@@ -108,8 +124,17 @@ export const WIDGET_HOME_VIEWS: Readonly<Record<string, SidebarViewName>> = {
   "widget.recentRuns": "arbi",
 };
 
+/** Sub-tab a widget's home view should open on, as the storage entry that view
+    reads its last sub-tab from when it mounts. */
+export const WIDGET_HOME_TABS: Readonly<Record<string, { key: string; value: string }>> = {
+  "widget.dailies": { key: "world-tab", value: "dailies" },
+  "widget.customTimers": { key: "world-tab", value: "dailies" },
+};
+
 // Joins a dashboard layout saved before it existed as hidden, so that layout
 // stays as the user left it; a dashboard without a saved layout shows it.
+// widget.dailies and widget.customTimers are left out on purpose: players said
+// dailies and timers were too hard to find, so they appear in saved layouts too.
 const HIDDEN_IN_SAVED_LAYOUTS: ReadonlySet<string> = new Set(["widget.lastMission"]);
 
 export const WIDGET_SETTING_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   DASHBOARD_WIDGETS,
+  WIDGET_HOME_TABS,
   WIDGET_HOME_VIEWS,
   WIDGET_SETTING_DEFAULTS,
   WIDGET_SETTING_LABEL_KEYS,
@@ -40,6 +41,14 @@ describe("dashboard widget registry", () => {
       expect(widget.labelKey, `${widget.id} has no label key`).toBeTruthy();
       expect(WIDGET_HOME_VIEWS[widget.id], `${widget.id} has no home view`).toBeTruthy();
     }
+  });
+
+  it("opens the dailies and timer widgets on the World tab's Dailies/Weeklies page", () => {
+    for (const id of ["widget.dailies", "widget.customTimers"]) {
+      expect(WIDGET_HOME_VIEWS[id]).toBe("world");
+      expect(WIDGET_HOME_TABS[id]).toEqual({ key: "world-tab", value: "dailies" });
+    }
+    for (const id of Object.keys(WIDGET_HOME_TABS)) expect(widgetById(id)).not.toBeNull();
   });
 
   it("includes the default span in allowedSpans", () => {

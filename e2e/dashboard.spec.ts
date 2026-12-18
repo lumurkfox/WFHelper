@@ -33,6 +33,8 @@ function fissureWorld(now: number): WorldState {
 const WIDGET_IDS = [
   "widget.cycles",
   "widget.fissures",
+  "widget.dailies",
+  "widget.customTimers",
   "widget.foundryReady",
   "widget.marketAlerts",
   "widget.goals",

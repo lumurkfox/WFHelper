@@ -6,7 +6,9 @@
   import { viewAccentStyle } from "../../lib/theme/derive.js";
   import { effectiveViewAccent } from "../../lib/theme/viewOverrides.js";
   import { VIEW_LABEL_KEYS } from "../../lib/viewRegistry.js";
+  import { writeStorage } from "../../lib/persistence.js";
   import {
+    WIDGET_HOME_TABS,
     WIDGET_HOME_VIEWS,
     WIDGET_SETTING_LABEL_KEYS,
     WIDGET_SETTING_RANGES,
@@ -60,6 +62,12 @@
 
   let showSettings = $state(false);
 
+  function openHome(): void {
+    const tab = WIDGET_HOME_TABS[widgetId];
+    if (tab) writeStorage(tab.key, tab.value);
+    currentView.set(homeView);
+  }
+
   function onNumberInput(name: string, event: Event): void {
     const value = Number((event.currentTarget as HTMLInputElement).value);
     if (Number.isFinite(value)) setWidgetSetting(widgetId, name, value);
@@ -104,7 +112,7 @@
         data-widget-open={widgetId}
         title={$tr("dashboard.openTab", { label: homeLabel })}
         aria-label={$tr("dashboard.openTab", { label: homeLabel })}
-        onclick={() => currentView.set(homeView)}
+        onclick={openHome}
       >
         <svg
           viewBox="0 0 16 16"
@@ -182,7 +190,7 @@
         type="button"
         class="cursor-pointer border-0 bg-transparent p-0 text-xs text-accent underline-offset-2 hover:underline"
         data-widget-open-empty={widgetId}
-        onclick={() => currentView.set(homeView)}
+        onclick={openHome}
       >
         {$tr("dashboard.openTab", { label: homeLabel })}
       </button>
@@ -207,7 +215,7 @@
         class="cursor-pointer self-end border-0 bg-transparent p-0 text-[0.68rem] text-text-muted underline-offset-2 hover:text-accent hover:underline"
         data-widget-more
         title={$tr("dashboard.openTab", { label: homeLabel })}
-        onclick={() => currentView.set(homeView)}
+        onclick={openHome}
       >
         {$tr("common.moreCount", { count: String(overflow) })}
       </button>
