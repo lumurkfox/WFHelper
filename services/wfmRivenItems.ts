@@ -20,11 +20,15 @@ interface CachePayload {
 interface RivenWeapons {
   fetchedAt: number;
   slugs: ReadonlySet<string>;
+  names: Readonly<Record<string, string>>;
 }
 
 let _memo: RivenWeapons | null = null;
 let _inFlight: Promise<RivenWeapons | null> | null = null;
 let _loggedFailure = false;
+// The disk cache held nothing usable; the sync name lookup stops re-reading it
+// per call until a memoize() proves a list exists.
+let _diskCacheMissed = false;
 
 // An entry-less payload is treated as no cache at all: the list is only useful
 // as a closed set, and an empty one would reject every weapon.
@@ -71,7 +75,8 @@ function parseItems(raw: unknown): Record<string, string> | null {
 }
 
 function memoize(fetchedAt: number, items: Record<string, string>): RivenWeapons {
-  _memo = { fetchedAt, slugs: new Set(Object.keys(items)) };
+  _diskCacheMissed = false;
+  _memo = { fetchedAt, slugs: new Set(Object.keys(items)), names: items };
   return _memo;
 }
 
@@ -117,6 +122,16 @@ export async function getRivenWeaponSlugs(): Promise<ReadonlySet<string> | null>
   return (await load())?.slugs ?? null;
 }
 
+/** Returns the cached English weapon name for a WFM riven slug, if cached. */
+export function getCachedRivenWeaponName(slug: string): string | null {
+  if (!_memo && !_diskCacheMissed) {
+    const cached = cache.read();
+    if (cached) memoize(cached.fetchedAt, cached.items);
+    else _diskCacheMissed = true;
+  }
+  return _memo?.names[slug] ?? null;
+}
+
 /** null means the list is unavailable, so callers must fail open rather than
  *  read it as "not a riven weapon". */
 export async function isRivenWeaponSlug(slug: string): Promise<boolean | null> {
@@ -128,4 +143,5 @@ export function resetRivenItemsForTest(): void {
   _memo = null;
   _inFlight = null;
   _loggedFailure = false;
+  _diskCacheMissed = false;
 }

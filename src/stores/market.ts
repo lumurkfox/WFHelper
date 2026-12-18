@@ -60,6 +60,8 @@ const DEFAULT_MARKET_VIEW_STATE: MarketViewState = {
 
 export const marketViewState = writable<MarketViewState>({ ...DEFAULT_MARKET_VIEW_STATE });
 export const marketSelected = writable<Set<string>>(new Set());
+/** Hit id queued by a notification click; MarketAlertsView scrolls to it and clears it. */
+export const pendingMarketAlertHitId = writable<string | null>(null);
 
 /** Replace the Set after mutation so Svelte notifies subscribers. */
 export function mutateMarketSelected(mutator: (s: Set<string>) => void): void {

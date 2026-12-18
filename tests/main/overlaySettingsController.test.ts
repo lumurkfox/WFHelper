@@ -299,6 +299,20 @@ describe("overlay settings controller", () => {
     ).toBe(60);
   });
 
+  it("normalizes the Market Alert notification click action", () => {
+    const { controller } = buildController();
+
+    expect(controller.normalizeOverlaySettings({}).marketAlertClickAction).toBe("open");
+    expect(
+      controller.normalizeOverlaySettings({ marketAlertClickAction: "copy" })
+        .marketAlertClickAction,
+    ).toBe("copy");
+    expect(
+      controller.normalizeOverlaySettings({ marketAlertClickAction: "invalid" })
+        .marketAlertClickAction,
+    ).toBe("open");
+  });
+
   it("keeps the trade desktop notification opt-in off unless it is set", () => {
     const { controller } = buildController();
 

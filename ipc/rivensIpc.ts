@@ -5,19 +5,13 @@ import * as rivenGrading from "../services/rivenGrading";
 import * as wfmRivenSearch from "../services/wfmRivenSearch";
 import * as rivenData from "../services/rivenData";
 import * as rivenBestAttributes from "../services/rivenBestAttributes";
-import { isMultiplierTag } from "../services/rivenConstants";
 import { getRivenWeaponSlugs } from "../services/wfmRivenItems";
 import { boundedInt, isObject, stringArray } from "./ipcValidators";
 import { toFiniteNumber } from "../config/shared/numeric";
 import { toNonEmptyString } from "../config/shared/stringValidation";
-import { normalizeWfmSlugKey } from "../config/shared/wfm";
 import { rivenMarketSearchUrl } from "../config/shared/wfmUnavailable";
 import { VARIANT_PREFIXES, VARIANT_SUFFIXES } from "../config/shared/weaponVariants";
-import {
-  polarityToWfm,
-  tagToWfmUrlName,
-  wfmUrlNameToTag,
-} from "../config/shared/wfmRivenVocabulary";
+import { polarityToWfm, tagToWfmUrlName } from "../config/shared/wfmRivenVocabulary";
 import {
   RIVENS_GET,
   RIVENS_GET_WEAPON_NAMES,
@@ -98,33 +92,8 @@ function parseContractGradeRequest(value: unknown): ContractGradeRequest | null 
   return { weaponName, modRank, stats };
 }
 
-// A contract names its weapon by WFM family slug, title-cased: "Silva And Aegis".
-function resolveContractWeapon(name: string): string | null {
-  if (rivenData.getWeaponDisposition(name) != null) return name;
-  const slug = normalizeWfmSlugKey(name);
-  return slug ? weaponNameForFamilySlug(slug) : null;
-}
-
-// WFM speaks url_names, but a seller's client may have sent a localized label.
-function contractStatTag(name: string, isMelee: boolean): string | null {
-  const key = name.toLowerCase().trim();
-  return wfmUrlNameToTag(key, isMelee) ?? rivenData.statNameToTag(key.replace(/_/g, " "));
-}
-
 function gradeContract(request: ContractGradeRequest): ContractGrade | null {
-  const weapon = resolveContractWeapon(request.weaponName);
-  if (!weapon) return null;
-  const isMelee = rivenData.isMeleeWeapon(weapon);
-  const stats = request.stats.map((stat) => {
-    const tag = contractStatTag(stat.name, isMelee);
-    return {
-      name: tag ? rivenData.getStatDisplayName(tag, isMelee) : stat.name,
-      positive: stat.positive,
-      value: stat.value == null ? null : Math.abs(stat.value),
-      multiplier: tag != null && isMultiplierTag(tag),
-    };
-  });
-  const graded = rivenGrading.gradeRiven(weapon, stats, request.modRank);
+  const graded = rivenGrading.gradeWfmContract(request);
   if (!graded) return null;
   return {
     overallGrade: graded.overallGrade,
@@ -160,14 +129,6 @@ function isCreateAuctionStat(value: unknown): value is CreateAuctionStat {
     typeof value.positive === "boolean" &&
     (value.multiplier == null || typeof value.multiplier === "boolean")
   );
-}
-
-function weaponNameForFamilySlug(slug: string): string | null {
-  if (!/^[a-z0-9_]+$/.test(slug)) return null;
-  for (const name of rivenData.getAllRivenWeaponNames()) {
-    if (rivenData.getRivenFamilySlug(name) === slug) return name;
-  }
-  return null;
 }
 
 function hasVariantAffix(name: string): boolean {
@@ -269,7 +230,7 @@ function register(): void {
       const detail = rivenBestAttributes.getGoodRollDetail(weapon, rivenData.isMeleeWeapon(weapon));
       if (detail) return detail;
       // WFM slugs spell the ampersand out ("silva_and_aegis"), so the sheet's name never matches.
-      const bySlug = weaponNameForFamilySlug(weapon);
+      const bySlug = rivenData.getWeaponNameForFamilySlug(weapon);
       return bySlug
         ? rivenBestAttributes.getGoodRollDetail(bySlug, rivenData.isMeleeWeapon(bySlug))
         : null;

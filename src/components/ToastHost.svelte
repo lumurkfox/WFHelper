@@ -38,7 +38,7 @@
           x
         </button>
       </header>
-      <p class="text-sm leading-[1.375] text-text-primary">{toast.message}</p>
+      <p class="whitespace-pre-line text-sm leading-[1.375] text-text-primary">{toast.message}</p>
     </article>
   {/each}
 </div>

@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { MARKET_ALERTS_IMPORT, MARKET_ALERTS_SAVE } from "../../config/shared/ipcChannels";
+import {
+  MARKET_ALERTS_FOCUS_HIT,
+  MARKET_ALERTS_IMPORT,
+  MARKET_ALERTS_SAVE,
+} from "../../config/shared/ipcChannels";
+import type { MarketAlertHit } from "../../config/shared/marketAlertTypes";
 
 type Handler = (event: unknown, ...args: unknown[]) => unknown;
 
@@ -16,8 +21,24 @@ const h = vi.hoisted(() => ({
   initMarketAlerts: vi.fn(),
   addInventoryListener: vi.fn(),
   lookupBySlug: vi.fn(),
-  context: { mainWindow: null, currentInventoryData: null as Record<string, unknown> | null },
+  sendDesktopNotificationRaw: vi.fn(),
+  writeText: vi.fn(),
+  window: {
+    isDestroyed: vi.fn(() => false),
+    isMinimized: vi.fn(() => false),
+    restore: vi.fn(),
+    show: vi.fn(),
+    focus: vi.fn(),
+    webContents: { send: vi.fn() },
+  },
+  context: {
+    mainWindow: null as unknown,
+    currentInventoryData: null as Record<string, unknown> | null,
+    overlaySettings: { marketAlertClickAction: "open" as "open" | "copy" },
+  },
 }));
+
+vi.mock("electron", () => ({ clipboard: { writeText: h.writeText } }));
 
 vi.mock("../../ipc/ipcSecurity", () => ({
   assertMainRendererSender: h.assertMainRendererSender,
@@ -27,7 +48,9 @@ vi.mock("../../ipc/ipcSecurity", () => ({
 }));
 
 vi.mock("../../ipc/context", () => ({ default: h.context }));
-vi.mock("../../ipc/worldStateIpc", () => ({ sendDesktopNotificationRaw: vi.fn() }));
+vi.mock("../../ipc/worldStateIpc", () => ({
+  sendDesktopNotificationRaw: h.sendDesktopNotificationRaw,
+}));
 vi.mock("../../ipc/inventoryIpc", () => ({ addInventoryListener: h.addInventoryListener }));
 
 vi.mock("../../services/logger", () => ({
@@ -85,6 +108,15 @@ function savePayload(weaponName: string): unknown {
 
 beforeEach(async () => {
   h.context.currentInventoryData = null;
+  h.context.mainWindow = h.window;
+  h.context.overlaySettings.marketAlertClickAction = "open";
+  h.sendDesktopNotificationRaw.mockReset();
+  h.writeText.mockReset();
+  h.window.isMinimized.mockReset().mockReturnValue(false);
+  h.window.restore.mockReset();
+  h.window.show.mockReset();
+  h.window.focus.mockReset();
+  h.window.webContents.send.mockReset();
   h.initMarketAlerts.mockClear();
   h.addInventoryListener.mockClear();
   h.lookupBySlug.mockReset();
@@ -177,5 +209,98 @@ describe("marketAlertsIpc save", () => {
 
     expect(result).toEqual({ ok: true, added: 1 });
     expect(h.isRivenWeaponSlug).not.toHaveBeenCalled();
+  });
+});
+
+describe("marketAlertsIpc notification click", () => {
+  function hitWith(overrides: Partial<MarketAlertHit> = {}): MarketAlertHit {
+    return {
+      id: "hit-1",
+      ruleId: "rule-1",
+      ruleName: "Rubico",
+      at: "2026-12-18T00:00:00.000Z",
+      kind: "riven",
+      title: "Riven: Rubico",
+      detail: "100p",
+      url: "https://warframe.market/auction/a",
+      platinum: 100,
+      whisper: '/w Seller Hi! I want to buy: "Rubico Crita" for 100 platinum.',
+      ...overrides,
+    };
+  }
+
+  /** Delivers a hit the way the engine does and returns the click handler main wired up. */
+  function clickHandlerFor(hit: MarketAlertHit | undefined): (() => void) | undefined {
+    const deps = h.initMarketAlerts.mock.calls[0]![0] as {
+      deliverNative: (title: string, body: string, hit?: MarketAlertHit) => void;
+    };
+    deps.deliverNative("Riven", "body", hit);
+    expect(h.sendDesktopNotificationRaw).toHaveBeenCalledTimes(1);
+    const options = h.sendDesktopNotificationRaw.mock.calls[0]![3] as
+      | { onClick?: () => void }
+      | undefined;
+    return options?.onClick;
+  }
+
+  function expectFocused(id: string): void {
+    expect(h.window.show).toHaveBeenCalledTimes(1);
+    expect(h.window.focus).toHaveBeenCalledTimes(1);
+    expect(h.window.webContents.send).toHaveBeenCalledWith(MARKET_ALERTS_FOCUS_HIT, id);
+  }
+
+  it("opens the hit: restores a minimized window, shows, focuses and sends the hit id", () => {
+    h.window.isMinimized.mockReturnValue(true);
+
+    clickHandlerFor(hitWith())?.();
+
+    expect(h.window.restore).toHaveBeenCalledTimes(1);
+    expectFocused("hit-1");
+    expect(h.writeText).not.toHaveBeenCalled();
+  });
+
+  it("copies the whisper without focusing when the click action is copy", () => {
+    h.context.overlaySettings.marketAlertClickAction = "copy";
+    const hit = hitWith();
+
+    clickHandlerFor(hit)?.();
+
+    expect(h.writeText).toHaveBeenCalledWith(hit.whisper);
+    expect(h.window.show).not.toHaveBeenCalled();
+    expect(h.window.focus).not.toHaveBeenCalled();
+    expect(h.window.webContents.send).not.toHaveBeenCalled();
+  });
+
+  it("falls back to opening the hit when copy has no whisper to copy", () => {
+    h.context.overlaySettings.marketAlertClickAction = "copy";
+
+    clickHandlerFor(hitWith({ whisper: undefined }))?.();
+
+    expect(h.writeText).not.toHaveBeenCalled();
+    expectFocused("hit-1");
+  });
+
+  it("falls back to opening the hit when the clipboard write throws", () => {
+    h.context.overlaySettings.marketAlertClickAction = "copy";
+    h.writeText.mockImplementation(() => {
+      throw new Error("clipboard busy");
+    });
+
+    clickHandlerFor(hitWith())?.();
+
+    expect(h.writeText).toHaveBeenCalledTimes(1);
+    expect(h.warn).toHaveBeenCalledTimes(1);
+    expectFocused("hit-1");
+  });
+
+  it("gives a delivery without a hit no click handler", () => {
+    expect(clickHandlerFor(undefined)).toBeUndefined();
+  });
+
+  it("does nothing when the main window is gone", () => {
+    h.context.mainWindow = null;
+
+    clickHandlerFor(hitWith())?.();
+
+    expect(h.window.webContents.send).not.toHaveBeenCalled();
   });
 });

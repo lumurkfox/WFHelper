@@ -4,6 +4,7 @@ import { playNotificationSound, updateNotificationSoundSettings } from "./notifi
 import { getPlatform, invoke, on } from "./ipc.js";
 import { onInventoryLoaded } from "./actions.js";
 import { tr } from "./i18n.js";
+import { openMarketAlerts } from "./marketAlertsNav.js";
 import { refreshItemDatabase, refreshRelicDatabase } from "./startupLoader.js";
 import { handleWfmNotification } from "./wfmNotifications.js";
 import { statusText } from "../stores/app.js";
@@ -116,6 +117,9 @@ export function initRendererEvents(): () => void {
       pendingArbiRunId.set(runId);
       currentView.set("arbi");
     }),
+
+    // Market alert notification click: open Market -> Alerts and focus the hit.
+    on("market-alerts:focus-hit", (hitId) => openMarketAlerts(hitId)),
 
     // DE overlay refresh and game language changes rebuild what main serves.
     on("item-db-updated", async () => {

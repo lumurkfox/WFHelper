@@ -20,6 +20,14 @@ export function normalizeSubtype(value: string | null | undefined): string | nul
   return !trimmed || trimmed === "regular" ? null : trimmed;
 }
 
+/** How a whisper words a listing's variant: every non-default subtype (Atragraph,
+ *  riven reveal state, relic refinement) as a Title Case parenthetical. */
+export function whisperVariantSuffix(subtype: string | null | undefined): string {
+  const normalized = normalizeSubtype(subtype);
+  if (!normalized) return "";
+  return ` (${normalized.charAt(0).toUpperCase()}${normalized.slice(1)})`;
+}
+
 export interface UnitPricedListing {
   /** Price of ONE trade, exactly as WFM lists it. A bulk order hands over
    *  `perTrade` items for it, so only `unitPlatinum` compares across orders. */
@@ -129,7 +137,7 @@ export function bestOrderPrice(
   return Math.max(1, Math.round(best));
 }
 
-function parseOrderRank(order: Record<string, unknown>): number | null {
+export function parseOrderRank(order: Record<string, unknown>): number | null {
   const rankRaw =
     typeof order.rank === "number"
       ? order.rank
@@ -140,7 +148,8 @@ function parseOrderRank(order: Record<string, unknown>): number | null {
   return Math.floor(rankRaw);
 }
 
-function parseStarCount(value: unknown): number | undefined {
+/** A socketed-star count off an order; undefined unless it is a whole number >= 0. */
+export function parseStarCount(value: unknown): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
 }
 

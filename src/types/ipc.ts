@@ -1021,6 +1021,7 @@ export interface IpcEventMap {
   "notification-history-added": NotificationEntry;
   "notification-sound-play": import("../../config/shared/notificationSound.js").NotificationSoundPlayback;
   "market-alerts:changed": undefined;
+  "market-alerts:focus-hit": string;
   "workbench-state": WorkbenchState;
   "popout-state-changed": PopoutWindowInfo[];
 }

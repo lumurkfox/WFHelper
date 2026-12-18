@@ -262,6 +262,7 @@ export function createOverlaySettingsController(options: OverlaySettingsControll
         candidate.windowsNotificationSeconds,
         Number((defaults as Record<string, unknown>).windowsNotificationSeconds ?? 5),
       ),
+      marketAlertClickAction: candidate.marketAlertClickAction === "copy" ? "copy" : "open",
       wfmStatusHoldMinutes: normalizeWfmHoldMinutes(
         candidate.wfmStatusHoldMinutes,
         Number((defaults as Record<string, unknown>).wfmStatusHoldMinutes ?? 0),

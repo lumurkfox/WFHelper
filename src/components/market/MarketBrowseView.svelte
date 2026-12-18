@@ -1,6 +1,10 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import { formatUnitPlatinum, WFM_MOD_VARIANTS } from "../../../config/shared/wfmOrders.js";
+  import {
+    formatUnitPlatinum,
+    whisperVariantSuffix,
+    WFM_MOD_VARIANTS,
+  } from "../../../config/shared/wfmOrders.js";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
   import ItemImage from "../ItemImage.svelte";
@@ -575,7 +579,7 @@
   function buildWhisper(entry: OrderBookEntry, t: Translator): string {
     if (!selected) return "";
     const rankSuffix = ranked && entry.rank != null ? ` (Rank ${entry.rank})` : "";
-    const variantSuffix = subtype === "atragraph" ? " (Atragraph)" : "";
+    const variantSuffix = whisperVariantSuffix(subtype);
     return ayatanOrderWhisper(
       t,
       side,

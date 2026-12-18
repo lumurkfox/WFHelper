@@ -21,6 +21,8 @@ export interface FissureAlert {
   planet: string;
 }
 
+type MarketAlertClickAction = "open" | "copy";
+
 export const OVERLAY_WINDOW_KEYS = [
   "reward",
   "planner",
@@ -87,8 +89,10 @@ export interface OverlaySettings {
   /** Also raise an OS notification on a trade; the in-game toast shows either way. */
   tradeDesktopNotificationsEnabled: boolean;
   /** Seconds a Windows notification stays on screen. Windows only: the toast is
-   *  raised as incomingCall so it holds until we pull it back. */
+   *  raised as an alarm so it breaks through Focus Assist until we pull it back. */
   windowsNotificationSeconds: number;
+  /** Action taken when clicking a desktop notification from a Market Alert. */
+  marketAlertClickAction: MarketAlertClickAction;
   relicRewardsOverlayEnabled: boolean;
   relicRecommendationOverlayEnabled: boolean;
   tradeNotificationOverlayEnabled: boolean;
@@ -181,6 +185,7 @@ export const OVERLAY_SETTINGS_DEFAULTS = Object.freeze({
   // Off by default: the in-game toast already covers the common case.
   tradeDesktopNotificationsEnabled: false,
   windowsNotificationSeconds: 5,
+  marketAlertClickAction: "open" as MarketAlertClickAction,
   relicRewardsOverlayEnabled: true,
   relicRecommendationOverlayEnabled: true,
   tradeNotificationOverlayEnabled: true,

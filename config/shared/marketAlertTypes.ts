@@ -2,6 +2,7 @@
 // (device-local) never leaves the machine.
 
 import { TAG_TO_WFM_URL_NAME } from "./wfmRivenVocabulary";
+import { whisperVariantSuffix } from "./wfmOrders";
 
 export const MARKET_ALERT_SCHEMA_VERSION = 1;
 
@@ -142,8 +143,68 @@ export interface MarketAlertHit {
   platinum: number | null;
   seller?: string;
   sellerStatus?: string;
+  /** Ready-to-paste in-game trade whisper; absent when seller or price is missing. */
+  whisper?: string;
   endo?: number;
   endoPerPlat?: number;
+}
+
+function stripBrackets(text: string): string {
+  return text.replace(/[[\]]/g, "").replace(/\s+/g, " ").trim();
+}
+
+function formatRivenSuffix(suffix: string): string {
+  return suffix
+    .split(" ")
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(" ");
+}
+
+/** Joins weapon name and WFM riven suffix into a plain display name without brackets. */
+export function formatRivenDisplayName(weaponName: string, rivenSuffix?: string): string {
+  const cleanWeapon = stripBrackets(weaponName);
+  const cleanSuffix = stripBrackets(rivenSuffix ?? "");
+  if (!cleanSuffix) return cleanWeapon;
+  if (!cleanWeapon) return formatRivenSuffix(cleanSuffix);
+  const weaponLc = cleanWeapon.toLowerCase();
+  const suffixLc = cleanSuffix.toLowerCase();
+  // Only a whole leading word is the weapon: "Lex" must not eat "Lexicron".
+  const hasWeaponPrefix =
+    suffixLc === weaponLc ||
+    (suffixLc.startsWith(weaponLc) && /\s/.test(suffixLc.charAt(weaponLc.length)));
+  if (hasWeaponPrefix) {
+    const remainder = cleanSuffix.slice(cleanWeapon.length).trim();
+    return remainder ? `${cleanWeapon} ${formatRivenSuffix(remainder)}` : cleanWeapon;
+  }
+  return `${cleanWeapon} ${formatRivenSuffix(cleanSuffix)}`;
+}
+
+/** Builds a warframe.market trade whisper without bracketed chat links. `platinum`
+ *  is the price of one trade; a bundle (`perTrade` > 1), the variant and the Ayatan
+ *  `stars` text (see ayatanWhisperStars) are worded like Browse does. */
+export function buildMarketAlertWhisper(params: {
+  seller: string;
+  itemName: string;
+  platinum: number | null;
+  action?: "buy" | "sell";
+  perTrade?: number;
+  rank?: number | null;
+  subtype?: string | null;
+  stars?: string;
+}): string | undefined {
+  const seller = params.seller.trim();
+  const itemName = stripBrackets(params.itemName);
+  const platinum = params.platinum;
+  if (!seller || !itemName || platinum == null || !Number.isFinite(platinum) || platinum <= 0) {
+    return undefined;
+  }
+  const verb = params.action === "sell" ? "sell" : "buy";
+  const variantSuffix = whisperVariantSuffix(params.subtype);
+  const rankSuffix = params.rank != null ? ` (Rank ${params.rank})` : "";
+  const starsSuffix = params.stars ? ` ${params.stars}` : "";
+  const count = params.perTrade != null && params.perTrade > 1 ? ` x${params.perTrade}` : "";
+  return `/w ${seller} Hi! I want to ${verb}: "${itemName}${variantSuffix}${rankSuffix}${starsSuffix}"${count} for ${platinum} platinum. (warframe.market via WFHelper)`;
 }
 
 interface MarketAlertSchedulerHealth {

@@ -6,9 +6,11 @@ import { withScope } from "./logger";
 import { userDataPath } from "./userDataPath";
 import * as wfmCatalog from "./wfmCatalog";
 import * as wfmClient from "./wfmClient";
+import { getCachedRivenWeaponName } from "./wfmRivenItems";
 import { rivenStatSearchParams } from "./wfmRivenSearch";
 import { getWfmSchedulerHealth } from "./wfmScheduler";
 import { dispatch } from "./notificationChannels";
+import { gradeWfmContract } from "./rivenGrading";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { WFM_RIVEN_UNAVAILABLE } from "../config/shared/wfmUnavailable";
 import { titleFromSlug } from "../config/shared/wfm";
@@ -22,17 +24,23 @@ import {
 } from "../config/shared/wfmRivenVocabulary";
 import {
   extractWfmOrderList,
+  normalizePerTrade,
   parseOrderPlatform,
+  parseOrderRank,
   parseOrderStatus,
   parseOrderType,
   parseOrderUserName,
+  parseStarCount,
 } from "../config/shared/wfmOrders";
+import { ayatanSculptureBySlug, ayatanWhisperStars } from "../config/shared/ayatanEndo";
 import {
   DEFAULT_MARKET_ALERT_BINDING,
   MARKET_ALERT_HISTORY_MAX,
   MARKET_ALERT_MAX_RULES,
   MARKET_ALERT_SCHEMA_VERSION,
   buildMarketAlertExport,
+  buildMarketAlertWhisper,
+  formatRivenDisplayName,
   parseMarketAlertBinding,
   parseMarketAlertImport,
   parseMarketAlertRule,
@@ -65,7 +73,7 @@ const RULES_FILE = "market-alert-rules.json";
 const RIVEN_MAX_MOD_RANK = 8;
 
 interface MarketAlertEngineDeps {
-  deliverNative: (title: string, body: string) => void;
+  deliverNative: (title: string, body: string, hit?: MarketAlertHit) => void;
   getOwnName: () => string | null;
   getLiveOwnedCount: (itemUrlName: string) => Promise<number | null>;
   onChanged: () => void;
@@ -168,6 +176,7 @@ function reviveHits(parsed: unknown): PersistedHits | null {
       };
       if (typeof raw.seller === "string") hit.seller = raw.seller;
       if (typeof raw.sellerStatus === "string") hit.sellerStatus = raw.sellerStatus;
+      if (typeof raw.whisper === "string" && raw.whisper) hit.whisper = raw.whisper;
       if (typeof raw.endo === "number") hit.endo = raw.endo;
       if (typeof raw.endoPerPlat === "number") hit.endoPerPlat = raw.endoPerPlat;
       hits.push(hit);
@@ -280,14 +289,24 @@ interface AuctionView {
   id: string;
   seller: string;
   sellerStatus: string;
+  rivenName: string;
+  weaponUrlName: string;
   platinum: number;
   masteryLevel: number;
   modRank: number;
+  /** The rank the auction states; null when it omits it, which is not rank 0. */
+  statedModRank: number | null;
   rerolls: number;
   polarity: string;
   /** No buyout price: `platinum` is the opening bid, not an asking price. */
   bidOnly: boolean;
-  attributes: Array<{ urlName: string; value: number; positive: boolean }>;
+  attributes: Array<{
+    urlName: string;
+    value: number;
+    /** The value the auction states; null when it omits it, which is not 0. */
+    rawValue: number | null;
+    positive: boolean;
+  }>;
 }
 
 function num(value: unknown, fallback = 0): number {
@@ -316,6 +335,7 @@ function parseAuctionViews(raw: unknown): AuctionView[] {
         attributes.push({
           urlName: attr.url_name,
           value: num(attr.value),
+          rawValue: typeof attr.value === "number" ? attr.value : null,
           positive: attr.positive !== false,
         });
       }
@@ -325,9 +345,12 @@ function parseAuctionViews(raw: unknown): AuctionView[] {
       id: entry.id,
       seller: typeof owner.ingame_name === "string" ? owner.ingame_name : "",
       sellerStatus: typeof owner.status === "string" ? owner.status.toLowerCase() : "",
+      rivenName: typeof item.name === "string" ? item.name : "",
+      weaponUrlName: typeof item.weapon_url_name === "string" ? item.weapon_url_name : "",
       platinum: hasBuyout ? num(entry.buyout_price) : num(entry.starting_price),
       masteryLevel: num(item.mastery_level),
       modRank: num(item.mod_rank),
+      statedModRank: typeof item.mod_rank === "number" ? item.mod_rank : null,
       rerolls: num(item.re_rolls),
       polarity: typeof item.polarity === "string" ? item.polarity.toLowerCase() : "",
       bidOnly: !hasBuyout,
@@ -473,6 +496,20 @@ function rivenHit(rule: MarketAlertRule, auction: AuctionView): MarketAlertHit {
     auction.rerolls,
     auction.platinum,
   );
+  const weaponSlug = auction.weaponUrlName || rule.riven?.weaponUrlName || "";
+  const weaponDisplayName = weaponSlug
+    ? (getCachedRivenWeaponName(weaponSlug) ?? titleFromSlug(weaponSlug))
+    : "";
+  const rivenDisplayName = formatRivenDisplayName(weaponDisplayName, auction.rivenName);
+  // A bid-only price is an opening bid, not an asking price, so no buy offer fits.
+  const whisper = auction.bidOnly
+    ? undefined
+    : buildMarketAlertWhisper({
+        seller: auction.seller,
+        itemName: rivenDisplayName,
+        platinum: auction.platinum,
+        action: "buy",
+      });
   const hit: MarketAlertHit = {
     id: randomUUID(),
     ruleId: rule.id,
@@ -492,8 +529,64 @@ function rivenHit(rule: MarketAlertRule, auction: AuctionView): MarketAlertHit {
   };
   if (auction.seller) hit.seller = auction.seller;
   if (auction.sellerStatus) hit.sellerStatus = auction.sellerStatus;
+  if (whisper) hit.whisper = whisper;
   if (ratio !== null) hit.endoPerPlat = Math.round(ratio * 10) / 10;
   return hit;
+}
+
+interface HitNotification {
+  title: string;
+  body: string;
+}
+
+function rivenNotificationTitle(rule: MarketAlertRule, auction: AuctionView): string {
+  const price = `${auction.platinum}p${auction.bidOnly ? " starting bid" : ""}`;
+  return `${price} - Riven: ${rule.name}`;
+}
+
+/** A grading failure must not cost the rule its hits: fall back to the plain detail. */
+function safeRivenNotification(
+  rule: MarketAlertRule,
+  auction: AuctionView,
+  hit: MarketAlertHit,
+): HitNotification {
+  try {
+    return rivenNotification(rule, auction, hit);
+  } catch (err) {
+    log.warn(`Riven notification for rule ${rule.id} failed: ${normalizeErrorMessage(err)}`);
+    return { title: rivenNotificationTitle(rule, auction), body: hit.detail };
+  }
+}
+
+function rivenNotification(
+  rule: MarketAlertRule,
+  auction: AuctionView,
+  hit: MarketAlertHit,
+): HitNotification {
+  const title = rivenNotificationTitle(rule, auction);
+  if (auction.attributes.length === 0) return { title, body: hit.detail };
+  const ordered = [
+    ...auction.attributes.filter((attr) => attr.positive),
+    ...auction.attributes.filter((attr) => !attr.positive),
+  ];
+  const weaponSlug = auction.weaponUrlName || rule.riven?.weaponUrlName || "";
+  const graded = weaponSlug
+    ? gradeWfmContract({
+        weaponName: weaponSlug,
+        modRank: auction.statedModRank,
+        stats: ordered.map((attr) => ({
+          name: attr.urlName,
+          positive: attr.positive,
+          value: attr.rawValue,
+        })),
+      })
+    : null;
+  const lines = ordered.map((attr, idx) => {
+    const label = `${attr.positive ? "" : "-"}${wfmAttributeLabel(attr.urlName)}`;
+    const grade = graded?.stats[idx]?.grade;
+    return grade ? `${label} ${grade}` : label;
+  });
+  return { title, body: lines.join("\n") };
 }
 
 interface OrderView {
@@ -501,8 +594,15 @@ interface OrderView {
   owner: string;
   status: string;
   side: "sell" | "buy";
+  /** Price of one trade; a bundle hands over `perTrade` items for it. */
   platinum: number;
   quantity: number;
+  perTrade: number;
+  rank: number | null;
+  subtype: string | null;
+  /** Socketed Ayatan stars; only sculpture orders carry them. */
+  amberStars?: number;
+  cyanStars?: number;
 }
 
 // Reads both envelopes: v2 `{ data: [...] }` plus v1 field names, for fixtures.
@@ -520,13 +620,21 @@ function parseOrderViews(raw: unknown): OrderView[] {
     if (platform !== null && platform !== "pc" && user.crossplay !== true) continue;
     const side = parseOrderType(entry);
     if (!side) continue;
+    const quantity = num(entry.quantity, 1);
+    const amberStars = parseStarCount(entry.amberStars);
+    const cyanStars = parseStarCount(entry.cyanStars);
     out.push({
       id: entry.id,
       owner: parseOrderUserName(entry),
       status: parseOrderStatus(entry) ?? "",
       side,
       platinum: num(entry.platinum),
-      quantity: num(entry.quantity, 1),
+      quantity,
+      perTrade: normalizePerTrade(entry.perTrade ?? entry.per_trade, quantity),
+      rank: parseOrderRank(entry),
+      subtype: typeof entry.subtype === "string" && entry.subtype ? entry.subtype : null,
+      ...(amberStars !== undefined ? { amberStars } : {}),
+      ...(cyanStars !== undefined ? { cyanStars } : {}),
     });
   }
   return out;
@@ -565,6 +673,16 @@ function itemHit(
   itemName: string,
 ): MarketAlertHit {
   const verb = order.side === "sell" ? "WTS" : "WTB";
+  const whisper = buildMarketAlertWhisper({
+    seller: order.owner,
+    itemName,
+    platinum: order.platinum,
+    action: order.side === "sell" ? "buy" : "sell",
+    perTrade: order.perTrade,
+    rank: order.rank,
+    subtype: order.subtype,
+    stars: ayatanSculptureBySlug(match.itemUrlName) ? ayatanWhisperStars(order) : "",
+  });
   const hit: MarketAlertHit = {
     id: randomUUID(),
     ruleId: rule.id,
@@ -578,6 +696,7 @@ function itemHit(
   };
   if (order.owner) hit.seller = order.owner;
   if (order.status) hit.sellerStatus = order.status;
+  if (whisper) hit.whisper = whisper;
   return hit;
 }
 
@@ -632,6 +751,8 @@ async function liveOwnedCount(itemUrlName: string): Promise<number | null> {
 
 interface EvalOutcome {
   hits: MarketAlertHit[];
+  /** Graded for the first match only: it is the only one a notification shows. */
+  notification?: HitNotification;
   keys: string[];
   candidates: number;
 }
@@ -661,8 +782,12 @@ async function evaluateRule(rule: MarketAlertRule, skipDedup: boolean): Promise<
     const keyed = auctions.map((a) => ({ key: seenKey(a.id, a.platinum), auction: a }));
     const fresh = skipDedup ? null : takeUnseen(rule.id, keyed);
     const matched = fresh === null ? keyed : keyed.filter((k) => fresh.has(k.key));
+    const builtHits = matched.map((k) => rivenHit(rule, k.auction));
     return {
-      hits: matched.map((k) => rivenHit(rule, k.auction)),
+      hits: builtHits,
+      notification: matched[0]
+        ? safeRivenNotification(rule, matched[0].auction, builtHits[0])
+        : undefined,
       keys: matched.map((k) => k.key),
       candidates: auctions.length,
     };
@@ -679,8 +804,9 @@ async function evaluateRule(rule: MarketAlertRule, skipDedup: boolean): Promise<
     const fresh = skipDedup ? null : takeUnseen(rule.id, keyed);
     const matched = fresh === null ? keyed : keyed.filter((k) => fresh.has(k.key));
     const itemName = matched.length > 0 ? await itemDisplayName(match.itemUrlName) : "";
+    const builtHits = matched.map((k) => itemHit(rule, match, k.order, itemName));
     return {
-      hits: matched.map((k) => itemHit(rule, match, k.order, itemName)),
+      hits: builtHits,
       keys: matched.map((k) => k.key),
       candidates: orders.length,
     };
@@ -696,14 +822,22 @@ function recordHits(newHits: MarketAlertHit[]): void {
   persistHits();
 }
 
-function notify(rule: MarketAlertRule, newHits: MarketAlertHit[]): void {
+function notify(
+  rule: MarketAlertRule,
+  newHits: MarketAlertHit[],
+  notification: HitNotification | undefined,
+): void {
   const first = newHits[0];
+  const notice = notification ?? { title: first.title, body: first.detail };
   const extra = newHits.length > 1 ? ` (+${newHits.length - 1} more)` : "";
+  // Keep riven extra-match counts in the title so 4 perk lines stay unclipped in Windows toasts.
+  const title = first.kind === "riven" ? `${notice.title}${extra}` : notice.title;
+  const body = first.kind === "riven" ? notice.body : `${notice.body}${extra}`;
   const binding = state().bindings[rule.id] ?? DEFAULT_MARKET_ALERT_BINDING;
   const deliver = _deps?.deliverNative;
   dispatch(
-    { source: "marketAlerts", title: first.title, body: `${first.detail}${extra}` },
-    binding.native && deliver ? () => deliver(first.title, `${first.detail}${extra}`) : undefined,
+    { source: "marketAlerts", title, body },
+    binding.native && deliver ? () => deliver(title, body, first) : undefined,
   );
 }
 
@@ -742,7 +876,7 @@ async function runRule(rule: MarketAlertRule): Promise<void> {
     if (outcome.hits.length === 0) return;
     markSeen(rule.id, outcome.keys);
     recordHits(outcome.hits);
-    notify(rule, outcome.hits);
+    notify(rule, outcome.hits, outcome.notification);
     if (!rule.noCooldown) _cooldownUntil.set(rule.id, now + rule.cooldownMinutes * 60_000);
     emitChanged();
     log.info(`Rule "${rule.name}" fired with ${outcome.hits.length} new hit(s)`);
@@ -936,14 +1070,21 @@ export async function testFireMarketAlertRule(id: string): Promise<MarketAlertTe
   if (rule.kind === "baro") return { ok: false, error: "baro rules are not evaluated yet" };
   try {
     const outcome = await evaluateRule(rule, true);
-    const detail =
-      outcome.hits.length > 0
-        ? outcome.hits[0].detail
+    const first = outcome.hits[0];
+    const notice = outcome.notification;
+    const isRivenMatch = first?.kind === "riven" && notice != null;
+    const detail = isRivenMatch
+      ? `${notice.title}\n${notice.body}`
+      : first
+        ? first.detail
         : `no current matches (${outcome.candidates} listings checked)`;
+    const title = isRivenMatch ? `Test: ${notice.title}` : `Test: ${rule.name}`;
+    const body = isRivenMatch ? notice.body : detail;
     const deliver = _deps?.deliverNative;
     dispatch(
-      { source: "marketAlerts", title: `Test: ${rule.name}`, body: detail },
-      deliver ? () => deliver(`Test: ${rule.name}`, detail) : undefined,
+      { source: "marketAlerts", title, body },
+      // No hit: a test-fire is never recorded, so a click has nothing to open.
+      deliver ? () => deliver(title, body) : undefined,
     );
     return { ok: true, matches: outcome.hits.length, detail };
   } catch (err) {
