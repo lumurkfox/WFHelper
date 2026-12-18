@@ -131,6 +131,10 @@ const eventApiMap: Record<
     ),
   "market-alerts:changed": (cb) =>
     window.api.onMarketAlertsChanged(cb as (data: IpcEventMap["market-alerts:changed"]) => void),
+  "market-alerts:focus-hit": (cb) =>
+    window.api.onMarketAlertsFocusHit(
+      cb as (hitId: IpcEventMap["market-alerts:focus-hit"]) => void,
+    ),
   "notification-sound-play": (cb) =>
     window.api.onNotificationSoundPlay(
       cb as (payload: IpcEventMap["notification-sound-play"]) => void,

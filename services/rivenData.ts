@@ -745,6 +745,15 @@ export function getAllRivenWeaponNames(): string[] {
   return names;
 }
 
+/** Resolves a WFM family slug back to a matching weapon name in that family. */
+export function getWeaponNameForFamilySlug(slug: string): string | null {
+  if (!/^[a-z0-9_]+$/.test(slug)) return null;
+  for (const name of getAllRivenWeaponNames()) {
+    if (getRivenFamilySlug(name) === slug) return name;
+  }
+  return null;
+}
+
 /** Returns common riven stat tags for WFM auction filters. */
 export function getRivenStatOptions(): { tag: string; wfmUrlName: string; displayName: string }[] {
   ensureBuilt();

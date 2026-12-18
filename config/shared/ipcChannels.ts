@@ -71,6 +71,8 @@ export const MARKET_ALERTS_EXPORT = "market-alerts:export";
 export const MARKET_ALERTS_IMPORT = "market-alerts:import";
 /** Main -> renderer push: a hit was recorded or the engine status moved. */
 export const MARKET_ALERTS_CHANGED = "market-alerts:changed";
+/** Main -> renderer push: open Market Alerts and focus a specific hit row. */
+export const MARKET_ALERTS_FOCUS_HIT = "market-alerts:focus-hit";
 
 export const APP_UPDATE_CHECK = "app:update-check";
 export const APP_UPDATE_STATE = "app:update-state";

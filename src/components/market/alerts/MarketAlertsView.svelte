@@ -1,11 +1,16 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { confirmWithDialog, invoke, on, send } from "../../../lib/ipc.js";
   import { tr } from "../../../lib/i18n.js";
   import { alertErrorText } from "../../../lib/marketAlerts/errorText.js";
+  import { nextRefreshState, readLiveAlertState } from "../../../lib/marketAlerts/liveRefresh.js";
+  import type { RefreshState } from "../../../lib/marketAlerts/liveRefresh.js";
+  import { log } from "../../../lib/log.js";
   import { persistedString } from "../../../lib/persistence.js";
   import { addToast } from "../../../stores/toasts.js";
   import { itemDb, parsedItems, wfmItems } from "../../../stores/data.js";
   import { savedSelections } from "../../../stores/inventorySelection.js";
+  import { pendingMarketAlertHitId } from "../../../stores/market.js";
   import MarketAlertCard from "./MarketAlertCard.svelte";
   import MarketAlertRuleEditor from "./MarketAlertRuleEditor.svelte";
   import ItemImage from "../../ItemImage.svelte";
@@ -35,9 +40,14 @@
   let exportText = $state("");
   let testFiring = $state<string | null>(null);
   let hitSellerFilter = $state<"all" | "online" | "ingame">("all");
+  let highlightedHitId = $state<string | null>(null);
+  let highlightTimer: ReturnType<typeof setTimeout> | null = null;
+  let requestedRefreshForHitId = "";
+  let refreshState = $state<RefreshState>({ failed: false });
   const hitSort = persistedString("wf_market_alert_hit_sort", ALERT_HIT_SORTS, "newest");
 
   const LIVE_REFRESH_MS = 20_000;
+  const HIGHLIGHT_MS = 2_500;
 
   async function refresh(): Promise<void> {
     const [list, hitList, engineStatus] = await Promise.all([
@@ -53,13 +63,19 @@
     status = engineStatus;
   }
 
-  async function refreshLive(): Promise<void> {
-    const [hitList, engineStatus] = await Promise.all([
-      invoke("marketAlertsGetHits"),
-      invoke("marketAlertsStatus"),
-    ]);
-    hits = hitList;
-    status = engineStatus;
+  /** True when the hits read succeeded; a failed status call no longer drops the hits. */
+  async function refreshLive(): Promise<boolean> {
+    const live = await readLiveAlertState(
+      () => invoke("marketAlertsGetHits"),
+      () => invoke("marketAlertsStatus"),
+    );
+    const next = nextRefreshState(refreshState, live);
+    refreshState = next.state;
+    if (next.shouldReport) log.warn("[MarketAlerts] live refresh failed:", ...live.failures);
+    if (live.status) status = live.status;
+    if (!live.hits) return false;
+    hits = live.hits;
+    return true;
   }
 
   $effect(() => {
@@ -74,7 +90,43 @@
     return () => {
       off();
       clearInterval(timer);
+      if (highlightTimer) clearTimeout(highlightTimer);
     };
+  });
+
+  $effect(() => {
+    const targetId = $pendingMarketAlertHitId;
+    if (!targetId) return;
+    const match = hits.find((hit) => hit.id === targetId);
+    if (!match) {
+      if (requestedRefreshForHitId !== targetId) {
+        requestedRefreshForHitId = targetId;
+        // A successful read that still lacks the id is the last look. A failed read
+        // keeps the id pending; the next poll that changes `hits` asks once more.
+        void refreshLive().then((read) => {
+          if ($pendingMarketAlertHitId !== targetId) return;
+          if (hits.some((hit) => hit.id === targetId)) return;
+          requestedRefreshForHitId = "";
+          if (!read) return;
+          pendingMarketAlertHitId.set(null);
+          addToast({ level: "info", message: $tr("marketAlerts.hitGone") });
+        });
+      }
+      return;
+    }
+    if (hitSellerFilter !== "all" && match.sellerStatus !== hitSellerFilter) {
+      hitSellerFilter = "all";
+    }
+    pendingMarketAlertHitId.set(null);
+    highlightedHitId = targetId;
+    if (highlightTimer) clearTimeout(highlightTimer);
+    highlightTimer = setTimeout(() => {
+      if (highlightedHitId === targetId) highlightedHitId = null;
+    }, HIGHLIGHT_MS);
+    void tick().then(() => {
+      const selector = `[data-alert-hit="${CSS.escape(targetId)}"]`;
+      document.querySelector(selector)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
   });
 
   const cards = $derived(
@@ -146,7 +198,7 @@
           level: "info",
           message: $tr("marketAlerts.testResult", {
             count: result.matches,
-            detail: result.detail,
+            detail: result.detail.includes("\n") ? `\n${result.detail}` : result.detail,
           }),
         });
       } else {
@@ -237,6 +289,15 @@
     }
   }
 
+  async function copyWhisper(whisper: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(whisper);
+      addToast({ level: "success", message: $tr("browse.whisperCopied") });
+    } catch {
+      addToast({ level: "warning", message: $tr("common.failedToCopyWhisper") });
+    }
+  }
+
   async function importRules(): Promise<void> {
     const result = await invoke("marketAlertsImport", importText);
     if (result.ok) {
@@ -298,8 +359,11 @@
         <span class="flex items-center gap-1.5">
           <span
             class="inline-block h-2 w-2 rounded-full"
-            class:bg-success={status.running && status.scheduler.state === "ok"}
-            class:bg-warning={status.running && status.scheduler.state !== "ok"}
+            class:bg-success={status.running &&
+              status.scheduler.state === "ok" &&
+              !refreshState.failed}
+            class:bg-warning={status.running &&
+              (status.scheduler.state !== "ok" || refreshState.failed)}
             class:bg-danger={!status.running}
           ></span>
           {status.running ? healthLabel(status) : $tr("marketAlerts.engineStopped")}
@@ -313,6 +377,11 @@
         <span>{$tr("marketAlerts.requestsLastHour", { count: status.requestsLastHour })}</span>
         {#if status.lastTickAt}
           <span>{$tr("marketAlerts.lastCheck", { time: formatTime(status.lastTickAt) })}</span>
+        {/if}
+        {#if refreshState.failed}
+          <span class="text-warning" data-alert-refresh-failed
+            >{$tr("marketAlerts.refreshFailed")}</span
+          >
         {/if}
         {#if status.lastError}
           <span class="text-warning">{alertErrorText(status.lastError, $tr)}</span>
@@ -443,8 +512,12 @@
         {#each visibleHits as hit (hit.id)}
           {@const sellRule = itemRuleById.get(hit.ruleId)}
           <div
-            class="flex flex-wrap items-center gap-2 rounded-[var(--radius-md)] border border-border px-2 py-1.5 text-sm"
+            class="flex flex-wrap items-center gap-2 rounded-[var(--radius-md)] border px-2 py-1.5 text-sm transition-colors {highlightedHitId ===
+            hit.id
+              ? 'border-accent bg-accent/10 ring-1 ring-accent'
+              : 'border-border'}"
             data-alert-hit={hit.id}
+            data-alert-hit-highlighted={highlightedHitId === hit.id ? "true" : undefined}
           >
             {#if thumbByRuleId.get(hit.ruleId)}
               <div class="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden">
@@ -465,6 +538,14 @@
               <span class="text-xs text-text-secondary">@{hit.seller}</span>
             {/if}
             <div class="ml-auto flex items-center gap-2">
+              {#if hit.whisper}
+                <button
+                  class="link-btn"
+                  data-alert-copy-whisper
+                  title={hit.whisper}
+                  onclick={() => void copyWhisper(hit.whisper!)}>{$tr("browse.copyWhisper")}</button
+                >
+              {/if}
               {#if sellRule}
                 <button
                   class="link-btn"

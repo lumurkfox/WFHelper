@@ -8,10 +8,13 @@ import {
   SPECIFIC_FIT_ATTEN,
   BASE_DRAIN,
   NON_PERCENTAGE_TAGS,
+  isMultiplierTag,
 } from "./rivenConstants";
 import { getGoodRolls, type GoodRollData } from "./rivenBestAttributes";
 import { clamp01 } from "./rewardScannerUtils";
 import { lerp } from "../config/shared/numeric";
+import { normalizeWfmSlugKey } from "../config/shared/wfm";
+import { wfmUrlNameToTag } from "../config/shared/wfmRivenVocabulary";
 
 const log = withScope("rivenGrading");
 
@@ -670,4 +673,46 @@ export function gradeRiven(
   const attributeGrade = computeAttributeGrade(stats, weaponName);
 
   return { stats: gradedStats, overallGrade, attributeGrade };
+}
+
+interface WfmContractStat {
+  name: string;
+  positive: boolean;
+  value: number | null;
+}
+
+interface WfmContractGradeRequest {
+  weaponName: string;
+  modRank: number | null;
+  stats: WfmContractStat[];
+}
+
+// A contract names its weapon by WFM family slug or title-cased slug ("Silva And Aegis").
+function resolveContractWeapon(name: string): string | null {
+  if (rivenData.getWeaponDisposition(name) != null) return name;
+  const slug = normalizeWfmSlugKey(name);
+  return slug ? rivenData.getWeaponNameForFamilySlug(slug) : null;
+}
+
+// WFM speaks url_names, but a seller's client may have sent a localized label.
+function contractStatTag(name: string, isMelee: boolean): string | null {
+  const key = name.toLowerCase().trim();
+  return wfmUrlNameToTag(key, isMelee) ?? rivenData.statNameToTag(key.replace(/_/g, " "));
+}
+
+/** Grades a warframe.market riven contract using WFM weapon slugs and stat url_names. */
+export function gradeWfmContract(request: WfmContractGradeRequest): RivenGradeResult | null {
+  const weapon = resolveContractWeapon(request.weaponName);
+  if (!weapon) return null;
+  const isMelee = rivenData.isMeleeWeapon(weapon);
+  const stats = request.stats.map((stat) => {
+    const tag = contractStatTag(stat.name, isMelee);
+    return {
+      name: tag ? rivenData.getStatDisplayName(tag, isMelee) : stat.name,
+      positive: stat.positive,
+      value: stat.value == null ? null : Math.abs(stat.value),
+      multiplier: tag != null && isMultiplierTag(tag),
+    };
+  });
+  return gradeRiven(weapon, stats, request.modRank);
 }

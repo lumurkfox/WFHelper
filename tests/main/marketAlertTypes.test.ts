@@ -5,6 +5,8 @@ import {
   MARKET_ALERT_MAX_ATTRIBUTES,
   MARKET_ALERT_MAX_RULES,
   buildMarketAlertExport,
+  buildMarketAlertWhisper,
+  formatRivenDisplayName,
   parseMarketAlertBinding,
   parseMarketAlertImport,
   parseMarketAlertRule,
@@ -419,5 +421,102 @@ describe("export and import", () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error).toContain("rule 2");
+  });
+});
+
+describe("buildMarketAlertWhisper", () => {
+  const base = { seller: "Tenno", itemName: "Energy Nexus", platinum: 25 };
+  const tail = "platinum. (warframe.market via WFHelper)";
+
+  it("builds a single-item whisper", () => {
+    expect(buildMarketAlertWhisper(base)).toBe(
+      `/w Tenno Hi! I want to buy: "Energy Nexus" for 25 ${tail}`,
+    );
+    expect(buildMarketAlertWhisper({ ...base, action: "sell" })).toBe(
+      `/w Tenno Hi! I want to sell: "Energy Nexus" for 25 ${tail}`,
+    );
+  });
+
+  it("words a bundle and a rank the way Browse does", () => {
+    expect(buildMarketAlertWhisper({ ...base, perTrade: 6 })).toBe(
+      `/w Tenno Hi! I want to buy: "Energy Nexus" x6 for 25 ${tail}`,
+    );
+    expect(buildMarketAlertWhisper({ ...base, rank: 10, action: "sell" })).toBe(
+      `/w Tenno Hi! I want to sell: "Energy Nexus (Rank 10)" for 25 ${tail}`,
+    );
+    expect(buildMarketAlertWhisper({ ...base, perTrade: 3, rank: 0 })).toBe(
+      `/w Tenno Hi! I want to buy: "Energy Nexus (Rank 0)" x3 for 25 ${tail}`,
+    );
+  });
+
+  it("words the Atragraph variant before the rank and the stars last", () => {
+    expect(buildMarketAlertWhisper({ ...base, subtype: "atragraph" })).toBe(
+      `/w Tenno Hi! I want to buy: "Energy Nexus (Atragraph)" for 25 ${tail}`,
+    );
+    expect(
+      buildMarketAlertWhisper({
+        ...base,
+        subtype: "atragraph",
+        rank: 3,
+        stars: "(1 cyan, 2 amber)",
+      }),
+    ).toBe(
+      `/w Tenno Hi! I want to buy: "Energy Nexus (Atragraph) (Rank 3) (1 cyan, 2 amber)" for 25 ${tail}`,
+    );
+  });
+
+  it("leaves regular and missing subtypes unmarked", () => {
+    for (const subtype of ["regular", " Regular ", "", null, undefined]) {
+      expect(buildMarketAlertWhisper({ ...base, subtype })).toBe(buildMarketAlertWhisper(base));
+    }
+  });
+
+  it("words the riven reveal state so two orders differ", () => {
+    const veiled = buildMarketAlertWhisper({ ...base, subtype: "unrevealed" });
+    const revealed = buildMarketAlertWhisper({ ...base, subtype: "revealed" });
+    expect(veiled).toBe(`/w Tenno Hi! I want to buy: "Energy Nexus (Unrevealed)" for 25 ${tail}`);
+    expect(revealed).toBe(`/w Tenno Hi! I want to buy: "Energy Nexus (Revealed)" for 25 ${tail}`);
+    expect(veiled).not.toBe(revealed);
+  });
+
+  it("words the relic refinement", () => {
+    const radiant = buildMarketAlertWhisper({ ...base, subtype: "radiant" });
+    const intact = buildMarketAlertWhisper({ ...base, subtype: "intact" });
+    expect(radiant).toBe(`/w Tenno Hi! I want to buy: "Energy Nexus (Radiant)" for 25 ${tail}`);
+    expect(intact).toBe(`/w Tenno Hi! I want to buy: "Energy Nexus (Intact)" for 25 ${tail}`);
+  });
+
+  it("leaves a single trade and a missing rank unmarked", () => {
+    expect(buildMarketAlertWhisper({ ...base, perTrade: 1, rank: null })).toBe(
+      buildMarketAlertWhisper(base),
+    );
+  });
+
+  it("offers nothing without a positive finite price", () => {
+    for (const platinum of [null, 0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(buildMarketAlertWhisper({ ...base, platinum })).toBeUndefined();
+    }
+  });
+
+  it("offers nothing without a seller or an item name", () => {
+    expect(buildMarketAlertWhisper({ ...base, seller: "  " })).toBeUndefined();
+    expect(buildMarketAlertWhisper({ ...base, itemName: "[]" })).toBeUndefined();
+  });
+});
+
+describe("formatRivenDisplayName", () => {
+  it("keeps a suffix that only shares the weapon's first letters", () => {
+    expect(formatRivenDisplayName("Lex", "lexicron")).toBe("Lex Lexicron");
+    expect(formatRivenDisplayName("Lex", "lexi-gelitron")).toBe("Lex Lexi-gelitron");
+  });
+
+  it("does not double an already-prefixed name", () => {
+    expect(formatRivenDisplayName("Lex", "lex lexicron")).toBe("Lex Lexicron");
+    expect(formatRivenDisplayName("Lex", "Lex Lexicron")).toBe("Lex Lexicron");
+    expect(formatRivenDisplayName("Lex", "lex")).toBe("Lex");
+  });
+
+  it("joins a plain suffix to the weapon", () => {
+    expect(formatRivenDisplayName("Rubico", "crita-lis")).toBe("Rubico Crita-lis");
   });
 });

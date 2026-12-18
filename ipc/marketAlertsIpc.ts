@@ -1,3 +1,5 @@
+import { clipboard } from "electron";
+
 import ctx from "./context";
 import { assertMainRendererSender, handleAuthorized } from "./ipcSecurity";
 import { sendDesktopNotificationRaw } from "./worldStateIpc";
@@ -15,6 +17,7 @@ import {
   MARKET_ALERTS_CLEAR_HITS,
   MARKET_ALERTS_DELETE,
   MARKET_ALERTS_EXPORT,
+  MARKET_ALERTS_FOCUS_HIT,
   MARKET_ALERTS_HITS,
   MARKET_ALERTS_IMPORT,
   MARKET_ALERTS_LIST,
@@ -29,6 +32,7 @@ import {
 } from "../config/shared/marketAlertTypes";
 import { toNonEmptyString } from "../config/shared/stringValidation";
 import type {
+  MarketAlertHit,
   MarketAlertImportOutcome,
   MarketAlertSaveResult,
 } from "../config/shared/marketAlertTypes";
@@ -104,10 +108,38 @@ function pushAlertsChanged(): void {
   window.webContents.send(MARKET_ALERTS_CHANGED);
 }
 
+function focusAlertHit(hitId: string): void {
+  const window = ctx.mainWindow;
+  if (!window || window.isDestroyed()) return;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+  window.webContents.send(MARKET_ALERTS_FOCUS_HIT, hitId);
+}
+
+function handleAlertNotificationClick(hit: MarketAlertHit): void {
+  const action = ctx.overlaySettings.marketAlertClickAction;
+  if (action === "copy" && hit.whisper) {
+    try {
+      clipboard.writeText(hit.whisper);
+      return;
+    } catch (err) {
+      log.warn(`Clipboard write on notification click failed: ${String(err)}`);
+    }
+  }
+  focusAlertHit(hit.id);
+}
+
 function register(): void {
   addInventoryListener(indexOwnedCounts);
   marketAlerts.initMarketAlerts({
-    deliverNative: (title, body) => sendDesktopNotificationRaw(title, body, "app"),
+    deliverNative: (title, body, hit) =>
+      sendDesktopNotificationRaw(
+        title,
+        body,
+        "app",
+        hit ? { onClick: () => handleAlertNotificationClick(hit) } : undefined,
+      ),
     getOwnName: () => wfmSession.getInGameName(),
     getLiveOwnedCount: liveOwnedCount,
     onChanged: pushAlertsChanged,

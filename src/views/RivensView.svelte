@@ -35,9 +35,11 @@
   import { sharedFilters } from "../stores/filters.js";
   import { rivenCardSize } from "../stores/rivenCardSize.js";
   import { marketContracts, marketSession } from "../stores/market.js";
+  import { hiddenTabs } from "../stores/sidebarTabs.js";
   import { addToast } from "../stores/toasts.js";
   import { readStorage, writeStorage } from "../lib/persistence.js";
   import { tr } from "../lib/i18n.js";
+  import { openMarketAlerts } from "../lib/marketAlertsNav.js";
   import {
     RIVEN_ATTR_GRADE_KEYS,
     RIVEN_ATTR_GRADE_ORDER,
@@ -108,6 +110,8 @@
     { key: "unveiled", label: $tr("rivens.tab.unveiled") },
     { key: "veiled", label: $tr("rivens.tab.veiled") },
     { key: "finder", label: $tr("rivens.tab.finder") },
+    // The sniper tab only jumps to Market > Alerts, so it needs the Market tab on.
+    ...($hiddenTabs.has("market") ? [] : [{ key: "sniper", label: $tr("rivens.tab.sniper") }]),
   ]);
   const SORT_OPTIONS: Array<[RivenSortKey, string]> = $derived([
     ["name", $tr("common.name")],
@@ -244,6 +248,10 @@
   }
 
   function setViewTab(key: string): void {
+    if (key === "sniper") {
+      openMarketAlerts();
+      return;
+    }
     viewTab = key as RivenViewTab;
     writeStorage(VIEW_TAB_KEY, key);
   }

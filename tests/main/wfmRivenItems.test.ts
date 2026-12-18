@@ -23,6 +23,7 @@ vi.mock("../../services/wfmClient", () => ({
 }));
 
 import {
+  getCachedRivenWeaponName,
   getRivenWeaponSlugs,
   isRivenWeaponSlug,
   resetRivenItemsForTest,
@@ -147,5 +148,38 @@ describe("wfmRivenItems", () => {
 
     expect(await first).toBe(await second);
     expect(mocks.requestMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe("getCachedRivenWeaponName", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const cacheReads = (spy: { mock: { calls: unknown[][] } }): number =>
+      spy.mock.calls.filter(([file]) => String(file).endsWith(CACHE_FILE)).length;
+
+    it("reads the disk cache once when there is none, however often it is asked", () => {
+      const spy = vi.spyOn(fs, "readFileSync");
+      for (let i = 0; i < 5; i++) expect(getCachedRivenWeaponName("rubico")).toBeNull();
+
+      expect(cacheReads(spy)).toBe(1);
+    });
+
+    it("names a weapon from the disk cache and stops reading once memoized", () => {
+      writeCache(Date.now(), { rubico: "Rubico" });
+      const spy = vi.spyOn(fs, "readFileSync");
+
+      expect(getCachedRivenWeaponName("rubico")).toBe("Rubico");
+      expect(getCachedRivenWeaponName("rubico")).toBe("Rubico");
+      expect(cacheReads(spy)).toBe(1);
+    });
+
+    it("answers from a later network refresh after an empty disk lookup", async () => {
+      expect(getCachedRivenWeaponName("rubico")).toBeNull();
+      mocks.requestMock.mockResolvedValue(itemsPayload({ rubico: "Rubico" }));
+      await getRivenWeaponSlugs();
+
+      expect(getCachedRivenWeaponName("rubico")).toBe("Rubico");
+    });
   });
 });

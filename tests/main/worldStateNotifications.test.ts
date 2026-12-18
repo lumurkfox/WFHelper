@@ -809,7 +809,8 @@ describe("windows toast audio and lifetime", () => {
     worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Test notification", "app");
 
     const xml = toastXml();
-    expect(xml).toContain('scenario="incomingCall"');
+    expect(xml).toContain('scenario="alarm"');
+    expect(xml).toContain('<action activationType="system" arguments="dismiss" content=""/>');
     expect(xml).toContain('<audio silent="true"/>');
     expect(xml).not.toContain("ms-winsoundevent");
     expect(soundSends).toEqual([NOTIFICATION_SOUND_PLAY]);
@@ -821,13 +822,13 @@ describe("windows toast audio and lifetime", () => {
     registerWithQuitHook();
     worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Quiet sound");
     expect(soundPayloads[0]).toEqual({ volume: 0.35, revision: null });
-    expect(toastXml()).toContain('scenario="incomingCall"');
+    expect(toastXml()).toContain('scenario="alarm"');
     expect(toastXml()).toContain('<audio silent="true"/>');
     vi.advanceTimersByTime(3000);
     ctx.overlaySettings.notificationSoundVolume = 0;
     worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Muted sound");
     expect(soundPayloads[1]).toEqual({ volume: 0, revision: null });
-    expect(toastXml(1)).toContain('scenario="incomingCall"');
+    expect(toastXml(1)).toContain('scenario="alarm"');
   });
 
   it("uses app audio on Linux without a second native sound", () => {
@@ -859,11 +860,11 @@ describe("windows toast audio and lifetime", () => {
     registerWithQuitHook();
     worldStateIpc.sendDesktopNotificationRaw("WFHelper", "Test notification", "app");
 
-    // incomingCall defaults to looping, which plays a ringtone over this sound.
+    // alarm defaults to looping, which plays a ringtone over this sound.
     expect(toastXml()).toContain(
       '<audio src="ms-winsoundevent:Notification.Default" loop="false"/>',
     );
-    expect(toastXml()).toContain('scenario="incomingCall"');
+    expect(toastXml()).toContain('scenario="alarm"');
     expect(soundSends).toEqual([]);
   });
 
@@ -1225,5 +1226,72 @@ describe("windows toast audio and lifetime", () => {
     second?.exit(null, "SIGTERM");
     vi.advanceTimersByTime(60_000);
     expect(removeLaunches()).toHaveLength(0);
+  });
+
+  it("runs the interactive Windows toast script and invokes onClick on activation exit code", () => {
+    registerWithQuitHook();
+    const onClick = vi.fn();
+    worldStateIpc.sendDesktopNotificationRaw("Riven: Torid", "15p", "app", { onClick });
+
+    const script = written.find((w) => w.path.includes("wfc-toast-show-interactive-"))?.data;
+    expect(script).toBeTruthy();
+    expect(script).toContain("add_Activated");
+    expect(script).toContain("ManualResetEventSlim");
+    expect(script).toContain("exit 42");
+
+    const launch = showLaunches()[0];
+    launch?.exit(42);
+
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(removeLaunches()).toHaveLength(0);
+  });
+
+  it("reports a click even when removing the interactive toast failed, and retries the removal", () => {
+    registerWithQuitHook();
+    const onClick = vi.fn();
+    worldStateIpc.sendDesktopNotificationRaw("Riven: Torid", "15p", "app", { onClick });
+
+    const script = written.find((w) => w.path.includes("wfc-toast-show-interactive-"))?.data;
+    expect(script).toContain("exit 43");
+
+    showLaunches()[0]?.exit(43);
+
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(removeLaunches()).toHaveLength(1);
+  });
+
+  it("does not invoke onClick when an interactive Windows toast expires normally", () => {
+    registerWithQuitHook();
+    const onClick = vi.fn();
+    worldStateIpc.sendDesktopNotificationRaw("Riven: Torid", "15p", "app", { onClick });
+
+    showLaunches()[0]?.exit(0);
+
+    expect(onClick).not.toHaveBeenCalled();
+    expect(removeLaunches()).toHaveLength(0);
+  });
+
+  it("wires the click event on non-Windows Electron notifications", () => {
+    setPlatform("linux");
+    const listeners = new Map<string, () => void>();
+    class ClickableNotification {
+      static isSupported() {
+        return true;
+      }
+      on(event: string, cb: () => void) {
+        listeners.set(event, cb);
+      }
+      show() {}
+      close() {}
+    }
+    worldStateIpc.register({
+      ipcMain: { handle: () => {} },
+      Notification: ClickableNotification as unknown as typeof import("electron").Notification,
+    });
+    const onClick = vi.fn();
+    worldStateIpc.sendDesktopNotificationRaw("Riven: Torid", "15p", "app", { onClick });
+
+    listeners.get("click")?.();
+    expect(onClick).toHaveBeenCalledTimes(1);
   });
 });
