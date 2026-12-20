@@ -54,10 +54,7 @@ function pruneCache(): void {
 
 let _loggedWfmName = false;
 
-function parseAuctions(
-  auctions: WfmRawAuction[],
-  fallbackWeaponSlug?: string,
-): WfmRivenListing[] {
+function parseAuctions(auctions: WfmRawAuction[], fallbackWeaponSlug?: string): WfmRivenListing[] {
   const listings: WfmRivenListing[] = [];
   for (const a of auctions) {
     if (!a.item?.attributes) continue;

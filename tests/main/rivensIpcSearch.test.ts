@@ -115,18 +115,29 @@ describe("riven auction search over IPC", () => {
           modRank: 0,
           rivenName: "crita-acri",
           weaponUrlName: "akarius",
-          stats: [{ urlName: "critical_chance", name: "Critical Chance", value: 12, positive: true }],
+          stats: [
+            { urlName: "critical_chance", name: "Critical Chance", value: 12, positive: true },
+          ],
         },
       ],
     });
 
-    const res = (await search("Akarius")) as { status: string; listings: Array<Record<string, unknown>> };
+    const res = (await search("Akarius")) as {
+      status: string;
+      listings: Array<Record<string, unknown>>;
+    };
     expect(res.status).toBe("ok");
     expect(res.listings[0]).toMatchObject({
       whisper:
         '/w TennoSeller Hi! I want to buy: "Akarius Visi-croni" for 120 platinum. (warframe.market via WFHelper)',
       stats: [
-        { urlName: "base_damage_/_melee_damage", name: "Damage", value: 165, positive: true, grade: "S" },
+        {
+          urlName: "base_damage_/_melee_damage",
+          name: "Damage",
+          value: 165,
+          positive: true,
+          grade: "S",
+        },
         {
           urlName: "fire_rate_/_attack_speed",
           name: "Fire Rate",

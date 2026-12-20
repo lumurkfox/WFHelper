@@ -68,9 +68,9 @@ describe("rivenListingWhisper", () => {
   };
 
   it("prefers the prebuilt whisper from main", () => {
-    expect(
-      rivenListingWhisper({ ...baseListing, whisper: "/w Nx.Sky custom" }, "Zenith"),
-    ).toBe("/w Nx.Sky custom");
+    expect(rivenListingWhisper({ ...baseListing, whisper: "/w Nx.Sky custom" }, "Zenith")).toBe(
+      "/w Nx.Sky custom",
+    );
   });
 
   it("falls back to the alert whisper formatter for buyout listings only", () => {

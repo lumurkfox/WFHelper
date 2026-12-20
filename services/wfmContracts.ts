@@ -70,10 +70,7 @@ function firstNonEmpty(...values: unknown[]): string | null {
   return null;
 }
 
-function normalizeAttribute(
-  rawAttribute: unknown,
-  isMelee?: boolean,
-): WfmContractAttribute | null {
+function normalizeAttribute(rawAttribute: unknown, isMelee?: boolean): WfmContractAttribute | null {
   if (!rawAttribute || typeof rawAttribute !== "object") return null;
   const attr = rawAttribute as Record<string, unknown>;
 

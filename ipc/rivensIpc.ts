@@ -10,10 +10,7 @@ import { boundedInt, isObject, stringArray } from "./ipcValidators";
 import { toFiniteNumber } from "../config/shared/numeric";
 import { toNonEmptyString } from "../config/shared/stringValidation";
 import { titleFromSlug } from "../config/shared/wfm";
-import {
-  buildMarketAlertWhisper,
-  formatRivenDisplayName,
-} from "../config/shared/marketAlertTypes";
+import { buildMarketAlertWhisper, formatRivenDisplayName } from "../config/shared/marketAlertTypes";
 import { rivenMarketSearchUrl } from "../config/shared/wfmUnavailable";
 import { VARIANT_PREFIXES, VARIANT_SUFFIXES } from "../config/shared/weaponVariants";
 import { polarityToWfm, tagToWfmUrlName } from "../config/shared/wfmRivenVocabulary";
