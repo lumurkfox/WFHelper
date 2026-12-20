@@ -222,4 +222,50 @@ describe("wfmContracts normalization", () => {
       },
     ]);
   });
+
+  it("disambiguates combined damage and fire rate labels for ranged and melee contracts", () => {
+    const ranged = __test__.normalizeContract({
+      id: "65f6d1f9f8f87e16d88c7a31",
+      buyout_price: 50,
+      item: {
+        weapon_url_name: "zenith",
+        attributes: [
+          {
+            url_name: "base_damage_/_melee_damage",
+            display_name: "Base Damage / Melee Damage",
+            value: 19,
+            positive: true,
+          },
+          {
+            url_name: "fire_rate_/_attack_speed",
+            value: -5.5,
+            positive: false,
+          },
+        ],
+      },
+    });
+    expect(ranged?.stats.map((s) => s.label)).toEqual(["Damage", "Fire Rate"]);
+
+    const melee = __test__.normalizeContract({
+      id: "65f6d1f9f8f87e16d88c7a32",
+      buyout_price: 90,
+      item: {
+        weapon_url_name: "kronen",
+        attributes: [
+          {
+            url_name: "base_damage_/_melee_damage",
+            display_name: "Base Damage / Melee Damage",
+            value: 140,
+            positive: true,
+          },
+          {
+            url_name: "fire_rate_/_attack_speed",
+            value: 45,
+            positive: true,
+          },
+        ],
+      },
+    });
+    expect(melee?.stats.map((s) => s.label)).toEqual(["Melee Damage", "Attack Speed"]);
+  });
 });

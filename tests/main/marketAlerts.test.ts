@@ -99,6 +99,7 @@ interface AuctionSpec {
   status?: string;
   buyout?: number | null;
   starting?: number | null;
+  weaponUrlName?: string;
   mastery?: number;
   modRank?: number;
   rerolls?: number;
@@ -117,7 +118,7 @@ function auctionPayload(specs: AuctionSpec[]): unknown {
         is_direct_sell: true,
         item: {
           name: "test riven",
-          weapon_url_name: "rubico",
+          weapon_url_name: spec.weaponUrlName ?? "rubico",
           re_rolls: spec.rerolls ?? 5,
           mastery_level: spec.mastery ?? 14,
           mod_rank: spec.modRank ?? 8,
@@ -2014,5 +2015,68 @@ describe("riven notification formatting", () => {
       expect(result.detail).toBe(`25p - Riven: Rubico\n${payload?.body}`);
       expect(result.detail).not.toContain("%");
     }
+  });
+
+  it("disambiguates slash stat labels for ranged vs melee in hit detail and notification body", async () => {
+    mocks.requestMock.mockResolvedValue(
+      auctionPayload([
+        {
+          id: "zenith-slash",
+          buyout: 35,
+          weaponUrlName: "zenith",
+          attributes: [
+            { url_name: "base_damage_/_melee_damage", value: 19, positive: true },
+            { url_name: "fire_rate_/_attack_speed", value: -5.5, positive: false },
+          ],
+        },
+      ]),
+    );
+    saveOk(
+      rivenRuleRaw({
+        id: "rule-zenith",
+        name: "Zenith",
+        riven: { weaponUrlName: "zenith", requirePositive: ["base_damage_/_melee_damage"] },
+      }),
+    );
+    initEngine();
+    await runMarketAlertTickForTest();
+
+    const rangedHit = getMarketAlertHits().find((h) => h.url.endsWith("/zenith-slash"));
+    expect(rangedHit?.detail).toContain("+19% Damage, -5.5% Fire Rate");
+    const rangedBody = mocks.dispatchMock.mock.calls[0]?.[0].body ?? "";
+    expect(rangedBody).toMatch(/^Damage\b/m);
+    expect(rangedBody).toMatch(/^-Fire Rate\b/m);
+
+    stopMarketAlerts();
+    resetMarketAlertsForTest();
+    mocks.dispatchMock.mockClear();
+    mocks.requestMock.mockResolvedValue(
+      auctionPayload([
+        {
+          id: "kronen-slash",
+          buyout: 80,
+          weaponUrlName: "kronen",
+          attributes: [
+            { url_name: "base_damage_/_melee_damage", value: 120, positive: true },
+            { url_name: "fire_rate_/_attack_speed", value: 40, positive: true },
+          ],
+        },
+      ]),
+    );
+    saveOk(
+      rivenRuleRaw({
+        id: "rule-kronen",
+        name: "Kronen",
+        riven: { weaponUrlName: "kronen", requirePositive: ["base_damage_/_melee_damage"] },
+      }),
+    );
+    initEngine();
+    await runMarketAlertTickForTest();
+
+    const meleeHit = getMarketAlertHits().find((h) => h.url.endsWith("/kronen-slash"));
+    expect(meleeHit?.detail).toContain("+120% Melee Damage, +40% Attack Speed");
+    const meleeBody = mocks.dispatchMock.mock.calls[0]?.[0].body ?? "";
+    expect(meleeBody).toMatch(/^Melee Damage\b/m);
+    expect(meleeBody).toMatch(/^Attack Speed\b/m);
   });
 });

@@ -4,6 +4,7 @@ import {
   canSpliceStat,
   formatWfmStatValue,
   hasSplicedStat,
+  isMeleeSplitWfmAttribute,
   polarityToWfm,
   wfmAttributeLabel,
 } from "../../config/shared/wfmRivenVocabulary";
@@ -37,6 +38,19 @@ describe("wfmAttributeLabel and formatWfmStatValue", () => {
     expect(wfmAttributeLabel("magazine_reloaded_s_when_holstered")).toBe(
       "Magazine Reloaded/s when Holstered",
     );
+  });
+
+  it("disambiguates melee and ranged slash attributes when weapon side is known", () => {
+    expect(isMeleeSplitWfmAttribute("base_damage_/_melee_damage")).toBe(true);
+    expect(isMeleeSplitWfmAttribute("fire_rate_/_attack_speed")).toBe(true);
+    expect(isMeleeSplitWfmAttribute("critical_chance")).toBe(false);
+
+    expect(wfmAttributeLabel("base_damage_/_melee_damage")).toBe("Base Damage / Melee Damage");
+    expect(wfmAttributeLabel("base_damage_/_melee_damage", false)).toBe("Damage");
+    expect(wfmAttributeLabel("base_damage_/_melee_damage", true)).toBe("Melee Damage");
+    expect(wfmAttributeLabel("fire_rate_/_attack_speed")).toBe("Fire Rate / Attack Speed");
+    expect(wfmAttributeLabel("fire_rate_/_attack_speed", false)).toBe("Fire Rate");
+    expect(wfmAttributeLabel("fire_rate_/_attack_speed", true)).toBe("Attack Speed");
   });
 
   it("formats multipliers, seconds, flat stats, and percentages", () => {

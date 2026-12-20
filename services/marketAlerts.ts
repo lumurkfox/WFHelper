@@ -11,6 +11,7 @@ import { rivenStatSearchParams } from "./wfmRivenSearch";
 import { getWfmSchedulerHealth } from "./wfmScheduler";
 import { dispatch } from "./notificationChannels";
 import { gradeWfmContract } from "./rivenGrading";
+import { isMeleeWeaponSlug } from "./rivenData";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { WFM_RIVEN_UNAVAILABLE } from "../config/shared/wfmUnavailable";
 import { titleFromSlug } from "../config/shared/wfm";
@@ -477,18 +478,20 @@ function matchRivenAuction(match: RivenAlertMatch, auction: AuctionView): boolea
   return true;
 }
 
-function rivenStatText(auction: AuctionView): string {
+function rivenStatText(auction: AuctionView, weaponSlug: string): string {
+  const isMelee = weaponSlug ? isMeleeWeaponSlug(weaponSlug) : undefined;
   return auction.attributes
     .map(
       (attr) =>
         `${formatWfmStatValue(attr.urlName, attr.value, attr.positive)} ` +
-        wfmAttributeLabel(attr.urlName),
+        wfmAttributeLabel(attr.urlName, isMelee),
     )
     .join(", ");
 }
 
 function rivenHit(rule: MarketAlertRule, auction: AuctionView): MarketAlertHit {
-  const stats = rivenStatText(auction);
+  const weaponSlug = auction.weaponUrlName || rule.riven?.weaponUrlName || "";
+  const stats = rivenStatText(auction, weaponSlug);
   const endo = rivenDissolveEndo(auction.masteryLevel, auction.modRank, auction.rerolls);
   const ratio = rivenEndoPerPlat(
     auction.masteryLevel,
@@ -496,7 +499,6 @@ function rivenHit(rule: MarketAlertRule, auction: AuctionView): MarketAlertHit {
     auction.rerolls,
     auction.platinum,
   );
-  const weaponSlug = auction.weaponUrlName || rule.riven?.weaponUrlName || "";
   const weaponDisplayName = weaponSlug
     ? (getCachedRivenWeaponName(weaponSlug) ?? titleFromSlug(weaponSlug))
     : "";
@@ -581,8 +583,9 @@ function rivenNotification(
         })),
       })
     : null;
+  const isMelee = weaponSlug ? isMeleeWeaponSlug(weaponSlug) : undefined;
   const lines = ordered.map((attr, idx) => {
-    const label = `${attr.positive ? "" : "-"}${wfmAttributeLabel(attr.urlName)}`;
+    const label = `${attr.positive ? "" : "-"}${wfmAttributeLabel(attr.urlName, isMelee)}`;
     const grade = graded?.stats[idx]?.grade;
     return grade ? `${label} ${grade}` : label;
   });
