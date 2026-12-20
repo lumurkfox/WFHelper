@@ -925,9 +925,13 @@ export interface WfmRivenListing {
   seller: string;
   sellerStatus: string | null;
   platinum: number;
-  stats: { urlName: string; name: string; value: number; positive: boolean }[];
+  stats: { urlName: string; name: string; value: number; positive: boolean; grade?: string }[];
   rerolls: number;
   modRank?: number;
+  rivenName?: string;
+  weaponUrlName?: string;
+  polarity?: string;
+  whisper?: string;
   startingPrice: number | null;
   buyoutPrice: number | null;
   isDirectSell: boolean;

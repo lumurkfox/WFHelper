@@ -6,8 +6,22 @@ const WFM_LABEL_OVERRIDES: Readonly<Record<string, string>> = {
   magazine_reloaded_s_when_holstered: "Magazine Reloaded/s when Holstered",
 };
 
-/** "fire_rate_/_attack_speed" -> "Fire Rate / Attack Speed", the label listings carry. */
-export function wfmAttributeLabel(urlName: string): string {
+const WFM_MELEE_SPLIT_LABELS: Readonly<Record<string, { ranged: string; melee: string }>> = {
+  "base_damage_/_melee_damage": { ranged: "Damage", melee: "Melee Damage" },
+  "fire_rate_/_attack_speed": { ranged: "Fire Rate", melee: "Attack Speed" },
+};
+
+/** True when a WFM slug combines a ranged stat and its melee counterpart. */
+export function isMeleeSplitWfmAttribute(urlName: string): boolean {
+  return Object.prototype.hasOwnProperty.call(WFM_MELEE_SPLIT_LABELS, urlName);
+}
+
+/** "fire_rate_/_attack_speed" -> "Fire Rate / Attack Speed", or the weapon-side label when `isMelee` is known. */
+export function wfmAttributeLabel(urlName: string, isMelee?: boolean): string {
+  if (typeof isMelee === "boolean" && isMeleeSplitWfmAttribute(urlName)) {
+    const split = WFM_MELEE_SPLIT_LABELS[urlName];
+    return isMelee ? split.melee : split.ranged;
+  }
   return (
     WFM_LABEL_OVERRIDES[urlName] ??
     urlName.replace(/_/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase())

@@ -6,6 +6,8 @@ import { getInGameName, getProfileSlug } from "./wfmSession";
 import { toNonEmptyString } from "../config/shared/stringValidation";
 import { toFiniteNumber } from "../config/shared/numeric";
 import { formatWfmAssetUrl, titleFromSlug } from "../config/shared/wfm";
+import { isMeleeSplitWfmAttribute, wfmAttributeLabel } from "../config/shared/wfmRivenVocabulary";
+import { isMeleeWeaponSlug } from "./rivenData";
 import type {
   WfmContract,
   WfmContractAttribute,
@@ -68,12 +70,19 @@ function firstNonEmpty(...values: unknown[]): string | null {
   return null;
 }
 
-function normalizeAttribute(rawAttribute: unknown): WfmContractAttribute | null {
+function normalizeAttribute(
+  rawAttribute: unknown,
+  isMelee?: boolean,
+): WfmContractAttribute | null {
   if (!rawAttribute || typeof rawAttribute !== "object") return null;
   const attr = rawAttribute as Record<string, unknown>;
 
   const urlName = firstNonEmpty(attr.url_name, attr.urlName, attr.name) ?? "unknown";
-  const label = firstNonEmpty(attr.display_name, attr.displayName) ?? titleFromSlug(urlName);
+  const rawLabel = firstNonEmpty(attr.display_name, attr.displayName);
+  const label =
+    typeof isMelee === "boolean" && isMeleeSplitWfmAttribute(urlName)
+      ? wfmAttributeLabel(urlName, isMelee)
+      : (rawLabel ?? wfmAttributeLabel(urlName, isMelee));
 
   const numericValue = toFiniteNumber(attr.value);
   const value: number | string | null =
@@ -160,6 +169,7 @@ function normalizeContract(raw: unknown): WfmContract | null {
       buyoutPlatinum > 0 &&
       (startingPlatinum == null || startingPlatinum <= 0));
 
+  const isMelee = weaponSlug ? isMeleeWeaponSlug(weaponSlug) : undefined;
   return {
     id,
     itemName: itemName || "Riven Contract",
@@ -187,7 +197,7 @@ function normalizeContract(raw: unknown): WfmContract | null {
     updatedAt: toIsoTimestamp(r.updated_at ?? r.updatedAt),
     note: firstNonEmpty(r.note),
     stats: attributesRaw
-      .map(normalizeAttribute)
+      .map((entry) => normalizeAttribute(entry, isMelee))
       .filter((attribute): attribute is WfmContractAttribute => attribute != null),
     listingUrl: `https://warframe.market/auction/${encodeURIComponent(id)}`,
     sourceType: firstNonEmpty(r.type, r.contract_type, r.contractType),

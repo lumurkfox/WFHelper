@@ -5,10 +5,15 @@ import * as rivenGrading from "../services/rivenGrading";
 import * as wfmRivenSearch from "../services/wfmRivenSearch";
 import * as rivenData from "../services/rivenData";
 import * as rivenBestAttributes from "../services/rivenBestAttributes";
-import { getRivenWeaponSlugs } from "../services/wfmRivenItems";
+import { getCachedRivenWeaponName, getRivenWeaponSlugs } from "../services/wfmRivenItems";
 import { boundedInt, isObject, stringArray } from "./ipcValidators";
 import { toFiniteNumber } from "../config/shared/numeric";
 import { toNonEmptyString } from "../config/shared/stringValidation";
+import { titleFromSlug } from "../config/shared/wfm";
+import {
+  buildMarketAlertWhisper,
+  formatRivenDisplayName,
+} from "../config/shared/marketAlertTypes";
 import { rivenMarketSearchUrl } from "../config/shared/wfmUnavailable";
 import { VARIANT_PREFIXES, VARIANT_SUFFIXES } from "../config/shared/weaponVariants";
 import { polarityToWfm, tagToWfmUrlName } from "../config/shared/wfmRivenVocabulary";
@@ -154,6 +159,71 @@ async function rivenMarketWeaponNames(): Promise<string[]> {
   return [...byFamily.values()].sort((a, b) => a.localeCompare(b));
 }
 
+function enrichSearchListing<
+  T extends {
+    stats?: { urlName: string; name: string; value: number; positive: boolean; grade?: string }[];
+    modRank?: number;
+    buyoutPrice?: number | null;
+    seller?: string;
+    weaponUrlName?: string;
+    rivenName?: string;
+    whisper?: string;
+  },
+>(listing: T, weapon: string, slug: string): T {
+  const hasStats = Array.isArray(listing.stats) && listing.stats.length > 0;
+  const hasSeller = typeof listing.seller === "string" && listing.seller !== "";
+  if (!hasStats && !hasSeller) return listing;
+
+  let stats = listing.stats;
+  if (hasStats && typeof rivenGrading.gradeWfmContract === "function") {
+    try {
+      const graded = rivenGrading.gradeWfmContract({
+        weaponName: weapon,
+        modRank: listing.modRank ?? null,
+        stats: listing.stats!.map((s) => ({
+          name: s.urlName,
+          positive: s.positive,
+          value: s.value,
+        })),
+      });
+      if (graded) {
+        stats = listing.stats!.map((s, idx) => {
+          const grade = graded.stats[idx]?.grade;
+          return grade ? { ...s, grade } : s;
+        });
+      }
+    } catch {
+      // Leave stats ungraded when a listing cannot be scored.
+    }
+  }
+
+  let whisper: string | undefined;
+  if (
+    listing.buyoutPrice != null &&
+    listing.buyoutPrice > 0 &&
+    listing.seller &&
+    listing.seller !== "Unknown"
+  ) {
+    const weaponSlug = listing.weaponUrlName || slug;
+    const cachedName =
+      typeof getCachedRivenWeaponName === "function" ? getCachedRivenWeaponName(weaponSlug) : null;
+    const weaponDisplayName = weaponSlug ? (cachedName ?? titleFromSlug(weaponSlug)) : weapon;
+    const rivenDisplayName = formatRivenDisplayName(weaponDisplayName, listing.rivenName);
+    whisper = buildMarketAlertWhisper({
+      seller: listing.seller,
+      itemName: rivenDisplayName,
+      platinum: listing.buyoutPrice,
+      action: "buy",
+    });
+  }
+
+  return {
+    ...listing,
+    ...(stats ? { stats } : {}),
+    ...(whisper ? { whisper } : {}),
+  };
+}
+
 function register(): void {
   handleAuthorized(RIVENS_GET, assertMainRendererSender, async () => {
     if (!ctx.currentInventoryData) {
@@ -200,7 +270,10 @@ function register(): void {
         fullCoverage: fullCoverage === true,
       });
       return result.status === "ok"
-        ? result
+        ? {
+            status: "ok",
+            listings: result.listings.map((listing) => enrichSearchListing(listing, weapon, slug)),
+          }
         : { status: "unavailable", marketUrl: rivenMarketSearchUrl(slug) };
     },
   );

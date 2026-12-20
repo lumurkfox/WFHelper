@@ -407,6 +407,19 @@ export function isMeleeWeapon(weaponName: string): boolean {
   return MELEE_CATEGORIES.has(info.productCategory) || info.holsterCategory === "MELEE";
 }
 
+/** Resolves a WFM weapon slug to whether it uses melee stat wording, or undefined when unknown. */
+export function isMeleeWeaponSlug(slug: string): boolean | undefined {
+  ensureBuilt();
+  const normalized = typeof slug === "string" ? slug.trim().toLowerCase() : "";
+  if (!normalized) return undefined;
+  const spaced = normalized.replace(/_/g, " ");
+  if (_weaponByNameLc.has(spaced)) return isMeleeWeapon(spaced);
+  const withAmp = spaced.replace(/ and /g, " & ");
+  if (_weaponByNameLc.has(withAmp)) return isMeleeWeapon(withAmp);
+  const familyWeapon = getWeaponNameForFamilySlug(normalized);
+  return familyWeapon ? isMeleeWeapon(familyWeapon) : undefined;
+}
+
 /** Resolves the riven mod uniqueName for a weapon, or null when unknown. */
 export function resolveRivenType(weaponName: string): string | null {
   ensureBuilt();

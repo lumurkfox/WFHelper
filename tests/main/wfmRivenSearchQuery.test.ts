@@ -70,6 +70,104 @@ describe("searchSimilarRivens stat filters", () => {
       paths.some((p) => p.includes("polarity=vazarin") && p.includes("sort_by=price_desc")),
     ).toBe(true);
   });
+
+  it("keeps polarity, rivenName, weaponUrlName and disambiguates slash stats for ranged vs melee", async () => {
+    requestMock.mockResolvedValueOnce({
+      body: {
+        payload: {
+          auctions: [
+            {
+              id: "zenith-1",
+              owner: { ingame_name: "GunSeller", status: "ingame" },
+              buyout_price: 50,
+              starting_price: null,
+              is_direct_sell: true,
+              item: {
+                name: "visi-croni",
+                weapon_url_name: "zenith",
+                re_rolls: 0,
+                mod_rank: 8,
+                polarity: "Madurai",
+                attributes: [
+                  { url_name: "base_damage_/_melee_damage", value: 165, positive: true },
+                  { url_name: "fire_rate_/_attack_speed", value: -35, positive: false },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      viaClearance: false,
+    });
+    requestMock.mockResolvedValueOnce({ body: { payload: { auctions: [] } }, viaClearance: false });
+
+    const ranged = await searchSimilarRivens("zenith", { limit: 10 });
+    expect(ranged.status).toBe("ok");
+    if (ranged.status === "ok") {
+      expect(ranged.listings[0]).toMatchObject({
+        polarity: "madurai",
+        rivenName: "visi-croni",
+        weaponUrlName: "zenith",
+        stats: [
+          { urlName: "base_damage_/_melee_damage", name: "Damage", value: 165, positive: true },
+          { urlName: "fire_rate_/_attack_speed", name: "Fire Rate", value: -35, positive: false },
+        ],
+      });
+    }
+
+    requestMock.mockResolvedValueOnce({
+      body: {
+        payload: {
+          auctions: [
+            {
+              id: "kronen-1",
+              owner: { ingame_name: "BladeSeller", status: "ingame" },
+              buyout_price: 80,
+              starting_price: null,
+              is_direct_sell: true,
+              item: {
+                name: "locti-croni",
+                weapon_url_name: "kronen",
+                re_rolls: 2,
+                mod_rank: 8,
+                polarity: "naramon",
+                attributes: [
+                  { url_name: "base_damage_/_melee_damage", value: 150, positive: true },
+                  { url_name: "fire_rate_/_attack_speed", value: 50, positive: true },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      viaClearance: false,
+    });
+    requestMock.mockResolvedValueOnce({ body: { payload: { auctions: [] } }, viaClearance: false });
+
+    const melee = await searchSimilarRivens("kronen", { limit: 10 });
+    expect(melee.status).toBe("ok");
+    if (melee.status === "ok") {
+      expect(melee.listings[0]).toMatchObject({
+        polarity: "naramon",
+        rivenName: "locti-croni",
+        weaponUrlName: "kronen",
+        stats: [
+          {
+            urlName: "base_damage_/_melee_damage",
+            name: "Melee Damage",
+            value: 150,
+            positive: true,
+          },
+          {
+            urlName: "fire_rate_/_attack_speed",
+            name: "Attack Speed",
+            value: 50,
+            positive: true,
+          },
+        ],
+      });
+    }
+  });
 });
 
 describe("similarListingPool", () => {

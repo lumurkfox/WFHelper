@@ -1,6 +1,7 @@
 /** Cache main-process WFM riven searches for ten minutes. */
 
 import { wfmAttributeLabel } from "../config/shared/wfmRivenVocabulary";
+import { isMeleeWeaponSlug } from "./rivenData";
 import { withScope } from "./logger";
 import type {
   WfmRawAuction,
@@ -19,9 +20,13 @@ interface WfmRivenListing {
   seller: string;
   sellerStatus: string | null;
   platinum: number;
-  stats: { urlName: string; name: string; value: number; positive: boolean }[];
+  stats: { urlName: string; name: string; value: number; positive: boolean; grade?: string }[];
   rerolls: number;
   modRank?: number;
+  rivenName?: string;
+  weaponUrlName?: string;
+  polarity?: string;
+  whisper?: string;
   startingPrice: number | null;
   buyoutPrice: number | null;
   isDirectSell: boolean;
@@ -49,7 +54,10 @@ function pruneCache(): void {
 
 let _loggedWfmName = false;
 
-function parseAuctions(auctions: WfmRawAuction[]): WfmRivenListing[] {
+function parseAuctions(
+  auctions: WfmRawAuction[],
+  fallbackWeaponSlug?: string,
+): WfmRivenListing[] {
   const listings: WfmRivenListing[] = [];
   for (const a of auctions) {
     if (!a.item?.attributes) continue;
@@ -58,11 +66,22 @@ function parseAuctions(auctions: WfmRawAuction[]): WfmRivenListing[] {
       _loggedWfmName = true;
     }
 
+    const weaponUrlName =
+      typeof a.item?.weapon_url_name === "string" && a.item.weapon_url_name
+        ? a.item.weapon_url_name
+        : fallbackWeaponSlug;
+    const isMelee = weaponUrlName ? isMeleeWeaponSlug(weaponUrlName) : undefined;
+    const rivenName = typeof a.item?.name === "string" && a.item.name ? a.item.name : undefined;
+    const polarity =
+      typeof a.item?.polarity === "string" && a.item.polarity
+        ? a.item.polarity.toLowerCase()
+        : undefined;
+
     const stats = a.item.attributes.map((attr) => {
       const urlName = String(attr.url_name || "");
       return {
         urlName,
-        name: wfmAttributeLabel(urlName),
+        name: wfmAttributeLabel(urlName, isMelee),
         value: typeof attr.value === "number" ? attr.value : 0,
         positive: attr.positive !== false,
       };
@@ -76,6 +95,9 @@ function parseAuctions(auctions: WfmRawAuction[]): WfmRivenListing[] {
       stats,
       rerolls: a.item?.re_rolls ?? 0,
       modRank: typeof a.item?.mod_rank === "number" ? a.item.mod_rank : undefined,
+      ...(rivenName ? { rivenName } : {}),
+      ...(weaponUrlName ? { weaponUrlName } : {}),
+      ...(polarity ? { polarity } : {}),
       startingPrice: a.starting_price ?? null,
       buyoutPrice: a.buyout_price ?? null,
       isDirectSell: !!a.is_direct_sell,
@@ -196,7 +218,7 @@ export async function searchSimilarRivens(
     };
 
     const addAuctions = (auctions: WfmRawAuction[]) => {
-      for (const l of parseAuctions(auctions)) {
+      for (const l of parseAuctions(auctions, weaponSlug)) {
         if (!seenIds.has(l.id)) {
           seenIds.add(l.id);
           allListings.push(l);

@@ -6,17 +6,27 @@
   import ThemedInput from "./ThemedInput.svelte";
   import ThemedPanel from "./ThemedPanel.svelte";
   import ThemedSelect from "./ThemedSelect.svelte";
+  import RivenPolarityIcon from "./RivenPolarityIcon.svelte";
+  import RivenPolaritySelect from "./RivenPolaritySelect.svelte";
   import { isActiveOrderStatus } from "../../config/shared/wfmOrders.js";
   import {
     SPLICED_WFM_URL_NAMES,
-    canSpliceStat,
     formatWfmStatValue,
-    hasSplicedStat,
   } from "../../config/shared/wfmRivenVocabulary.js";
   import type { RivenBestAttributes, WfmRivenListing, RivenStatOption } from "../types/ipc.js";
   import { tr, type MessageKey } from "../lib/i18n.js";
   import { rivenNameLabel } from "../lib/rivenLabels.js";
+  import { gradeColor } from "../lib/rivenGradeColors.js";
+  import {
+    RIVEN_FINDER_TYPES,
+    matchesRivenFinderType,
+    matchesRivenPolarity,
+    rivenFinderSlotCounts,
+    rivenListingWhisper,
+    type RivenFinderType,
+  } from "../lib/rivenFinder.js";
   import { rivenStatNames, rivenWeaponLabels } from "../stores/data.js";
+  import { addToast } from "../stores/toasts.js";
 
   interface AttrSlot {
     positive: boolean;
@@ -38,8 +48,8 @@
   let searchRequest = 0;
 
   let requireNegative = $state(false);
-  let includeSpliceable = $state(false);
-  let hideSpliced = $state(false);
+  let rivenType = $state<RivenFinderType>("");
+  let selectedPolarity = $state("");
   let priceMin = $state("");
   let priceMax = $state("");
   let rerollsMin = $state("");
@@ -53,6 +63,12 @@
     { positive: true, selectedStat: "", required: false },
     { positive: true, selectedStat: "", required: false },
     { positive: false, selectedStat: "", required: false },
+  ]);
+
+  const slotCounts = $derived(rivenFinderSlotCounts(rivenType));
+  const visibleAttrSlots = $derived.by(() => [
+    ...attrSlots.filter((s) => s.positive).slice(0, slotCounts.positives),
+    ...attrSlots.filter((s) => !s.positive).slice(0, slotCounts.negatives),
   ]);
 
   // Spliced traits are always positive and can never roll as a curse.
@@ -82,7 +98,6 @@
   interface ScoredListing {
     listing: WfmRivenListing;
     similarity: number;
-    spliceableMatch: boolean;
   }
 
   function sellerStatusKey(status: string): MessageKey {
@@ -99,10 +114,10 @@
     const rMin = rerollsMin ? parseInt(rerollsMin, 10) : 0;
     const rMax = rerollsMax ? parseInt(rerollsMax, 10) : Infinity;
 
-    const selectedPositive = attrSlots
+    const selectedPositive = visibleAttrSlots
       .filter((s) => s.positive && s.selectedStat)
       .map((s) => ({ urlName: s.selectedStat, required: s.required }));
-    const selectedNegative = attrSlots
+    const selectedNegative = visibleAttrSlots
       .filter((s) => !s.positive && s.selectedStat)
       .map((s) => ({ urlName: s.selectedStat, required: s.required }));
     const totalSelected = selectedPositive.length + selectedNegative.length;
@@ -117,26 +132,20 @@
       if (price < pMin || price > pMax) continue;
       if (r.rerolls < rMin || r.rerolls > rMax) continue;
       if (requireNegative && !r.stats.some((s) => !s.positive)) continue;
+      if (!matchesRivenFinderType(r.stats, rivenType)) continue;
+      if (!matchesRivenPolarity(r.polarity, selectedPolarity)) continue;
       if (onlineIngameOnly && !isActiveOrderStatus(r.sellerStatus)) continue;
       if (hideOnePlat && price <= 1) continue;
 
       const listingPosSlugs = new Set(r.stats.filter((s) => s.positive).map((s) => s.urlName));
       const listingNegSlugs = new Set(r.stats.filter((s) => !s.positive).map((s) => s.urlName));
-      const allSlugs = new Set([...listingPosSlugs, ...listingNegSlugs]);
 
-      if (hideSpliced && hasSplicedStat(allSlugs)) continue;
-
-      // Exact url_name match, with one splice slot available on unspliced rivens when enabled.
       let failsRequired = false;
-      let requiredSpliceUsed = false;
       for (const sel of requiredPos) {
-        if (listingPosSlugs.has(sel.urlName)) continue;
-        if (includeSpliceable && !requiredSpliceUsed && canSpliceStat(sel.urlName, allSlugs)) {
-          requiredSpliceUsed = true;
-          continue;
+        if (!listingPosSlugs.has(sel.urlName)) {
+          failsRequired = true;
+          break;
         }
-        failsRequired = true;
-        break;
       }
       if (!failsRequired) {
         for (const sel of requiredNeg) {
@@ -151,24 +160,18 @@
       // Calculate similarity: % of ALL selected stats (required + optional) present.
       const simMin = minSimilarity ? parseInt(minSimilarity, 10) : 0;
       if (totalSelected === 0) {
-        if (100 >= simMin) scored.push({ listing: r, similarity: 100, spliceableMatch: false });
+        if (100 >= simMin) scored.push({ listing: r, similarity: 100 });
       } else {
         let matches = 0;
-        let spliceUsed = false;
         for (const sel of selectedPositive) {
-          if (listingPosSlugs.has(sel.urlName)) {
-            matches++;
-          } else if (includeSpliceable && !spliceUsed && canSpliceStat(sel.urlName, allSlugs)) {
-            spliceUsed = true;
-            matches++;
-          }
+          if (listingPosSlugs.has(sel.urlName)) matches++;
         }
         for (const sel of selectedNegative) {
           if (listingNegSlugs.has(sel.urlName)) matches++;
         }
         const sim = Math.round((matches / totalSelected) * 100);
         if (sim > 0 && sim >= simMin) {
-          scored.push({ listing: r, similarity: sim, spliceableMatch: spliceUsed });
+          scored.push({ listing: r, similarity: sim });
         }
       }
     }
@@ -223,17 +226,10 @@
     hasSearched = true;
     unavailableUrl = null;
     // Push required stats to WFM so high-volume weapons don't clip past its 100-listing cap.
-    // Omit spliced required positives when splice-ready matching is enabled so ingredient rivens return too.
-    const serverPos = attrSlots
-      .filter(
-        (s) =>
-          s.positive &&
-          s.required &&
-          s.selectedStat &&
-          !(includeSpliceable && SPLICED_WFM_URL_NAMES.has(s.selectedStat)),
-      )
+    const serverPos = visibleAttrSlots
+      .filter((s) => s.positive && s.required && s.selectedStat)
       .map((s) => s.selectedStat);
-    const reqNeg = attrSlots
+    const reqNeg = visibleAttrSlots
       .filter((s) => !s.positive && s.required && s.selectedStat)
       .map((s) => s.selectedStat);
     const serverNeg = reqNeg.length === 1 ? reqNeg : [];
@@ -259,6 +255,15 @@
     send("open-external", `https://warframe.market/auction/${id}`);
   }
 
+  async function copyWhisper(whisper: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(whisper);
+      addToast({ level: "success", message: $tr("browse.whisperCopied") });
+    } catch {
+      addToast({ level: "warning", message: $tr("common.failedToCopyWhisper") });
+    }
+  }
+
   function handleWeaponFocus() {
     weaponSearch = "";
     showWeaponDropdown = true;
@@ -282,32 +287,52 @@
 <div class="grid grid-cols-[1fr_1.4fr] max-[650px]:grid-cols-1 gap-5 mb-4">
   <!-- Left panel: Weapon info + best attributes -->
   <div class="flex flex-col gap-3">
-    <div class="flex flex-col gap-1.5">
-      <span class="font-display text-xs uppercase tracking-[0.06em] text-text-muted"
-        >{$tr("rivens.finder.weapon")}</span
-      >
-      <div class="relative">
-        <ThemedInput
-          type="text"
-          placeholder={$tr("rivens.finder.weaponPlaceholder")}
-          bind:value={weaponSearch}
-          onFocus={handleWeaponFocus}
-          onInput={handleWeaponInput}
-          className="w-full"
-          searchFocusTarget
-        />
-        {#if showWeaponDropdown && weaponSearch !== selectedWeaponLabel && filteredWeapons.length > 0}
-          <div
-            class="absolute top-full left-0 right-0 max-h-[220px] overflow-y-auto bg-bg-raised border border-border-strong rounded-b-[0.375rem] z-50"
-          >
-            {#each filteredWeapons as name}
-              <button
-                class="block w-full py-1.5 px-2.5 border-0 bg-transparent text-text-primary font-body text-sm text-left cursor-pointer hover:bg-bg-hover hover:text-accent"
-                onclick={() => selectWeapon(name)}>{weaponLabel(name)}</button
-              >
-            {/each}
-          </div>
-        {/if}
+    <div class="grid grid-cols-[minmax(0,1fr)_auto_auto] max-[520px]:grid-cols-1 gap-2 items-end">
+      <div class="flex flex-col gap-1.5 min-w-0">
+        <span class="font-display text-xs uppercase tracking-[0.06em] text-text-muted"
+          >{$tr("rivens.finder.weapon")}</span
+        >
+        <div class="relative">
+          <ThemedInput
+            type="text"
+            placeholder={$tr("rivens.finder.weaponPlaceholder")}
+            bind:value={weaponSearch}
+            onFocus={handleWeaponFocus}
+            onInput={handleWeaponInput}
+            className="w-full h-9 py-1.5 text-sm"
+            searchFocusTarget
+          />
+          {#if showWeaponDropdown && weaponSearch !== selectedWeaponLabel && filteredWeapons.length > 0}
+            <div
+              class="absolute top-full left-0 right-0 min-w-[200px] max-h-[220px] overflow-y-auto bg-bg-raised border border-border-strong rounded-b-[0.375rem] z-50"
+            >
+              {#each filteredWeapons as name}
+                <button
+                  class="block w-full py-1.5 px-2.5 border-0 bg-transparent text-text-primary font-body text-sm text-left cursor-pointer hover:bg-bg-hover hover:text-accent"
+                  onclick={() => selectWeapon(name)}>{weaponLabel(name)}</button
+                >
+              {/each}
+            </div>
+          {/if}
+        </div>
+      </div>
+
+      <label class="flex flex-col gap-1.5">
+        <span class="font-display text-xs uppercase tracking-[0.06em] text-text-muted"
+          >{$tr("rivens.finder.rivenType")}</span
+        >
+        <ThemedSelect bind:value={rivenType} className="h-9 px-2 text-sm">
+          {#each RIVEN_FINDER_TYPES as typeOption (typeOption)}
+            <option value={typeOption}>{typeOption || $tr("filters.any")}</option>
+          {/each}
+        </ThemedSelect>
+      </label>
+
+      <div class="flex flex-col gap-1.5">
+        <span class="font-display text-xs uppercase tracking-[0.06em] text-text-muted"
+          >{$tr("marketAlerts.polarity")}</span
+        >
+        <RivenPolaritySelect bind:value={selectedPolarity} />
       </div>
     </div>
 
@@ -349,7 +374,7 @@
         >{$tr("common.attributes")}</span
       >
       <div class="flex flex-col gap-1.5">
-        {#each attrSlots as slot}
+        {#each visibleAttrSlots as slot}
           <div
             class="flex items-center gap-1.5 py-1.5 px-2 rounded-md {slot.positive
               ? 'bg-success-bg border border-success-dim'
@@ -387,91 +412,83 @@
       <span class="font-display text-xs uppercase tracking-[0.06em] text-text-muted"
         >{$tr("common.filters")}</span
       >
-      <div class="flex flex-col gap-1.5">
-        <div class="flex items-center gap-1.5">
-          <span class="font-display text-xs text-text-secondary min-w-14 shrink-0"
-            >{$tr("common.price")}</span
-          >
-          <ThemedInput
-            type="number"
-            className="w-20 py-1 text-xs"
-            placeholder={$tr("common.min")}
-            bind:value={priceMin}
-            min="0"
-          />
-          <span class="text-text-muted text-xs">-</span>
-          <ThemedInput
-            type="number"
-            className="w-20 py-1 text-xs"
-            placeholder={$tr("common.max")}
-            bind:value={priceMax}
-            min="0"
-          />
+      <div class="flex flex-wrap items-start gap-x-6 gap-y-2">
+        <div class="flex flex-col gap-1.5">
+          <div class="flex items-center gap-1.5">
+            <span class="font-display text-xs text-text-secondary min-w-14 shrink-0"
+              >{$tr("common.price")}</span
+            >
+            <ThemedInput
+              type="number"
+              className="w-20 py-1 text-xs"
+              placeholder={$tr("common.min")}
+              bind:value={priceMin}
+              min="0"
+            />
+            <span class="text-text-muted text-xs">-</span>
+            <ThemedInput
+              type="number"
+              className="w-20 py-1 text-xs"
+              placeholder={$tr("common.max")}
+              bind:value={priceMax}
+              min="0"
+            />
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="font-display text-xs text-text-secondary min-w-14 shrink-0"
+              >{$tr("common.rerolls")}</span
+            >
+            <ThemedInput
+              type="number"
+              className="w-20 py-1 text-xs"
+              placeholder={$tr("common.min")}
+              bind:value={rerollsMin}
+              min="0"
+            />
+            <span class="text-text-muted text-xs">-</span>
+            <ThemedInput
+              type="number"
+              className="w-20 py-1 text-xs"
+              placeholder={$tr("common.max")}
+              bind:value={rerollsMax}
+              min="0"
+            />
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="font-display text-xs text-text-secondary min-w-14 shrink-0"
+              >{$tr("rivens.finder.similarity")}</span
+            >
+            <ThemedInput
+              type="number"
+              className="w-20 py-1 text-xs"
+              placeholder={$tr("rivens.finder.minPercent")}
+              bind:value={minSimilarity}
+              min="0"
+              max="100"
+            />
+            <span class="text-text-muted text-xs">%</span>
+          </div>
         </div>
-        <div class="flex items-center gap-1.5">
-          <span class="font-display text-xs text-text-secondary min-w-14 shrink-0"
-            >{$tr("common.rerolls")}</span
+        <div class="flex flex-col gap-1.5 pt-0.5">
+          <label
+            class="flex items-center gap-1.5 font-display text-xs text-text-secondary cursor-pointer select-none"
           >
-          <ThemedInput
-            type="number"
-            className="w-20 py-1 text-xs"
-            placeholder={$tr("common.min")}
-            bind:value={rerollsMin}
-            min="0"
-          />
-          <span class="text-text-muted text-xs">-</span>
-          <ThemedInput
-            type="number"
-            className="w-20 py-1 text-xs"
-            placeholder={$tr("common.max")}
-            bind:value={rerollsMax}
-            min="0"
-          />
-        </div>
-        <div class="flex items-center gap-1.5">
-          <span class="font-display text-xs text-text-secondary min-w-14 shrink-0"
-            >{$tr("rivens.finder.similarity")}</span
+            <input type="checkbox" bind:checked={requireNegative} />
+            <span>{$tr("rivens.finder.requireNegative")}</span>
+          </label>
+          <label
+            class="flex items-center gap-1.5 font-display text-xs text-text-secondary cursor-pointer select-none"
           >
-          <ThemedInput
-            type="number"
-            className="w-20 py-1 text-xs"
-            placeholder={$tr("rivens.finder.minPercent")}
-            bind:value={minSimilarity}
-            min="0"
-            max="100"
-          />
-          <span class="text-text-muted text-xs">%</span>
+            <input type="checkbox" bind:checked={onlineIngameOnly} />
+            <span>{$tr("common.onlineInGameOnly")}</span>
+          </label>
+          <label
+            class="flex items-center gap-1.5 font-display text-xs text-text-secondary cursor-pointer select-none"
+          >
+            <input type="checkbox" bind:checked={hideOnePlat} />
+            <span>{$tr("rivens.finder.hideOnePlat")}</span>
+          </label>
         </div>
-        <label
-          class="flex items-center gap-1.5 font-display text-xs text-text-secondary cursor-pointer select-none mt-0.5"
-        >
-          <input type="checkbox" bind:checked={requireNegative} />
-          <span>{$tr("rivens.finder.requireNegative")}</span>
-        </label>
-        <label
-          class="flex items-center gap-1.5 font-display text-xs text-text-secondary cursor-pointer select-none mt-0.5"
-        >
-          <input type="checkbox" bind:checked={includeSpliceable} />
-          <span>{$tr("rivens.finder.includeSpliceable")}</span>
-        </label>
-        <label
-          class="flex items-center gap-1.5 font-display text-xs text-text-secondary cursor-pointer select-none mt-0.5"
-        >
-          <input type="checkbox" bind:checked={hideSpliced} />
-          <span>{$tr("rivens.finder.hideSpliced")}</span>
-        </label>
-        <label
-          class="flex items-center gap-1.5 font-display text-xs text-text-secondary cursor-pointer select-none mt-0.5"
-        >
-          <input type="checkbox" bind:checked={onlineIngameOnly} />
-          <span>{$tr("common.onlineInGameOnly")}</span>
-        </label>
-        <label
-          class="flex items-center gap-1.5 font-display text-xs text-text-secondary cursor-pointer select-none mt-0.5"
-        >
-          <input type="checkbox" bind:checked={hideOnePlat} />
-          <span>{$tr("rivens.finder.hideOnePlat")}</span>
-        </label>
       </div>
     </div>
 
@@ -506,54 +523,68 @@
     >
   </div>
   <div
-    class="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2 max-h-[600px] overflow-y-auto"
+    class="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-2.5 max-h-[600px] overflow-y-auto"
   >
-    {#each filteredResults as { listing, similarity, spliceableMatch }}
+    {#each filteredResults as { listing, similarity }}
+      {@const whisper = rivenListingWhisper(listing, selectedWeapon)}
       <ThemedPanel
-        className="flex flex-col gap-1 px-2.5 py-2 transition-[border-color] duration-150 hover:border-border-strong"
+        className="flex flex-col gap-1.5 px-3 py-2.5 transition-[border-color] duration-150 hover:border-border-strong"
       >
         <div class="flex items-center gap-1.5 font-display text-xs">
           <span class="font-bold text-text-muted text-xs min-w-9">{similarity}%</span>
           <span class="font-bold text-accent-bright"
             >{listing.buyoutPrice ?? listing.startingPrice ?? listing.platinum}p</span
           >
-          <span
-            class="ml-auto text-text-muted text-xs overflow-hidden text-ellipsis whitespace-nowrap max-w-16"
-            >{listing.seller}</span
+          <button
+            type="button"
+            class="ml-auto py-0.5 px-1.5 border border-border rounded bg-bg-raised text-text-secondary font-display text-xs font-semibold cursor-pointer transition-all duration-150 whitespace-nowrap hover:text-accent hover:border-accent-dim disabled:opacity-45 disabled:cursor-not-allowed"
+            data-riven-finder-copy-whisper
+            disabled={!whisper}
+            title={whisper ?? $tr("common.auction")}
+            onclick={() => whisper && void copyWhisper(whisper)}
           >
+            {$tr("browse.copyWhisper")}
+          </button>
         </div>
-        {#if listing.sellerStatus || spliceableMatch}
+        {#if listing.sellerStatus}
           <div class="flex items-center gap-1.5">
-            {#if listing.sellerStatus}
-              <span class="font-display text-xs uppercase tracking-[0.04em] text-text-muted"
-                >{$tr(sellerStatusKey(listing.sellerStatus))}</span
-              >
-            {/if}
-            {#if spliceableMatch}
-              <span
-                class="rounded-sm bg-accent/20 px-1 py-0.5 font-display text-[0.6rem] font-bold uppercase tracking-[0.04em] text-accent"
-                >{$tr("rivens.finder.spliceable")}</span
-              >
-            {/if}
+            <span class="font-display text-xs uppercase tracking-[0.04em] text-text-muted"
+              >{$tr(sellerStatusKey(listing.sellerStatus))}</span
+            >
           </div>
         {/if}
-        <div class="flex flex-col gap-0">
+        <div class="flex flex-col gap-0.5">
           {#each listing.stats as s}
-            <span
-              class="font-display text-xs whitespace-nowrap overflow-hidden text-ellipsis {s.positive
-                ? 'text-success'
-                : 'text-danger'}"
-            >
-              {formatWfmStatValue(s.urlName, s.value, s.positive)}
-              {rivenNameLabel(s.name, $rivenStatNames)}
-            </span>
+            {@const statText = `${formatWfmStatValue(s.urlName, s.value, s.positive)} ${rivenNameLabel(s.name, $rivenStatNames)}`}
+            <div class="flex items-baseline justify-between gap-2 font-display text-xs">
+              <span
+                class="min-w-0 truncate {s.positive ? 'text-success' : 'text-danger'}"
+                title={statText}
+              >
+                {statText}
+              </span>
+              {#if s.grade && s.grade !== "?"}
+                <span
+                  class="shrink-0 font-bold"
+                  style="color: {gradeColor(s.grade)}"
+                  data-riven-stat-grade={s.grade}>{s.grade}</span
+                >
+              {/if}
+            </div>
           {/each}
         </div>
         <div class="flex items-center justify-between gap-1.5 mt-auto">
-          <span class="font-display text-xs text-text-muted">
-            {listing.rerolls} rolls{#if listing.modRank != null}
-              · r{listing.modRank}{/if}
-          </span>
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="font-display text-xs text-text-muted whitespace-nowrap">
+              {listing.rerolls} rolls{#if listing.modRank != null}
+                · r{listing.modRank}{/if}
+            </span>
+            <RivenPolarityIcon
+              polarity={listing.polarity}
+              size={14}
+              className="shrink-0 object-contain"
+            />
+          </div>
           <button
             class="py-1 px-1.5 border border-border rounded bg-bg-raised text-accent-bright font-display text-xs font-bold cursor-pointer transition-all duration-150 text-center uppercase tracking-[0.03em] whitespace-nowrap hover:bg-accent-bright hover:text-bg-base hover:border-accent-bright"
             onclick={() => openAuction(listing.id)}

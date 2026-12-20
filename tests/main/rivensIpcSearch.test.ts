@@ -7,6 +7,8 @@ type Handler = (event: unknown, ...args: unknown[]) => Promise<unknown>;
 const h = vi.hoisted(() => ({
   handlers: new Map<string, unknown>(),
   searchSimilarRivens: vi.fn(),
+  gradeWfmContract: vi.fn(),
+  getCachedRivenWeaponName: vi.fn(),
 }));
 
 vi.mock("../../ipc/ipcSecurity", () => ({
@@ -17,10 +19,13 @@ vi.mock("../../ipc/ipcSecurity", () => ({
 }));
 vi.mock("../../ipc/context", () => ({ default: {} }));
 vi.mock("../../services/rivenFingerprint", () => ({}));
-vi.mock("../../services/rivenGrading", () => ({}));
+vi.mock("../../services/rivenGrading", () => ({ gradeWfmContract: h.gradeWfmContract }));
 vi.mock("../../services/rivenBestAttributes", () => ({}));
 vi.mock("../../services/rivenConstants", () => ({ isMultiplierTag: vi.fn() }));
-vi.mock("../../services/wfmRivenItems", () => ({ getRivenWeaponSlugs: vi.fn() }));
+vi.mock("../../services/wfmRivenItems", () => ({
+  getRivenWeaponSlugs: vi.fn(),
+  getCachedRivenWeaponName: h.getCachedRivenWeaponName,
+}));
 vi.mock("../../services/rivenData", () => ({
   getRivenFamilySlug: (weapon: string) => (weapon === "Unknown" ? "" : "akarius"),
 }));
@@ -34,7 +39,12 @@ async function search(weapon: string): Promise<unknown> {
 }
 
 describe("riven auction search over IPC", () => {
-  beforeEach(() => h.searchSimilarRivens.mockReset());
+  beforeEach(() => {
+    h.searchSimilarRivens.mockReset();
+    h.gradeWfmContract.mockReset();
+    h.getCachedRivenWeaponName.mockReset();
+    h.getCachedRivenWeaponName.mockReturnValue(null);
+  });
 
   it("carries listings with an ok status", async () => {
     h.searchSimilarRivens.mockResolvedValue({ status: "ok", listings: [{ id: "a1" }] });
@@ -60,5 +70,72 @@ describe("riven auction search over IPC", () => {
   it("answers an unknown weapon as ok and empty without searching", async () => {
     expect(await search("Unknown")).toEqual({ status: "ok", listings: [] });
     expect(h.searchSimilarRivens).not.toHaveBeenCalled();
+  });
+
+  it("enriches listings with per-stat grades and alert-identical whispers", async () => {
+    h.getCachedRivenWeaponName.mockReturnValue("Akarius");
+    h.gradeWfmContract.mockReturnValue({
+      overallGrade: "A",
+      attributeGrade: "Good",
+      stats: [
+        { grade: "S", rollFloat: 0.99 },
+        { grade: "B-", rollFloat: 0.42 },
+      ],
+    });
+    h.searchSimilarRivens.mockResolvedValue({
+      status: "ok",
+      listings: [
+        {
+          id: "a1",
+          seller: "TennoSeller",
+          sellerStatus: "ingame",
+          platinum: 120,
+          buyoutPrice: 120,
+          startingPrice: null,
+          isDirectSell: true,
+          rerolls: 4,
+          modRank: 8,
+          rivenName: "[visi-croni]",
+          weaponUrlName: "akarius",
+          polarity: "madurai",
+          stats: [
+            { urlName: "base_damage_/_melee_damage", name: "Damage", value: 165, positive: true },
+            { urlName: "fire_rate_/_attack_speed", name: "Fire Rate", value: -35, positive: false },
+          ],
+        },
+        {
+          id: "a2-bid",
+          seller: "BidSeller",
+          sellerStatus: "ingame",
+          platinum: 50,
+          buyoutPrice: null,
+          startingPrice: 50,
+          isDirectSell: false,
+          rerolls: 0,
+          modRank: 0,
+          rivenName: "crita-acri",
+          weaponUrlName: "akarius",
+          stats: [{ urlName: "critical_chance", name: "Critical Chance", value: 12, positive: true }],
+        },
+      ],
+    });
+
+    const res = (await search("Akarius")) as { status: string; listings: Array<Record<string, unknown>> };
+    expect(res.status).toBe("ok");
+    expect(res.listings[0]).toMatchObject({
+      whisper:
+        '/w TennoSeller Hi! I want to buy: "Akarius Visi-croni" for 120 platinum. (warframe.market via WFHelper)',
+      stats: [
+        { urlName: "base_damage_/_melee_damage", name: "Damage", value: 165, positive: true, grade: "S" },
+        {
+          urlName: "fire_rate_/_attack_speed",
+          name: "Fire Rate",
+          value: -35,
+          positive: false,
+          grade: "B-",
+        },
+      ],
+    });
+    expect(res.listings[1]?.whisper).toBeUndefined();
   });
 });
