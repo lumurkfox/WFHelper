@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { rollChallengeBounties, type JobManifest } from "../../services/bountyRoller";
 import { fornaxChallengeLabel, parseFornaxBounties } from "../../services/fornaxBounties";
 import rotation from "../fixtures/world/bountyRotation-2026-12-16.json";
+import manifests450 from "../fixtures/world/tauFornaxJobManifests-45.0.0.json";
 
 // One real rotation, 2026-12-16 18:32 to 21:02 UTC: DE's world state (seed only)
 // next to what browse.wf's oracle rolled for it.
@@ -27,6 +28,7 @@ type FornaxBoard = {
     challengeDesc: string;
     enemyLevels: [number, number];
     tierIndex: number;
+    standingStages: number[];
   }>;
 };
 
@@ -83,61 +85,53 @@ describe("parseFornaxBounties", () => {
     for (const b of boards) expect(b.expiry).toBe(new Date(ROTATION_END).toISOString());
   });
 
+  // Update 45.0.5 (2026-12-19) dropped the Black Rain and Eximus challenges
+  // from every Fornax pool, so these differ from what 45.0.0 rolled for the seed.
   it("rolls the Docks board", () => {
     expect(rows("TauFornaxDocks")).toEqual([
-      ["TauNode122", "TauCasinoUseSlotMachineEasyChallenge"],
-      ["TauNode125", "TauKillBlackRainEnemiesChallenge"],
-      ["TauNode113", "TauKillEximusHardChallenge"],
-      ["TauNode120", "TauKillWithSlotMachineWeaponVeryHardChallenge"],
+      ["TauNode122", "TauFastCompleteEasyChallenge"],
+      ["TauNode125", "TauKillWithSlotMachineWeaponChallenge"],
+      ["TauNode113", "TauMayhemHighValueDestructiblesHardChallenge"],
+      ["TauNode120", "TauRacketLoseChipsOnDamageChallenge"],
     ]);
   });
 
   it("rolls the Junkyard board", () => {
     expect(rows("TauFornaxJunkyard")).toEqual([
-      ["TauNode123", "TauKillWithSlotMachineWeaponEasyChallenge"],
-      ["TauNode103", "TauKillBlackRainEnemiesChallenge"],
-      ["TauNode121", "TauCasinoUseSlotMachineHardChallenge"],
-      ["TauNode105", "TauCascadeBelowHalfVeryHardChallenge"],
+      ["TauNode123", "TauFastCompleteEasyChallenge"],
+      ["TauNode103", "TauAssassinationFastCompleteChallenge"],
+      ["TauNode121", "TauRacketLoseChipsOnDamageChallenge"],
+      ["TauNode105", "TauCasinoUseSlotMachineVeryHardChallenge"],
     ]);
   });
 
   it("rolls the Casino board", () => {
     expect(rows("TauFornaxCasino")).toEqual([
-      ["TauNode104", "TauCascadeBelowHalfEasyChallenge"],
-      ["TauNode112", "TauFastCompleteChallenge"],
-      ["TauNode102", "TauAssassinationFastCompleteHardChallenge"],
-      ["TauNode124", "TauKillEximusVeryHardChallenge"],
+      ["TauNode104", "TauKillWithSlotMachineWeaponEasyChallenge"],
+      ["TauNode112", "TauCasinoUseSlotMachineChallenge"],
+      ["TauNode102", "TauDestroyDecorationHardChallenge"],
+      ["TauNode124", "TauSurvivalAboveHalfVeryHardChallenge"],
     ]);
   });
 
-  // Screenshots of the game's boards, 2026-12-17 16:47 to 16:54 UTC (seed 56216).
+  // Screenshots of the game's boards, 2026-12-17 16:47 to 16:54 UTC (seed 56216),
+  // taken under Update 45.0.0, so they are rolled from that version's manifests.
   it("rolls the Docks and Casino boards the game showed", () => {
-    const at = (ms: number) => ({ $date: { $numberLong: String(ms) } });
-    const ingame = parseFornaxBounties(
-      [
-        {
-          Tag: "TauFornaxSyndicate",
-          Seed: 56216,
-          Activation: at(Date.UTC(2026, 11, 17, 14, 32)),
-          Expiry: at(Date.UTC(2026, 11, 17, 17, 2)),
-        },
-      ],
-      Date.UTC(2026, 11, 17, 16, 47),
-      idText,
-    ) as FornaxBoard[];
-    const rolled = (key: string) =>
-      ingame
-        .find((b) => b.syndicateKey === key)!
-        .jobs.map((job) => [job.node, job.challenge.split("/").pop()]);
+    const old = manifests450 as Record<string, JobManifest>;
+    const rolled = (hub: string) =>
+      rollChallengeBounties(old[hub]!, 56216).map((job) => [
+        job.node,
+        job.challenge.split("/").pop(),
+      ]);
     // Manifold 90-BF: Jackpot weapons, hive-drowned, decorations on the Racket node, 3 spins.
-    expect(rolled("TauFornaxDocks")).toEqual([
+    expect(rolled("docks")).toEqual([
       ["TauNode125", "TauKillWithSlotMachineWeaponEasyChallenge"],
       ["TauNode122", "TauKillBlackRainEnemiesChallenge"],
       ["TauNode120", "TauDestroyDecorationHardChallenge"],
       ["TauNode113", "TauCasinoUseSlotMachineVeryHardChallenge"],
     ]);
     // Lastbloom Lounge: Jackpot weapons, 10 Eximus, life support on Survival, 3 spins.
-    expect(rolled("TauFornaxCasino")).toEqual([
+    expect(rolled("casino")).toEqual([
       ["TauNode112", "TauKillWithSlotMachineWeaponEasyChallenge"],
       ["TauNode104", "TauKillEximusChallenge"],
       ["TauNode124", "TauSurvivalAboveHalfHardChallenge"],
@@ -145,13 +139,41 @@ describe("parseFornaxBounties", () => {
     ]);
   });
 
-  it("gives the four levelled jobs DE's drop-table levels and no Initiation jobs", () => {
+  // Discord report, 2026-12-19 (after Update 45.0.5): the game's Lastbloom Lounge
+  // board read Assassination "Spin 1 Three Eyed Jesters" 70-75 for 1,000 standing,
+  // Mayhem "Complete the mission in 7 minutes" 80-85 for 2,000, Void Cascade "Kill 9
+  // Drowners with Jackpot weapons" and Survival "Maintain life support" 100-105 for
+  // 4,000; the app showed decorations on Assassination and levels 55-90. The
+  // rotation's seed is not known; 5355 is one seed that rolls that board.
+  it("rolls the board from the Discord report with the game's levels and standing", () => {
+    const at = (ms: number) => ({ $date: { $numberLong: String(ms) } });
+    const casino = (
+      parseFornaxBounties(
+        [{ Tag: "TauFornaxSyndicate", Seed: 5355, Activation: at(0), Expiry: at(ROTATION_END) }],
+        DURING,
+        idText,
+      ) as FornaxBoard[]
+    ).find((b) => b.syndicateKey === "TauFornaxCasino")!;
+    expect(
+      casino.jobs.map((job) => [job.type, job.challengeDesc, job.enemyLevels, job.standingStages]),
+    ).toEqual([
+      ["Assassination", "Spin Three-Eyed Jesters", [70, 75], [1000]],
+      ["Mayhem", "Complete the mission in time", [80, 85], [2000]],
+      ["Void Cascade", "Kill Drowners with Jackpot weapons", [90, 95], [3000]],
+      ["Survival", "Maintain life support", [100, 105], [4000]],
+    ]);
+    // 45.0.0's pools rolled decorations on Assassination for the same seed.
+    const old = manifests450 as Record<string, JobManifest>;
+    expect(rollChallengeBounties(old.casino!, 5355)[0]!.challenge).toMatch(/DestroyDecoration/);
+  });
+
+  it("gives the four levelled jobs the node level plus the tier's offset, and its standing", () => {
     for (const b of boards) {
-      expect(b.jobs.map((job) => [job.tierIndex, job.enemyLevels])).toEqual([
-        [0, [55, 60]],
-        [1, [65, 70]],
-        [2, [75, 80]],
-        [3, [85, 90]],
+      expect(b.jobs.map((job) => [job.tierIndex, job.enemyLevels, job.standingStages])).toEqual([
+        [0, [70, 75], [1000]],
+        [1, [80, 85], [2000]],
+        [2, [90, 95], [3000]],
+        [3, [100, 105], [4000]],
       ]);
     }
   });
@@ -162,10 +184,10 @@ describe("parseFornaxBounties", () => {
     }) as FornaxBoard[];
     const casino = named.find((b) => b.syndicateKey === "TauFornaxCasino")!;
     expect(casino.jobs.map((job) => [job.type, job.challengeDesc])).toEqual([
-      ["Void Cascade", "Cascade Below Half"],
-      ["Mayhem", "Fast Complete"],
-      ["Assassination", "Assassination Fast Complete"],
-      ["Überleben", "Kill Eximus"],
+      ["Void Cascade", "Kill Drowners with Jackpot weapons"],
+      ["Mayhem", "Spin Three-Eyed Jesters"],
+      ["Assassination", "Destroy decorations"],
+      ["Überleben", "Maintain life support"],
     ]);
   });
 
@@ -200,13 +222,13 @@ describe("parseFornaxBounties", () => {
     const [docks] = parseFornaxBounties(rotation.syndicateMissions, DURING, {
       ...idText,
       challengeText: (path) =>
-        path.endsWith("TauKillEximusHardChallenge")
-          ? { desc: "Kill 10 Eximus", name: "Eximus Hunter" }
+        path.endsWith("TauMayhemHighValueDestructiblesHardChallenge")
+          ? { desc: "Destroy 10 Jackpots", name: "Jackpot Hunter" }
           : null,
     }) as Array<FornaxBoard & { jobs: Array<{ challengeName?: string }> }>;
     expect(docks!.jobs[2]).toMatchObject({
-      challengeDesc: "Kill 10 Eximus",
-      challengeName: "Eximus Hunter",
+      challengeDesc: "Destroy 10 Jackpots",
+      challengeName: "Jackpot Hunter",
     });
     expect(docks!.jobs[0]).not.toHaveProperty("challengeName");
   });
@@ -228,11 +250,22 @@ describe("fornaxChallengeLabel", () => {
     expect(fornaxChallengeLabel("/Lotus/Types/Challenges/Tau/TauKillEximusHardChallenge")).toBe(
       "Kill Eximus",
     );
+    expect(
+      fornaxChallengeLabel("/Lotus/Types/Challenges/Tau/TauRacketLoseChipsOnDamageChallenge"),
+    ).toBe("Racket Lose Chips On Damage");
+  });
+
+  it("uses the board's own wording where testers have read it", () => {
     expect(fornaxChallengeLabel("/Lotus/Types/Challenges/Tau/TauFastCompleteChallenge")).toBe(
-      "Fast Complete",
+      "Complete the mission in time",
     );
     expect(
-      fornaxChallengeLabel("/Lotus/Types/Challenges/Tau/TauSurvivalAboveHalfVeryHardChallenge"),
-    ).toBe("Survival Above Half");
+      fornaxChallengeLabel("/Lotus/Types/Challenges/Tau/TauCasinoUseSlotMachineEasyChallenge"),
+    ).toBe("Spin Three-Eyed Jesters");
+    expect(
+      fornaxChallengeLabel(
+        "/Lotus/Types/Challenges/Tau/TauKillWithSlotMachineWeaponVeryHardChallenge",
+      ),
+    ).toBe("Kill Drowners with Jackpot weapons");
   });
 });

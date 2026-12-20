@@ -3,6 +3,7 @@ import { withScope } from "./logger";
 import { storeItemPath } from "../config/shared/itemPath";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { fetchWithTimeout } from "../config/shared/fetchWithTimeout";
+import { toFiniteNonNegativeInt } from "../config/shared/numeric";
 import { MISSION_TYPE_LABELS, nodeMissionLabel } from "../config/shared/missionTypes";
 import type {
   AlertRaw,
@@ -704,9 +705,9 @@ async function fetchWarframestatExtras(): Promise<{
         jobs: (sm.jobs || []).map((j) => ({
           type: j.type || "Unknown",
           enemyLevels: Array.isArray(j.enemyLevels)
-            ? [j.enemyLevels[0] || 0, j.enemyLevels[1] || 0]
+            ? [levelOf(j.enemyLevels[0]), levelOf(j.enemyLevels[1])]
             : [0, 0],
-          standingStages: j.standingStages || [],
+          standingStages: standingList(j.standingStages),
           minMR: j.minMR || 0,
         })),
       }));
@@ -1085,6 +1086,20 @@ function asList<T>(value: T[] | undefined): T[] {
   return Array.isArray(value) ? value : [];
 }
 
+/** Standing amounts from a feed: a real array only, so a scalar or an object
+ * cannot reach the renderer. Every position is kept (a bad amount becomes 0)
+ * because the stage count is the array length. */
+function standingList(value: unknown): number[] {
+  return Array.isArray(value)
+    ? value.map((n) => (typeof n === "number" && Number.isFinite(n) ? n : 0))
+    : [];
+}
+
+/** One enemy level from a feed as a number; anything unusable becomes 0. */
+function levelOf(value: unknown): number {
+  return toFiniteNonNegativeInt(value) ?? 0;
+}
+
 /** DE ships these singly or as an array: take the live entry, else the first. */
 function activeEntry<T extends { Expiry?: WorldStateDate }>(
   value: T | T[] | undefined,
@@ -1413,8 +1428,8 @@ export function parseRaw(raw: WorldStateRaw | null): Record<string, unknown> | n
           return {
             type,
             jobType: j.jobType,
-            enemyLevels: [j.minEnemyLevel || 0, j.maxEnemyLevel || 0],
-            standingStages: j.xpAmounts || [],
+            enemyLevels: [levelOf(j.minEnemyLevel), levelOf(j.maxEnemyLevel)],
+            standingStages: standingList(j.xpAmounts),
             minMR: j.masteryReq || 0,
           };
         }),

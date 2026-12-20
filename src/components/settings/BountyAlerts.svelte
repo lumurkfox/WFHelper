@@ -10,7 +10,7 @@
     isPredictedBountyBoard,
     syndicateDisplayName,
   } from "../../../config/shared/bountyAlerts.js";
-  import { bountyBoardName } from "../../lib/world/bountyAlerts.js";
+  import { bountyBoardName, isRetiredBountyWatch } from "../../lib/world/bountyAlerts.js";
   import type { SourceChannelToggles } from "../../../config/shared/notifications.js";
 
   /** How World state notifications are routed now; Settings owns the live copy. */
@@ -85,6 +85,16 @@
                 data-bounty-predicted
                 >{$tr("world.bountyPredicted")}<span class="sr-only"
                   >: {$tr("world.bountyPredictedTip")}</span
+                ></span
+              >
+            {/if}
+            {#if isRetiredBountyWatch(alert)}
+              <span
+                class="inline-flex cursor-help items-center rounded-full border border-danger/40 bg-danger/10 px-2 py-0.5 text-xs font-semibold text-danger"
+                title={$tr("settings.bountyAlertRetiredTip")}
+                data-bounty-retired
+                >{$tr("settings.bountyAlertRetired")}<span class="sr-only"
+                  >: {$tr("settings.bountyAlertRetiredTip")}</span
                 ></span
               >
             {/if}

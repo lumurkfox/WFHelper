@@ -154,9 +154,12 @@
   import BountyAlertBell from "../components/world/BountyAlertBell.svelte";
   import {
     bountyBoardName,
+    bountyStanding,
     findBountyAlert,
+    steelPathLevels,
     watchedBountyCount,
   } from "../lib/world/bountyAlerts.js";
+  import { formatNumber } from "../lib/format.js";
   import CollapsibleSection from "../components/CollapsibleSection.svelte";
   import HeaderTabs from "../components/HeaderTabs.svelte";
   import ArbiSchedule from "../components/world/ArbiSchedule.svelte";
@@ -165,7 +168,7 @@
   import WorldWeekOverview from "../components/world/WorldWeekOverview.svelte";
   import NightwaveShop from "../components/world/NightwaveShop.svelte";
   import VendorRotations from "../components/world/VendorRotations.svelte";
-  import { tr, type Translator } from "../lib/i18n.js";
+  import { locale, tr, type Translator } from "../lib/i18n.js";
   import InvasionItem from "../components/world/InvasionItem.svelte";
   import BaroInventoryCard from "../components/world/BaroInventoryCard.svelte";
   import BaroPlanner from "../components/world/BaroPlanner.svelte";
@@ -994,6 +997,11 @@
                                 job.node ? job.type : titleCase(job.type),
                                 job.jobType ?? job.type,
                               )}
+                              {@const jobStanding = bountyStanding(job)}
+                              {@const spLevels = steelPathLevels(
+                                group.syndicateKey,
+                                job.enemyLevels,
+                              )}
                               <div
                                 class="bounty-row flex w-full items-center gap-1 hover:bg-surface-hover"
                                 class:bounty-row-watched={!!findBountyAlert(
@@ -1004,13 +1012,13 @@
                                 data-bounty-row
                               >
                                 <button
-                                  class="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent px-0 py-1 text-left text-sm text-inherit cursor-pointer"
+                                  class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 border-0 bg-transparent px-0 py-1 text-left text-sm text-inherit cursor-pointer"
                                   aria-expanded={!!collapsed[`bounty-${group.syndicateKey}-${ji}`]}
                                   on:click={() =>
                                     toggleSection(`bounty-${group.syndicateKey}-${ji}`)}
                                 >
                                   <span
-                                    class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-text-primary"
+                                    class="min-w-0 flex-[1_1_10rem] overflow-hidden text-ellipsis whitespace-nowrap text-text-primary"
                                   >
                                     {jobLabel}
                                     {#if job.challengeDesc}
@@ -1020,12 +1028,40 @@
                                     {/if}
                                   </span>
                                   <span
-                                    class="shrink-0 font-display whitespace-nowrap text-accent text-base"
-                                    >{job.enemyLevels[0]}-{job.enemyLevels[1]}</span
+                                    class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-0.5"
+                                    data-bounty-stats
                                   >
-                                  <WorldToggleIcon
-                                    collapsed={!collapsed[`bounty-${group.syndicateKey}-${ji}`]}
-                                  />
+                                    {#if jobStanding > 0}
+                                      <span
+                                        class="shrink-0 whitespace-nowrap text-xs tabular-nums text-text-secondary"
+                                        data-bounty-standing
+                                        >{$tr("dailies.standing", {
+                                          amount: formatNumber(jobStanding, $locale),
+                                        })}</span
+                                      >
+                                    {/if}
+                                    <span
+                                      class="shrink-0 font-display whitespace-nowrap text-accent text-base"
+                                      data-bounty-levels
+                                      >{job.enemyLevels[0]}-{job.enemyLevels[1]}</span
+                                    >
+                                    {#if spLevels}
+                                      <span
+                                        class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-display text-sm text-warning"
+                                        title={$tr("world.bountySteelPathTip")}
+                                        data-bounty-sp-levels
+                                        ><span
+                                          class="rounded-sm bg-warning/20 px-1 py-px text-[0.625rem] font-bold uppercase tracking-[0.06em]"
+                                          >{$tr("world.spBadge")}</span
+                                        >{spLevels[0]}-{spLevels[1]}<span class="sr-only"
+                                          >: {$tr("world.bountySteelPathTip")}</span
+                                        ></span
+                                      >
+                                    {/if}
+                                    <WorldToggleIcon
+                                      collapsed={!collapsed[`bounty-${group.syndicateKey}-${ji}`]}
+                                    />
+                                  </span>
                                 </button>
                                 <BountyAlertBell
                                   {group}

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 
 import { DB_GET_WORLD_STATE } from "../config/shared/ipcChannels";
 import type { WorldState } from "../src/types/world";
@@ -14,6 +14,62 @@ import {
 
 interface FixtureMain {
   bountyWorld: WorldState;
+}
+
+/** Rows whose label, stats group or bell touch each other, or spill out of the
+ *  row, as "what: how". Checked on every visible row, so a wrapped row cannot
+ *  hide behind a tidy one. */
+async function bountyRowOverlaps(rows: Locator): Promise<{ checked: number; problems: string[] }> {
+  return rows.evaluateAll((els) => {
+    const tol = 1;
+    const problems: string[] = [];
+    let checked = 0;
+    const touches = (a: DOMRect, b: DOMRect) =>
+      a.left < b.right - tol &&
+      b.left < a.right - tol &&
+      a.top < b.bottom - tol &&
+      b.top < a.bottom - tol;
+    els.forEach((row, index) => {
+      const box = row.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) return;
+      const button = row.querySelector("button:not([data-bounty-bell])");
+      const named: Array<[string, Element | null | undefined]> = [
+        ["label", button?.firstElementChild],
+        ["stats", row.querySelector("[data-bounty-stats]")],
+        ["bell", row.querySelector("[data-bounty-bell]")],
+      ];
+      const parts = named.flatMap(([name, el]) =>
+        el ? [{ name, rect: el.getBoundingClientRect() }] : [],
+      );
+      if (parts.length !== 3) {
+        problems.push(`row ${index}: missing a label, stats group or bell`);
+        return;
+      }
+      checked++;
+      for (const part of parts) {
+        if (part.rect.left < box.left - tol || part.rect.right > box.right + tol) {
+          problems.push(`row ${index}: ${part.name} leaves the row`);
+        }
+      }
+      for (let a = 0; a < parts.length; a++) {
+        for (let b = a + 1; b < parts.length; b++) {
+          if (touches(parts[a]!.rect, parts[b]!.rect)) {
+            problems.push(`row ${index}: ${parts[a]!.name} overlaps ${parts[b]!.name}`);
+          }
+        }
+      }
+      // Inside the stats group, standing, levels and the toggle keep apart too.
+      const kids = Array.from(row.querySelector("[data-bounty-stats]")?.children ?? []).map((el) =>
+        el.getBoundingClientRect(),
+      );
+      for (let a = 0; a < kids.length; a++) {
+        for (let b = a + 1; b < kids.length; b++) {
+          if (touches(kids[a]!, kids[b]!)) problems.push(`row ${index}: stats items overlap`);
+        }
+      }
+    });
+    return { checked, problems };
+  });
 }
 
 function buildWorld(now: number): WorldState {
@@ -99,6 +155,10 @@ test("a bounty's bell watches it, marks it on the board and lists it in Settings
     await openHex();
     await expect(rows.filter({ hasText: "Crack 3 safes" })).toHaveCount(1);
     const safeRow = rows.filter({ hasText: "Crack 3 safes" });
+    // Each row shows its standing and its Steel Path levels next to the normal ones.
+    await expect(safeRow.locator("[data-bounty-standing]")).toHaveText("5,000 standing");
+    await expect(safeRow.locator("[data-bounty-levels]")).toHaveText("105-110");
+    await expect(safeRow.locator("[data-bounty-sp-levels]")).toContainText("205-210");
     const bell = safeRow.locator("[data-bounty-bell]");
     await expect(bell).toHaveAttribute("aria-pressed", "false");
     await bell.click();
@@ -175,6 +235,24 @@ test("a bounty's bell watches it, marks it on the board and lists it in Settings
       path: test.info().outputPath("bounties-narrow-150.png"),
       animations: "disabled",
     });
+    const narrow = await bountyRowOverlaps(section.locator("[data-bounty-row]"));
+    expect(narrow.checked).toBeGreaterThanOrEqual(2);
+    expect(narrow.problems).toEqual([]);
+
+    // Two board columns at the lg breakpoint, still at 150% text.
+    await setLayoutViewport(page, 1024, 900);
+    await openView(page, "world");
+    await openHex();
+    const ostrons = section.getByRole("button", { name: /Ostrons/ }).first();
+    if ((await ostrons.getAttribute("aria-expanded")) !== "true") await ostrons.click();
+    await expect(ostrons).toHaveAttribute("aria-expanded", "true");
+    const wide = await bountyRowOverlaps(section.locator("[data-bounty-row]"));
+    expect(wide.checked).toBeGreaterThanOrEqual(3);
+    expect(wide.problems).toEqual([]);
+    await section.screenshot({
+      path: test.info().outputPath("bounties-1024-150.png"),
+      animations: "disabled",
+    });
 
     expect(errors).toEqual([]);
   } finally {
@@ -195,9 +273,9 @@ function buildFornaxWorld(now: number): WorldState {
     node,
     challenge: `/Lotus/Types/Challenges/Tau/${challenge}`,
     challengeDesc,
-    enemyLevels: [55 + tierIndex * 10, 60 + tierIndex * 10] as [number, number],
+    enemyLevels: [70 + tierIndex * 10, 75 + tierIndex * 10] as [number, number],
     tierIndex,
-    standingStages: [],
+    standingStages: [1000 * (tierIndex + 1)],
   });
   return {
     bounties: [
@@ -211,22 +289,22 @@ function buildFornaxWorld(now: number): WorldState {
             "Spy",
             "TauNode123",
             "TauCasinoUseSlotMachineEasyChallenge",
-            "Casino Use Slot Machine",
+            "Spin Three-Eyed Jesters",
             0,
           ),
+          job("Racket", "TauNode121", "TauRacketKillThievesChallenge", "Racket Kill Thieves", 1),
           job(
-            "Racket",
-            "TauNode121",
-            "TauKillBlackRainEnemiesChallenge",
-            "Kill Black Rain Enemies",
-            1,
+            "Void Cascade",
+            "TauNode105",
+            "TauCascadeBelowHalfHardChallenge",
+            "Cascade Below Half",
+            2,
           ),
-          job("Void Cascade", "TauNode105", "TauKillEximusHardChallenge", "Kill Eximus", 2),
           job(
             "Assassination",
             "TauNode103",
-            "TauKillWithSlotMachineWeaponVeryHardChallenge",
-            "Kill With Slot Machine Weapon",
+            "TauAssassinationFastCompleteVeryHardChallenge",
+            "Complete the mission in time",
             3,
           ),
         ],
@@ -235,7 +313,15 @@ function buildFornaxWorld(now: number): WorldState {
         syndicate: "Fornax Docks",
         syndicateKey: "TauFornaxDocks",
         expiry,
-        jobs: [job("Spy", "TauNode122", "TauKillEximusChallenge", "Kill Eximus", 1)],
+        jobs: [
+          job(
+            "Spy",
+            "TauNode122",
+            "TauSpyAvoidHackingWrongVaultChallenge",
+            "Spy Avoid Hacking Wrong Vault",
+            1,
+          ),
+        ],
       },
     ],
   };
@@ -282,11 +368,14 @@ test("the Junkyard board says it is predicted and can be watched", async () => {
     const rows = header.locator("xpath=..").locator("[data-bounty-row]");
     await expect(rows).toHaveCount(4);
     // The row names the mission the node runs, not the raw node id.
-    const eximus = rows.filter({ hasText: "Kill Eximus" });
-    await expect(eximus).toContainText("Void Cascade");
-    await expect(eximus).not.toContainText("TauNode");
-    await expect(eximus).toContainText("75-80");
-    const bell = eximus.locator("[data-bounty-bell]");
+    const cascade = rows.filter({ hasText: "Cascade Below Half" });
+    await expect(cascade).toHaveCount(1);
+    await expect(cascade).toContainText("Void Cascade");
+    await expect(cascade).not.toContainText("TauNode");
+    await expect(cascade.locator("[data-bounty-levels]")).toHaveText("90-95");
+    await expect(cascade.locator("[data-bounty-sp-levels]")).toContainText("190-195");
+    await expect(cascade.locator("[data-bounty-standing]")).toHaveText("3,000 standing");
+    const bell = cascade.locator("[data-bounty-bell]");
     await bell.click();
     await expect(bell).toHaveAttribute("aria-pressed", "true");
     await expect(section.locator("[data-bounty-watched-badge]")).toHaveText("1 watched");
@@ -295,12 +384,35 @@ test("the Junkyard board says it is predicted and can be watched", async () => {
       animations: "disabled",
     });
 
+    // A watch saved before 45.0.5 on a challenge the boards no longer roll.
+    await page.evaluate(() =>
+      window.api.setOverlaySettings({
+        bountyAlertChange: {
+          watch: true,
+          syndicateKey: "TauFornaxDocks",
+          jobKey: "challenge:TauKillEximus",
+          missionType: "Spy",
+          challengeDesc: "Kill Eximus",
+        },
+      }),
+    );
     await openView(page, "settings");
     const list = page.locator("[data-bounty-alerts]");
     await expect(list).toContainText("Fornax Junkyard");
     await expect(list).toContainText("Void Cascade");
     await expect(list).not.toContainText("TauNode");
-    await expect(list).toContainText("Kill Eximus");
+    await expect(list).toContainText("Cascade Below Half");
+    await expect(list).not.toContainText("Kill Black Rain");
+    const retired = list.locator("[data-bounty-retired]");
+    await expect(retired).toHaveCount(1);
+    await expect(retired).toHaveText(/No longer in the game/);
+    await expect(retired).toHaveAttribute("title", /Update 45\.0\.5 removed this challenge/);
+    await expect(list.locator("li").filter({ hasText: "Kill Eximus" })).toContainText(
+      "No longer in the game",
+    );
+    await expect(list.locator("li").filter({ hasText: "Cascade Below Half" })).not.toContainText(
+      "No longer in the game",
+    );
     await expect(list.locator("[data-bounty-predicted]")).toHaveAttribute(
       "title",
       /not been confirmed in game/,
@@ -326,6 +438,9 @@ test("the Junkyard board says it is predicted and can be watched", async () => {
       (el) => el.getBoundingClientRect().toJSON() as DOMRect,
     );
     expect(badgeBox.right).toBeLessThanOrEqual(width);
+    const narrow = await bountyRowOverlaps(rows);
+    expect(narrow.checked).toBe(4);
+    expect(narrow.problems).toEqual([]);
 
     expect(errors).toEqual([]);
   } finally {
