@@ -29,6 +29,12 @@
   import { restoreWorkspaceOnLaunch } from "./stores/workspaces.js";
   import { tourActive } from "./stores/tour.js";
   import { autoFocusSearch } from "./stores/preferences.js";
+  import {
+    hotkeyRecordingActive,
+    navigateToSection,
+    navigationHotkeys,
+  } from "./stores/navigationHotkeys.js";
+  import { isTypingTarget, matchesHotkeyEvent } from "./lib/navigationHotkeys.js";
   import { activeItem, activeComponent, activeRelic } from "./stores/modals.js";
   import { bulkSellOpen } from "./stores/inventorySelection.js";
   import { setInventoryStatus } from "./lib/actions.js";
@@ -282,17 +288,34 @@
       }
       return;
     }
-    if (e.key !== "Escape") return;
-    if ($activeItem) {
-      activeItem.set(null);
+    if (e.key === "Escape") {
+      if ($activeItem) {
+        activeItem.set(null);
+        return;
+      }
+      if ($activeComponent) {
+        activeComponent.set(null);
+        return;
+      }
+      if ($activeRelic) {
+        activeRelic.set(null);
+      }
       return;
     }
-    if ($activeComponent) {
-      activeComponent.set(null);
+    if (
+      isPopoutWindow ||
+      $hotkeyRecordingActive ||
+      isTypingTarget(e.target) ||
+      document.querySelector('[role="dialog"]') !== null
+    ) {
       return;
     }
-    if ($activeRelic) {
-      activeRelic.set(null);
+    for (const binding of $navigationHotkeys) {
+      if (binding.hotkey && matchesHotkeyEvent(binding.hotkey, e)) {
+        e.preventDefault();
+        navigateToSection(binding.view, binding.subtab);
+        return;
+      }
     }
   }
 </script>

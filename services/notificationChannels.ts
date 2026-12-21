@@ -11,13 +11,16 @@ import { normalizeErrorMessage } from "../config/shared/errors";
 import { withAbortTimeout } from "../config/shared/fetchWithTimeout";
 import {
   DEFAULT_SOURCE_CHANNELS,
+  isRoutableNotificationSource,
   NOTIFICATION_SOURCES,
+  ROUTABLE_NOTIFICATION_SOURCES,
   WEBHOOK_CHANNELS,
 } from "../config/shared/notifications";
 import type {
   DispatchReach,
   NotificationChannelState,
   NotificationSource,
+  RoutableNotificationSource,
   SetDiscordPingResult,
   SetWebhookResult,
   SourceChannelToggles,
@@ -51,6 +54,7 @@ export type ValidatedWebhookUrl = { ok: true; url: string } | { ok: false; error
 
 interface StoredChannelConfig {
   webhooks: Partial<Record<WebhookChannel, string>>;
+  discordSourceWebhooks: Partial<Record<RoutableNotificationSource, string>>;
   sources: Record<NotificationSource, SourceChannelToggles>;
   nativeOnlyWhileGameRunning: boolean;
   discordPingUserId: string;
@@ -59,6 +63,7 @@ interface StoredChannelConfig {
 function emptyConfig(): StoredChannelConfig {
   return {
     webhooks: {},
+    discordSourceWebhooks: {},
     sources: defaultSources(),
     nativeOnlyWhileGameRunning: false,
     discordPingUserId: "",
@@ -70,12 +75,6 @@ function parseDiscordUserId(raw: string): string | null {
   const text = raw.trim();
   if (!text) return "";
   return DISCORD_USER_ID.test(text) ? text : null;
-}
-
-function byChannel<T>(make: () => T): Record<WebhookChannel, T> {
-  const out = {} as Record<WebhookChannel, T>;
-  for (const channel of WEBHOOK_CHANNELS) out[channel] = make();
-  return out;
 }
 
 function defaultSources(): Record<NotificationSource, SourceChannelToggles> {
@@ -124,28 +123,44 @@ function decryptWebhookUrl(value: string): string | null {
 
 /** Same policy as the WFM session file: without safeStorage the secret is
  *  dropped rather than written in the clear, so only the toggles persist. */
-function encryptWebhooks(
-  webhooks: Partial<Record<WebhookChannel, string>>,
-): Partial<Record<WebhookChannel, string>> {
-  const out: Partial<Record<WebhookChannel, string>> = {};
+function encryptUrlMap<K extends string>(
+  keys: readonly K[],
+  urls: Partial<Record<K, string>>,
+  labelPrefix: string,
+): Partial<Record<K, string>> {
+  const out: Partial<Record<K, string>> = {};
   let available: boolean | undefined;
-  for (const channel of WEBHOOK_CHANNELS) {
-    const url = webhooks[channel];
+  for (const key of keys) {
+    const url = urls[key];
     if (!url) continue;
     available ??= encryptionAvailable();
     if (!available) {
-      log.warn(`[Channels] safeStorage unavailable - ${channel} webhook not persisted to disk`);
+      log.warn(
+        `[Channels] safeStorage unavailable - ${labelPrefix}${key} webhook not persisted to disk`,
+      );
       continue;
     }
     try {
-      out[channel] = `${ENCRYPTED_PREFIX}${safeStorage.encryptString(url).toString("base64")}`;
+      out[key] = `${ENCRYPTED_PREFIX}${safeStorage.encryptString(url).toString("base64")}`;
     } catch (err) {
       log.warn(
-        `[Channels] failed to encrypt the ${channel} webhook: ${normalizeErrorMessage(err)}`,
+        `[Channels] failed to encrypt the ${labelPrefix}${key} webhook: ${normalizeErrorMessage(err)}`,
       );
     }
   }
   return out;
+}
+
+function encryptWebhooks(
+  webhooks: Partial<Record<WebhookChannel, string>>,
+): Partial<Record<WebhookChannel, string>> {
+  return encryptUrlMap(WEBHOOK_CHANNELS, webhooks, "");
+}
+
+function encryptSourceWebhooks(
+  webhooks: Partial<Record<RoutableNotificationSource, string>>,
+): Partial<Record<RoutableNotificationSource, string>> {
+  return encryptUrlMap(ROUTABLE_NOTIFICATION_SOURCES, webhooks, "discord:");
 }
 
 // Shape only: the destination is re-validated before every send, because this
@@ -169,6 +184,17 @@ function reviveConfig(parsed: unknown): StoredChannelConfig | null {
       if (typeof value !== "string") continue;
       const url = decryptWebhookUrl(value);
       if (url) config.webhooks[channel] = url;
+    }
+  }
+
+  const discordSourceWebhooks = raw.discordSourceWebhooks;
+  if (discordSourceWebhooks && typeof discordSourceWebhooks === "object") {
+    const stored = discordSourceWebhooks as Record<string, unknown>;
+    for (const source of ROUTABLE_NOTIFICATION_SOURCES) {
+      const value = stored[source];
+      if (typeof value !== "string") continue;
+      const url = decryptWebhookUrl(value);
+      if (url) config.discordSourceWebhooks[source] = url;
     }
   }
 
@@ -208,6 +234,7 @@ function persist(): void {
   if (config) {
     cache.write({
       webhooks: encryptWebhooks(config.webhooks),
+      discordSourceWebhooks: encryptSourceWebhooks(config.discordSourceWebhooks),
       sources: config.sources,
       nativeOnlyWhileGameRunning: config.nativeOnlyWhileGameRunning,
       discordPingUserId: config.discordPingUserId,
@@ -226,15 +253,25 @@ export function maskWebhookUrl(raw: string): string {
 
 export function getChannelState(): NotificationChannelState {
   const current = load();
-  const webhooks = byChannel<WebhookStatus>(() => ({ configured: false, masked: "" }));
+  const webhooks = {} as Record<WebhookChannel, WebhookStatus>;
   for (const channel of WEBHOOK_CHANNELS) {
     const url = current.webhooks[channel];
-    if (url) webhooks[channel] = { configured: true, masked: maskWebhookUrl(url) };
+    webhooks[channel] = url
+      ? { configured: true, masked: maskWebhookUrl(url) }
+      : { configured: false, masked: "" };
+  }
+  const discordSourceWebhooks: Partial<Record<RoutableNotificationSource, WebhookStatus>> = {};
+  for (const source of ROUTABLE_NOTIFICATION_SOURCES) {
+    const url = current.discordSourceWebhooks[source];
+    discordSourceWebhooks[source] = url
+      ? { configured: true, masked: maskWebhookUrl(url) }
+      : { configured: false, masked: "" };
   }
   const sources = {} as Record<NotificationSource, SourceChannelToggles>;
   for (const source of NOTIFICATION_SOURCES) sources[source] = { ...current.sources[source] };
   return {
     webhooks,
+    discordSourceWebhooks,
     sources,
     nativeOnlyWhileGameRunning: current.nativeOnlyWhileGameRunning,
     discordPingUserId: current.discordPingUserId,
@@ -498,8 +535,28 @@ async function postOnce(url: string, body: string): Promise<SendOutcome> {
   }
 }
 
-async function sendWebhook(channel: WebhookChannel, body: string): Promise<SendOutcome> {
-  const url = load().webhooks[channel];
+function resolveQueueUrl(queueKey: string): string | undefined {
+  if (queueKey === "discord") return load().webhooks.discord;
+  if (queueKey === "generic") return load().webhooks.generic;
+  if (queueKey.startsWith("discord:")) {
+    const source = queueKey.slice("discord:".length);
+    if (isRoutableNotificationSource(source)) return load().discordSourceWebhooks[source];
+  }
+  return undefined;
+}
+
+function resolveDiscordDestination(
+  source: NotificationSource,
+): { queueKey: string; url: string } | null {
+  if (isRoutableNotificationSource(source)) {
+    const override = load().discordSourceWebhooks[source];
+    if (override) return { queueKey: `discord:${source}`, url: override };
+  }
+  const fallback = load().webhooks.discord;
+  return fallback ? { queueKey: "discord", url: fallback } : null;
+}
+
+async function sendUrl(url: string | undefined, body: string): Promise<SendOutcome> {
   if (!url) return failed("not configured");
   const checked = await validateWebhookUrl(url);
   if (!checked.ok) return failed(`blocked url (${checked.error})`);
@@ -511,9 +568,19 @@ interface QueuedNotification {
   attempts: number;
 }
 
-const queues = byChannel<QueuedNotification[]>(() => []);
-const draining = byChannel<boolean>(() => false);
-const blockedUntil = byChannel<number>(() => 0);
+// Discord rate-limits per webhook URL, so each destination gets its own queue/backoff.
+const queues = new Map<string, QueuedNotification[]>();
+const draining = new Set<string>();
+const blockedUntil = new Map<string, number>();
+
+function getQueue(queueKey: string): QueuedNotification[] {
+  let queue = queues.get(queueKey);
+  if (!queue) {
+    queue = [];
+    queues.set(queueKey, queue);
+  }
+  return queue;
+}
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -522,53 +589,54 @@ function delay(ms: number): Promise<void> {
   });
 }
 
-function describe(channel: WebhookChannel): string {
-  const url = load().webhooks[channel];
-  return url ? maskWebhookUrl(url) : channel;
+function describe(queueKey: string): string {
+  const url = resolveQueueUrl(queueKey);
+  return url ? maskWebhookUrl(url) : queueKey;
 }
 
-async function drain(channel: WebhookChannel): Promise<void> {
-  if (draining[channel]) return;
-  draining[channel] = true;
+async function drain(queueKey: string): Promise<void> {
+  if (draining.has(queueKey)) return;
+  draining.add(queueKey);
   try {
-    while (queues[channel].length > 0) {
-      const wait = blockedUntil[channel] - Date.now();
+    const queue = getQueue(queueKey);
+    while (queue.length > 0) {
+      const wait = (blockedUntil.get(queueKey) ?? 0) - Date.now();
       if (wait > 0) await delay(wait);
-      const item = queues[channel][0];
+      const item = queue[0];
       if (!item) break;
 
-      const outcome = await sendWebhook(channel, item.body);
+      const outcome = await sendUrl(resolveQueueUrl(queueKey), item.body);
       // The head can be dropped by an overflow while the request is in flight.
       const removeHead = (): void => {
-        if (queues[channel][0] === item) queues[channel].shift();
+        if (queue[0] === item) queue.shift();
       };
 
       if (outcome.rateLimited) {
         item.attempts += 1;
-        blockedUntil[channel] = Date.now() + outcome.retryAfterMs;
+        blockedUntil.set(queueKey, Date.now() + outcome.retryAfterMs);
         if (item.attempts < MAX_SEND_ATTEMPTS) continue;
         removeHead();
-        log.warn(`[Channels] ${channel} dropped a notification after ${item.attempts} 429s`);
+        log.warn(`[Channels] ${queueKey} dropped a notification after ${item.attempts} 429s`);
         continue;
       }
 
       removeHead();
-      if (!outcome.ok) log.warn(`[Channels] ${describe(channel)} post failed: ${outcome.error}`);
+      if (!outcome.ok) log.warn(`[Channels] ${describe(queueKey)} post failed: ${outcome.error}`);
     }
   } finally {
-    draining[channel] = false;
+    draining.delete(queueKey);
   }
 }
 
-function enqueue(channel: WebhookChannel, body: string): void {
-  const queue = queues[channel];
+function enqueue(queueKey: string, body: string): void {
+  const queue = getQueue(queueKey);
   queue.push({ body, attempts: 0 });
   while (queue.length > MAX_QUEUE_ENTRIES) {
     queue.shift();
-    log.warn(`[Channels] ${channel} queue is full - dropped the oldest notification`);
+    log.warn(`[Channels] ${queueKey} queue is full - dropped the oldest notification`);
   }
-  void drain(channel).catch((err) => {
-    log.warn(`[Channels] ${channel} drain failed: ${normalizeErrorMessage(err)}`);
+  void drain(queueKey).catch((err) => {
+    log.warn(`[Channels] ${queueKey} drain failed: ${normalizeErrorMessage(err)}`);
   });
 }
 
@@ -599,11 +667,6 @@ function routesFor(source: NotificationSource): SourceChannelToggles {
   return load().sources[source] ?? DEFAULT_SOURCE_CHANNELS[source];
 }
 
-function configuredWebhookChannels(): WebhookChannel[] {
-  const configured = load().webhooks;
-  return WEBHOOK_CHANNELS.filter((channel) => configured[channel]);
-}
-
 /** What a dispatch for `source` would do right now, using the same routing and
  *  gate `dispatch` applies: "delivers" when the desktop toast or a configured
  *  webhook would get it, "unsupported" when the toast is routed but the system
@@ -613,8 +676,8 @@ function configuredWebhookChannels(): WebhookChannel[] {
  *  it nowhere to go. */
 export function dispatchReach(source: NotificationSource, nativeSupported: boolean): DispatchReach {
   const routes = routesFor(source);
-  const webhook = routes.webhook && configuredWebhookChannels().length > 0;
-  if (webhook) return "delivers";
+  const hasWebhook = Boolean(resolveDiscordDestination(source) || load().webhooks.generic);
+  if (routes.webhook && hasWebhook) return "delivers";
   if (!routes.native) return "notRouted";
   // The toast is silently skipped on a system without desktop notifications.
   if (!nativeSupported) return "unsupported";
@@ -636,8 +699,12 @@ export function dispatch(payload: NotificationDispatch, deliverNative?: () => vo
 
   if (!routes.webhook) return;
   const at = new Date().toISOString();
-  for (const channel of configuredWebhookChannels()) {
-    enqueue(channel, buildBody(channel, payload, at));
+  const discordDest = resolveDiscordDestination(payload.source);
+  if (discordDest) {
+    enqueue(discordDest.queueKey, buildBody("discord", payload, at));
+  }
+  if (load().webhooks.generic) {
+    enqueue("generic", buildBody("generic", payload, at));
   }
 }
 
@@ -655,8 +722,31 @@ export async function setWebhookUrl(
 
 export function clearWebhook(channel: WebhookChannel): NotificationChannelState {
   delete load().webhooks[channel];
-  queues[channel].length = 0;
-  blockedUntil[channel] = 0;
+  const queue = queues.get(channel);
+  if (queue) queue.length = 0;
+  blockedUntil.delete(channel);
+  persist();
+  return getChannelState();
+}
+
+export async function setSourceWebhookUrl(
+  source: RoutableNotificationSource,
+  url: string,
+): Promise<SetWebhookResult> {
+  const checked = await validateWebhookUrl(url);
+  if (!checked.ok) return { ok: false, error: checked.error };
+  load().discordSourceWebhooks[source] = checked.url;
+  persist();
+  log.info(`[Channels] discord:${source} webhook set to ${maskWebhookUrl(checked.url)}`);
+  return { ok: true, state: getChannelState() };
+}
+
+export function clearSourceWebhook(source: RoutableNotificationSource): NotificationChannelState {
+  const queueKey = `discord:${source}`;
+  delete load().discordSourceWebhooks[source];
+  const queue = queues.get(queueKey);
+  if (queue) queue.length = 0;
+  blockedUntil.delete(queueKey);
   persist();
   return getChannelState();
 }
@@ -688,15 +778,33 @@ export function setNativeOnlyWhileGameRunning(enabled: boolean): NotificationCha
 
 /** Awaited rather than queued: the settings button is useless without a result. */
 export async function testWebhook(channel: WebhookChannel): Promise<WebhookTestResult> {
-  if (!load().webhooks[channel]) return { ok: false, error: "not-configured" };
+  const url = load().webhooks[channel];
+  if (!url) return { ok: false, error: "not-configured" };
   const payload: NotificationDispatch = {
     source: "test",
     title: "WFHelper test notification",
     body: "Notification channels are wired up.",
   };
-  const outcome = await sendWebhook(channel, buildBody(channel, payload, new Date().toISOString()));
+  const outcome = await sendUrl(url, buildBody(channel, payload, new Date().toISOString()));
   if (outcome.ok) return { ok: true };
   if (outcome.error.indexOf("blocked url") === 0) return { ok: false, error: "blocked-url" };
   log.warn(`[Channels] ${describe(channel)} test failed: ${outcome.error}`);
+  return { ok: false, error: "failed" };
+}
+
+export async function testSourceWebhook(
+  source: RoutableNotificationSource,
+): Promise<WebhookTestResult> {
+  const url = load().discordSourceWebhooks[source];
+  if (!url) return { ok: false, error: "not-configured" };
+  const payload: NotificationDispatch = {
+    source: "test",
+    title: "WFHelper test notification",
+    body: "Notification channels are wired up.",
+  };
+  const outcome = await sendUrl(url, buildBody("discord", payload, new Date().toISOString()));
+  if (outcome.ok) return { ok: true };
+  if (outcome.error.indexOf("blocked url") === 0) return { ok: false, error: "blocked-url" };
+  log.warn(`[Channels] ${describe(`discord:${source}`)} test failed: ${outcome.error}`);
   return { ok: false, error: "failed" };
 }

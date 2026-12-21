@@ -1,13 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  NOTIFICATION_CHANNELS_CLEAR_SOURCE_WEBHOOK,
   NOTIFICATION_CHANNELS_CLEAR_WEBHOOK,
   NOTIFICATION_CHANNELS_GET,
   NOTIFICATION_CHANNELS_SET_DISCORD_PING,
   NOTIFICATION_CHANNELS_SET_GAME_GATE,
   NOTIFICATION_CHANNELS_SET_SOURCE,
+  NOTIFICATION_CHANNELS_SET_SOURCE_WEBHOOK,
   NOTIFICATION_CHANNELS_SET_WEBHOOK,
   NOTIFICATION_CHANNELS_TEST,
+  NOTIFICATION_CHANNELS_TEST_SOURCE_WEBHOOK,
 } from "../../config/shared/ipcChannels";
 import type { NotificationChannelState } from "../../config/shared/notifications";
 
@@ -20,6 +23,9 @@ const h = vi.hoisted(() => ({
   getChannelState: vi.fn(),
   setWebhookUrl: vi.fn(),
   clearWebhook: vi.fn(),
+  setSourceWebhookUrl: vi.fn(),
+  clearSourceWebhook: vi.fn(),
+  testSourceWebhook: vi.fn(),
   setSourceChannels: vi.fn(),
   setNativeOnlyWhileGameRunning: vi.fn(),
   setDiscordPingUserId: vi.fn(),
@@ -38,6 +44,9 @@ vi.mock("../../services/notificationChannels", () => ({
   getChannelState: h.getChannelState,
   setWebhookUrl: h.setWebhookUrl,
   clearWebhook: h.clearWebhook,
+  setSourceWebhookUrl: h.setSourceWebhookUrl,
+  clearSourceWebhook: h.clearSourceWebhook,
+  testSourceWebhook: h.testSourceWebhook,
   setSourceChannels: h.setSourceChannels,
   setNativeOnlyWhileGameRunning: h.setNativeOnlyWhileGameRunning,
   setDiscordPingUserId: h.setDiscordPingUserId,
@@ -64,6 +73,9 @@ beforeEach(async () => {
   h.getChannelState.mockReset().mockReturnValue(STATE);
   h.setWebhookUrl.mockReset().mockResolvedValue({ ok: true, state: STATE });
   h.clearWebhook.mockReset().mockReturnValue(STATE);
+  h.setSourceWebhookUrl.mockReset().mockResolvedValue({ ok: true, state: STATE });
+  h.clearSourceWebhook.mockReset().mockReturnValue(STATE);
+  h.testSourceWebhook.mockReset().mockResolvedValue({ ok: true });
   h.setSourceChannels.mockReset().mockReturnValue(STATE);
   h.setNativeOnlyWhileGameRunning.mockReset().mockReturnValue(STATE);
   h.setDiscordPingUserId.mockReset().mockReturnValue({ ok: true, state: STATE });
@@ -77,6 +89,9 @@ describe("notification channel IPC", () => {
       NOTIFICATION_CHANNELS_GET,
       NOTIFICATION_CHANNELS_SET_WEBHOOK,
       NOTIFICATION_CHANNELS_CLEAR_WEBHOOK,
+      NOTIFICATION_CHANNELS_SET_SOURCE_WEBHOOK,
+      NOTIFICATION_CHANNELS_CLEAR_SOURCE_WEBHOOK,
+      NOTIFICATION_CHANNELS_TEST_SOURCE_WEBHOOK,
       NOTIFICATION_CHANNELS_SET_SOURCE,
       NOTIFICATION_CHANNELS_SET_GAME_GATE,
       NOTIFICATION_CHANNELS_SET_DISCORD_PING,
@@ -162,5 +177,35 @@ describe("notification channel IPC", () => {
 
   it("returns the current state for a plain read", () => {
     expect(call(NOTIFICATION_CHANNELS_GET)).toBe(STATE);
+  });
+
+  it("validates per-source Discord webhook override IPC calls", async () => {
+    await expect(
+      call(NOTIFICATION_CHANNELS_SET_SOURCE_WEBHOOK, "worldState", "https://discord.com/x/1234"),
+    ).resolves.toEqual({ ok: true, state: STATE });
+    expect(h.setSourceWebhookUrl).toHaveBeenCalledWith("worldState", "https://discord.com/x/1234");
+
+    await expect(
+      call(NOTIFICATION_CHANNELS_SET_SOURCE_WEBHOOK, "test", "https://discord.com/x/1234"),
+    ).resolves.toEqual({ ok: false, error: "invalid-url" });
+    await expect(call(NOTIFICATION_CHANNELS_SET_SOURCE_WEBHOOK, "worldState", 42)).resolves.toEqual(
+      { ok: false, error: "empty" },
+    );
+    expect(h.setSourceWebhookUrl).toHaveBeenCalledTimes(1);
+
+    expect(call(NOTIFICATION_CHANNELS_CLEAR_SOURCE_WEBHOOK, "worldState")).toBe(STATE);
+    expect(h.clearSourceWebhook).toHaveBeenCalledWith("worldState");
+    expect(call(NOTIFICATION_CHANNELS_CLEAR_SOURCE_WEBHOOK, "test")).toBe(STATE);
+    expect(h.clearSourceWebhook).toHaveBeenCalledTimes(1);
+
+    await expect(call(NOTIFICATION_CHANNELS_TEST_SOURCE_WEBHOOK, "worldState")).resolves.toEqual({
+      ok: true,
+    });
+    expect(h.testSourceWebhook).toHaveBeenCalledWith("worldState");
+    await expect(call(NOTIFICATION_CHANNELS_TEST_SOURCE_WEBHOOK, "test")).resolves.toEqual({
+      ok: false,
+      error: "not-configured",
+    });
+    expect(h.testSourceWebhook).toHaveBeenCalledTimes(1);
   });
 });

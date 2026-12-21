@@ -39,6 +39,7 @@
   import { layoutBreakpoint, layoutState, sectionsOf } from "../stores/layout.js";
   import { locale, tr } from "../lib/i18n.js";
   import { dateFormat } from "../stores/preferences.js";
+  import { pendingSubtabNavigation } from "../stores/navigationHotkeys.js";
   import type { DailyStatEntry, SessionStats, TradeEvent } from "../types/ipc.js";
   import type { MessageKey, Translator } from "../lib/i18n.js";
   import ModalShell from "../components/ModalShell.svelte";
@@ -77,6 +78,12 @@
   } from "../lib/stats/chartData.js";
 
   const statsTab = persistedString("stats-tab", ["tracking", "personal"] as const, "tracking");
+
+  $: if ($pendingSubtabNavigation?.view === "stats") {
+    const requested = $pendingSubtabNavigation.subtab;
+    pendingSubtabNavigation.set(null);
+    statsTab.set(requested === "personal" ? "personal" : "tracking");
+  }
   $: statsTabs = [
     { key: "tracking", label: $tr("profile.tracking") },
     { key: "personal", label: $tr("profile.personal") },

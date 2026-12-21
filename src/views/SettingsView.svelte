@@ -32,6 +32,8 @@
   import NotificationSoundSettings from "../components/NotificationSoundSettings.svelte";
   import RewardOverlayEditor from "../components/RewardOverlayEditor.svelte";
   import OverlayPlacementDialog from "../components/setup/OverlayPlacementDialog.svelte";
+  import NavigationHotkeysModal from "../components/settings/NavigationHotkeysModal.svelte";
+  import { navigationHotkeys } from "../stores/navigationHotkeys.js";
   import { invoke, send, getPlatform } from "../lib/ipc.js";
   import { onInventoryLoaded } from "../lib/actions.js";
   import {
@@ -90,6 +92,7 @@
   import type {
     NotificationChannelState,
     NotificationSource,
+    RoutableNotificationSource,
     SourceChannelToggles,
     WebhookChannel,
     WebhookTestError,
@@ -147,6 +150,7 @@
   }
 
   let placementOpen = false;
+  let hotkeysModalOpen = false;
   let customizationRevision = 0;
   let languageChoice: LocaleCode;
   $: languageChoice = $locale;
@@ -512,7 +516,7 @@
   };
 
   const SOURCE_ROWS = ROUTABLE_NOTIFICATION_SOURCES.map((source) => ({
-    source: source as NotificationSource,
+    source,
     labelKey: SOURCE_LABEL_KEYS[source],
   }));
 
@@ -533,6 +537,8 @@
   let channelState: NotificationChannelState | null = null;
   let webhookDrafts: Record<WebhookChannel, string> = { discord: "", generic: "" };
   let webhookBusy: Record<WebhookChannel, boolean> = { discord: false, generic: false };
+  let sourceWebhookDrafts: Partial<Record<RoutableNotificationSource, string>> = {};
+  let sourceWebhookBusy: Partial<Record<RoutableNotificationSource, boolean>> = {};
   let discordPingDraft = "";
 
   // Only main knows the saved URLs, so the drafts stay empty and the row shows the masked form.
@@ -589,6 +595,54 @@
       flashStatus($tr("settings.webhookTestFailed"), true);
     } finally {
       webhookBusy = { ...webhookBusy, [channel]: false };
+    }
+  }
+
+  async function saveSourceWebhook(source: RoutableNotificationSource): Promise<void> {
+    sourceWebhookBusy = { ...sourceWebhookBusy, [source]: true };
+    try {
+      const result = await invoke(
+        "setNotificationSourceWebhook",
+        source,
+        sourceWebhookDrafts[source] ?? "",
+      );
+      if (result.ok) {
+        channelState = result.state;
+        sourceWebhookDrafts = { ...sourceWebhookDrafts, [source]: "" };
+        flashStatus($tr("settings.webhookSaved"), false);
+      } else {
+        flashStatus($tr(WEBHOOK_ERROR_KEYS[result.error]), true);
+      }
+    } catch {
+      flashStatus($tr("settings.saveFailed"), true);
+    } finally {
+      sourceWebhookBusy = { ...sourceWebhookBusy, [source]: false };
+    }
+  }
+
+  async function clearSourceWebhook(source: RoutableNotificationSource): Promise<void> {
+    sourceWebhookBusy = { ...sourceWebhookBusy, [source]: true };
+    try {
+      channelState = await invoke("clearNotificationSourceWebhook", source);
+      sourceWebhookDrafts = { ...sourceWebhookDrafts, [source]: "" };
+      flashStatus($tr("settings.webhookCleared"), false);
+    } catch {
+      flashStatus($tr("settings.saveFailed"), true);
+    } finally {
+      sourceWebhookBusy = { ...sourceWebhookBusy, [source]: false };
+    }
+  }
+
+  async function testSourceWebhook(source: RoutableNotificationSource): Promise<void> {
+    sourceWebhookBusy = { ...sourceWebhookBusy, [source]: true };
+    try {
+      const result = await invoke("testNotificationSourceWebhook", source);
+      if (result.ok) flashStatus($tr("settings.webhookTestSent"), false);
+      else flashStatus($tr(WEBHOOK_TEST_ERROR_KEYS[result.error]), true);
+    } catch {
+      flashStatus($tr("settings.webhookTestFailed"), true);
+    } finally {
+      sourceWebhookBusy = { ...sourceWebhookBusy, [source]: false };
     }
   }
 
@@ -848,6 +902,31 @@
                   bind:checked={form.betaUpdatesEnabled}
                   on:change={autoSave}
                 />
+              </SettingsRow>
+            </div>
+          </SettingsSection>
+
+          <SettingsSection
+            title={$tr("settings.hotkeysTitle")}
+            description={$tr("settings.hotkeysDesc")}
+          >
+            <div class="mt-2.5 grid gap-1">
+              <SettingsRow
+                as="div"
+                label={$tr("settings.hotkeysRowLabel")}
+                hint={$navigationHotkeys.length > 0
+                  ? $tr("settings.hotkeysRowHint", { count: $navigationHotkeys.length })
+                  : undefined}
+                dataSetting="navigation-hotkeys"
+              >
+                <button
+                  type="button"
+                  class="btn-secondary btn-sm"
+                  data-open-nav-hotkeys
+                  on:click={() => (hotkeysModalOpen = true)}
+                >
+                  {$tr("settings.hotkeysConfigure")}
+                </button>
               </SettingsRow>
             </div>
           </SettingsSection>
@@ -1303,8 +1382,10 @@
               {#each SOURCE_ROWS as row (row.source)}
                 {@const toggles =
                   channelState?.sources[row.source] ?? DEFAULT_SOURCE_CHANNELS[row.source]}
+                {@const sourceStatus = channelState?.discordSourceWebhooks?.[row.source]}
                 <SettingsRow
                   label={$tr(row.labelKey)}
+                  hint={sourceStatus?.configured ? sourceStatus.masked : undefined}
                   dataSetting={`notify-source-${row.source}`}
                   as="div"
                 >
@@ -1329,6 +1410,38 @@
                     </label>
                   </span>
                 </SettingsRow>
+                {#if toggles.webhook || sourceStatus?.configured}
+                  <div
+                    class="mb-1 flex flex-wrap items-center justify-end gap-2 pl-4"
+                    data-source-webhook={row.source}
+                  >
+                    <input
+                      type="url"
+                      class="settings-input"
+                      placeholder={$tr("settings.webhookSourceOverridePlaceholder")}
+                      disabled={Boolean(sourceWebhookBusy[row.source])}
+                      bind:value={sourceWebhookDrafts[row.source]}
+                    />
+                    <button
+                      class="btn-secondary btn-sm"
+                      disabled={Boolean(sourceWebhookBusy[row.source]) ||
+                        !sourceWebhookDrafts[row.source]}
+                      on:click={() => saveSourceWebhook(row.source)}>{$tr("common.save")}</button
+                    >
+                    <button
+                      class="btn-secondary btn-sm"
+                      disabled={Boolean(sourceWebhookBusy[row.source]) || !sourceStatus?.configured}
+                      on:click={() => testSourceWebhook(row.source)}
+                      >{$tr("settings.webhookTest")}</button
+                    >
+                    <button
+                      class="btn-secondary btn-sm"
+                      disabled={Boolean(sourceWebhookBusy[row.source]) || !sourceStatus?.configured}
+                      on:click={() => clearSourceWebhook(row.source)}
+                      >{$tr("settings.webhookClear")}</button
+                    >
+                  </div>
+                {/if}
               {/each}
             </div>
           </SettingsSection>
@@ -1340,7 +1453,8 @@
           <SettingsSection>
             <BountyAlerts
               worldRoute={channelState?.sources.worldState ?? DEFAULT_SOURCE_CHANNELS.worldState}
-              webhookReady={Object.values(channelState?.webhooks ?? {}).some((w) => w.configured)}
+              webhookReady={Object.values(channelState?.webhooks ?? {}).some((w) => w.configured) ||
+                Boolean(channelState?.discordSourceWebhooks?.worldState?.configured)}
             />
           </SettingsSection>
         </div>
@@ -1633,6 +1747,9 @@
 {/if}
 {#if placementOpen}
   <OverlayPlacementDialog onClose={closePlacement} />
+{/if}
+{#if hotkeysModalOpen}
+  <NavigationHotkeysModal onClose={() => (hotkeysModalOpen = false)} />
 {/if}
 
 <style>

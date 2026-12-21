@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BaroHistory } from "../../../config/shared/baroHistory";
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn(), toast: vi.fn() }));
+vi.mock("../../../src/data/baroHistorySeed", () => ({ BARO_HISTORY_SEED: null }));
 vi.mock("../../../src/lib/wfm/backendLite", () => ({ fetchBackendBaroHistory: mocks.fetch }));
 vi.mock("../../../src/stores/toasts", () => ({ addToast: mocks.toast }));
 

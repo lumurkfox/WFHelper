@@ -54,6 +54,7 @@
   import PtRunDetail from "../components/profitTaker/PtRunDetail.svelte";
   import { ptBestRunIds, ptFilterRuns, type PtFilters } from "../lib/profitTakerStats.js";
   import { persistedString } from "../lib/persistence.js";
+  import { pendingSubtabNavigation } from "../stores/navigationHotkeys.js";
   import PtAnalytics from "../components/profitTaker/PtAnalytics.svelte";
   import { ARBI_COMPARE_MAX } from "../lib/arbi/arbiCompare.js";
   import {
@@ -98,6 +99,13 @@
     } catch {
       // tab pref is best-effort
     }
+  }
+
+  $: if ($pendingSubtabNavigation?.view === "arbi") {
+    const requested = $pendingSubtabNavigation.subtab;
+    pendingSubtabNavigation.set(null);
+    setAnalyzeTab(requested);
+    selectedRunId = null;
   }
   $: tabOptions = [
     { key: "arbitrations", label: $tr("common.arbitrations") },

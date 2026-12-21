@@ -54,6 +54,12 @@ function relativeLuminance(rgb: Rgb): number {
   return 0.2126 * srgbToLinear(rgb.r) + 0.7152 * srgbToLinear(rgb.g) + 0.0722 * srgbToLinear(rgb.b);
 }
 
+/** True when a CSS color is darker than mid-luminance (defaults to true if unparseable). */
+export function isDarkColor(color: string): boolean {
+  const rgb = parseColor(color);
+  return rgb ? relativeLuminance(rgb) < 0.5 : true;
+}
+
 /** WCAG contrast ratio (>= 1). */
 export function contrastRatio(color1: string, color2: string): number {
   const rgb1 = parseColor(color1);

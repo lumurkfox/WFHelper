@@ -15,6 +15,7 @@
   import { formatNumber } from "../lib/format.js";
   import { locale, tr, type MessageKey } from "../lib/i18n.js";
   import { dateFormat } from "../stores/preferences.js";
+  import { pendingSubtabNavigation } from "../stores/navigationHotkeys.js";
   import { getPlatform, invoke, on } from "../lib/ipc.js";
   import { log } from "../lib/log.js";
   import {
@@ -53,6 +54,15 @@
   const SEARCH_DEBOUNCE_MS = 250;
 
   const periodStore = persistedString("wf_missions_period", MISSION_PERIODS, "7d");
+
+  $effect(() => {
+    const pending = $pendingSubtabNavigation;
+    if (pending?.view === "missions") {
+      pendingSubtabNavigation.set(null);
+      const next = MISSION_PERIODS.find((candidate) => candidate === pending.subtab);
+      if (next) periodStore.set(next);
+    }
+  });
 
   let page = $state<MissionRewardsPage | null>(null);
   let summaries = $state<MissionRewardSummaryView[]>([]);

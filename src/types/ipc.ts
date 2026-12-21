@@ -64,6 +64,7 @@ import type {
   NotificationChannelState,
   NotificationEntry,
   NotificationSource,
+  RoutableNotificationSource,
   SetDiscordPingResult,
   SetWebhookResult,
   SourceChannelToggles,
@@ -519,6 +520,18 @@ export interface IpcInvokeMap {
   clearNotificationWebhook: {
     args: [channel: WebhookChannel];
     return: NotificationChannelState;
+  };
+  setNotificationSourceWebhook: {
+    args: [source: RoutableNotificationSource, url: string];
+    return: SetWebhookResult;
+  };
+  clearNotificationSourceWebhook: {
+    args: [source: RoutableNotificationSource];
+    return: NotificationChannelState;
+  };
+  testNotificationSourceWebhook: {
+    args: [source: RoutableNotificationSource];
+    return: WebhookTestResult;
   };
   setNotificationSourceChannels: {
     args: [source: NotificationSource, toggles: SourceChannelToggles];

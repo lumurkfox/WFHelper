@@ -37,6 +37,7 @@
   import { marketContracts, marketSession } from "../stores/market.js";
   import { hiddenTabs } from "../stores/sidebarTabs.js";
   import { addToast } from "../stores/toasts.js";
+  import { pendingSubtabNavigation } from "../stores/navigationHotkeys.js";
   import { readStorage, writeStorage } from "../lib/persistence.js";
   import { tr } from "../lib/i18n.js";
   import { openMarketAlerts } from "../lib/marketAlertsNav.js";
@@ -255,6 +256,20 @@
     viewTab = key as RivenViewTab;
     writeStorage(VIEW_TAB_KEY, key);
   }
+
+  $effect(() => {
+    const pending = $pendingSubtabNavigation;
+    if (pending?.view === "rivens") {
+      pendingSubtabNavigation.set(null);
+      if (
+        pending.subtab === "unveiled" ||
+        pending.subtab === "veiled" ||
+        pending.subtab === "finder"
+      ) {
+        setViewTab(pending.subtab);
+      }
+    }
+  });
 
   const ELEMENT_ICONS: Record<string, string> = ELEMENT_ICON_URLS;
 

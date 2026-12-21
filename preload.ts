@@ -100,6 +100,9 @@ import {
   NOTIFICATION_CHANNELS_GET,
   NOTIFICATION_CHANNELS_SET_WEBHOOK,
   NOTIFICATION_CHANNELS_CLEAR_WEBHOOK,
+  NOTIFICATION_CHANNELS_SET_SOURCE_WEBHOOK,
+  NOTIFICATION_CHANNELS_CLEAR_SOURCE_WEBHOOK,
+  NOTIFICATION_CHANNELS_TEST_SOURCE_WEBHOOK,
   NOTIFICATION_CHANNELS_SET_SOURCE,
   NOTIFICATION_CHANNELS_SET_GAME_GATE,
   NOTIFICATION_CHANNELS_SET_DISCORD_PING,
@@ -355,6 +358,15 @@ try {
     getNotificationChannels: inv<"getNotificationChannels">(NOTIFICATION_CHANNELS_GET),
     setNotificationWebhook: inv<"setNotificationWebhook">(NOTIFICATION_CHANNELS_SET_WEBHOOK),
     clearNotificationWebhook: inv<"clearNotificationWebhook">(NOTIFICATION_CHANNELS_CLEAR_WEBHOOK),
+    setNotificationSourceWebhook: inv<"setNotificationSourceWebhook">(
+      NOTIFICATION_CHANNELS_SET_SOURCE_WEBHOOK,
+    ),
+    clearNotificationSourceWebhook: inv<"clearNotificationSourceWebhook">(
+      NOTIFICATION_CHANNELS_CLEAR_SOURCE_WEBHOOK,
+    ),
+    testNotificationSourceWebhook: inv<"testNotificationSourceWebhook">(
+      NOTIFICATION_CHANNELS_TEST_SOURCE_WEBHOOK,
+    ),
     setNotificationSourceChannels: inv<"setNotificationSourceChannels">(
       NOTIFICATION_CHANNELS_SET_SOURCE,
     ),

@@ -3,6 +3,7 @@
   import AnalysisEmpty from "./AnalysisEmpty.svelte";
   import ItemImage from "../ItemImage.svelte";
   import ThemedButton from "../ThemedButton.svelte";
+  import ThemedInput from "../ThemedInput.svelte";
   import ThemedPanel from "../ThemedPanel.svelte";
   import { locale, tr } from "../../lib/i18n.js";
   import { log } from "../../lib/log.js";
@@ -26,6 +27,7 @@
   let loading = $state(true);
   let loadedAt = $state(0);
   let mode = $state<Mode>("volume");
+  let searchQuery = $state("");
 
   onMount(() => {
     let cancelled = false;
@@ -60,10 +62,28 @@
       : [...current.items].sort((a, b) => b.value - a.value);
   });
 
-  // Split in reading order so the left column still runs 1..n/2 top to bottom.
-  const splitAt = $derived(Math.ceil(rows.length / 2));
-  const leftRows = $derived(rows.slice(0, splitAt));
-  const rightRows = $derived(rows.slice(splitAt));
+  interface RankedTopTradedItem {
+    item: TopTradedItem;
+    rank: number;
+  }
+
+  const rankedRows = $derived<RankedTopTradedItem[]>(
+    rows.map((item, index) => ({ item, rank: index + 1 })),
+  );
+
+  const filteredRows = $derived.by(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return rankedRows;
+    return rankedRows.filter(({ item }) => {
+      const label = (item.name || titleFromSlug(item.slug)).toLowerCase();
+      return label.includes(query) || item.slug.toLowerCase().includes(query);
+    });
+  });
+
+  // Split in reading order so the left column still runs top to bottom.
+  const splitAt = $derived(Math.ceil(filteredRows.length / 2));
+  const leftRows = $derived(filteredRows.slice(0, splitAt));
+  const rightRows = $derived(filteredRows.slice(splitAt));
 
   const windowDays = $derived(doc?.windowDays ?? 7);
 
@@ -81,11 +101,22 @@
 
 <ThemedPanel className="flex min-w-0 flex-col p-3">
   <div class="flex min-w-0 flex-col gap-2" data-analysis-top-traded>
-    <div class="flex flex-wrap items-baseline justify-between gap-2">
+    <div
+      class="grid grid-cols-[1fr_minmax(10rem,18rem)_1fr] items-center gap-2 max-[720px]:flex max-[720px]:flex-wrap max-[720px]:justify-between"
+    >
       <span class="text-xs font-semibold uppercase tracking-wide text-text-muted">
         {$tr("analysis.topTraded.title")}
       </span>
-      <span class="flex items-center gap-2">
+      <div class="w-full min-w-0 max-[720px]:order-3" data-analysis-top-traded-search>
+        <ThemedInput
+          type="search"
+          bind:value={searchQuery}
+          placeholder={$tr("orderModal.searchItemsPlaceholder")}
+          disabled={loading || rows.length === 0}
+          className="w-full !py-1 !text-xs"
+        />
+      </div>
+      <span class="flex items-center justify-self-end gap-2">
         {#if updatedLabel}
           <span class="text-[0.65rem] text-text-muted" data-analysis-top-traded-updated>
             {updatedLabel}
@@ -119,8 +150,13 @@
         messageKey="analysis.topTraded.empty"
         marker="data-analysis-top-traded-empty"
       />
+    {:else if filteredRows.length === 0}
+      <AnalysisEmpty
+        messageKey="analysis.topTraded.noMatches"
+        marker="data-analysis-top-traded-no-matches"
+      />
     {:else}
-      {#snippet rankedColumn(items: TopTradedItem[], offset: number)}
+      {#snippet rankedColumn(items: RankedTopTradedItem[])}
         <div
           class="grid grid-cols-[1.75rem_2rem_minmax(6rem,1fr)_auto_auto_auto] content-start items-center gap-x-3 gap-y-1"
         >
@@ -139,12 +175,10 @@
             {$tr("analysis.topTraded.value")}
           </span>
 
-          {#each items as row, index (row.slug)}
+          {#each items as { item: row, rank } (row.slug)}
             {@const label = row.name || titleFromSlug(row.slug)}
             {@const link = itemLink.resolve(row.slug, label)}
-            <span class="text-right text-[0.65rem] tabular-nums text-text-muted"
-              >{offset + index + 1}</span
-            >
+            <span class="text-right text-[0.65rem] tabular-nums text-text-muted">{rank}</span>
             <span
               class="flex h-7 w-7 items-center justify-center overflow-hidden rounded border border-border/60 bg-surface-card"
             >
@@ -200,9 +234,9 @@
         class="grid max-h-[26rem] min-w-0 grid-cols-1 gap-x-6 overflow-y-auto pr-3 min-[1500px]:grid-cols-2"
         data-analysis-top-traded-scroll
       >
-        {@render rankedColumn(leftRows, 0)}
+        {@render rankedColumn(leftRows)}
         {#if rightRows.length > 0}
-          {@render rankedColumn(rightRows, splitAt)}
+          {@render rankedColumn(rightRows)}
         {/if}
       </div>
     {/if}

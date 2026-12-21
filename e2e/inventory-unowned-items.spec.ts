@@ -60,7 +60,7 @@ test.describe("Inventory unowned items", () => {
       await closeElectronTestHarness(harness);
     });
 
-    test("Equipment and Arcanes show missing cards while Everything stays owned-only", async () => {
+    test("Equipment, Arcanes and Everything show missing cards", async () => {
       const { page } = harness!;
       await showEquipment(page);
       const prime = page.locator(`[data-inventory-card="${ASH_PRIME}"]`);
@@ -94,10 +94,12 @@ test.describe("Inventory unowned items", () => {
       const arcane = page.locator("[data-inventory-card]").filter({ hasText: "Arcane Bellicose" });
       await expect(arcane.locator("[data-card-missing]")).toHaveText("Not owned");
 
-      await search.clear();
+      await search.fill("Ash");
       await page.locator('[data-tour-tab="everything"]').click();
       await expect(page.locator(`[data-inventory-card="${ASH}"]`)).toBeVisible();
-      await expect(page.locator("[data-card-missing]")).toHaveCount(0);
+      await expect(
+        page.locator(`[data-inventory-card="${ASH_PRIME}"] [data-card-missing]`),
+      ).toHaveText("Not owned");
     });
 
     test("Owned switches between owned and missing equipment", async () => {

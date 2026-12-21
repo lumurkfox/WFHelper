@@ -75,6 +75,16 @@ describe("isArcaneUpgrade", () => {
       isArcaneUpgrade("/Lotus/Mods/Rifle/Serration", { category: "Mods" }, resolved("Serration")),
     ).toBe(false);
   });
+
+  it("returns false for Peculiar mods under /CosmeticEnhancers/Peculiars/", () => {
+    expect(
+      isArcaneUpgrade(
+        "/Lotus/Upgrades/CosmeticEnhancers/Peculiars/FlowerPowerMod",
+        { category: "Mods", type: "Peculiar Mod" },
+        resolved("Peculiar Bloom"),
+      ),
+    ).toBe(false);
+  });
 });
 
 describe("isFocusUpgrade", () => {
@@ -116,6 +126,16 @@ describe("isLikelyModUpgrade", () => {
 
   it("matches by category containing 'mod'", () => {
     expect(isLikelyModUpgrade("/Lotus/X", { category: "Mod" }, resolved("X"))).toBe(true);
+  });
+
+  it("matches Peculiar mods under /CosmeticEnhancers/Peculiars/", () => {
+    expect(
+      isLikelyModUpgrade(
+        "/Lotus/Upgrades/CosmeticEnhancers/Peculiars/FlowerPowerMod",
+        {},
+        resolved("Peculiar Bloom"),
+      ),
+    ).toBe(true);
   });
 });
 
@@ -485,6 +505,13 @@ describe("deriveGroup", () => {
     expect(
       deriveGroup("Upgrades", "/Lotus/Upgrades/Mods/Rifle/Serration", {}, resolved("Serration")),
     ).toBe("mods");
+  });
+
+  it("classifies Peculiar mods under mods rather than arcanes", () => {
+    const entry: ItemDbEntry = { category: "Mods", type: "Peculiar Mod" };
+    const path = "/Lotus/Upgrades/CosmeticEnhancers/Peculiars/FlowerPowerMod";
+    expect(deriveGroup("Upgrades", path, entry, resolved("Peculiar Bloom"))).toBe("mods");
+    expect(deriveGroup("RawUpgrades", path, entry, resolved("Peculiar Bloom"))).toBe("mods");
   });
 
   it("classifies Upgrades non-mod/arcane as misc", () => {

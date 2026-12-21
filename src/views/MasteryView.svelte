@@ -29,6 +29,7 @@
   import LayoutGrid from "../components/layout/LayoutGrid.svelte";
 
   import { masteryData } from "../stores/mastery.js";
+  import { pendingSubtabNavigation } from "../stores/navigationHotkeys.js";
   import {
     wfmItems,
     foundryData,
@@ -202,6 +203,12 @@
   function selectViewTab(key: string): void {
     viewTab = VIEW_TAB_KEYS.includes(key) ? key : "collection";
     writeStorage(VIEW_TAB_KEY, viewTab);
+  }
+
+  $: if ($pendingSubtabNavigation?.view === "mastery") {
+    const requested = $pendingSubtabNavigation.subtab;
+    pendingSubtabNavigation.set(null);
+    selectViewTab(requested);
   }
 
   function orderedCategories(byCategory: Record<string, MasteryCategoryStats>): string[] {

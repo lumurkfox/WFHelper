@@ -346,6 +346,55 @@ describe("orderInventoryMatch", () => {
       state: "match",
     });
   });
+
+  it("counts rank-0 arcanes that can fuse into a rank 1+ arcane listing", () => {
+    const arcaneCat = catalog(PART_REF, "arcane_energize");
+
+    // 1x R5 + 21x R0 covers 2x R5.
+    expect(
+      orderInventoryMatch(
+        arcaneOrder({ modRank: 5, quantity: 2 }),
+        [arcane(5, 1), arcane(0, 21)],
+        arcaneCat,
+        {},
+      ),
+    ).toEqual({ state: "match" });
+
+    // 0x R5 + 42x R0 covers 2x R5 (no rank-mismatch warning).
+    expect(
+      orderInventoryMatch(arcaneOrder({ modRank: 5, quantity: 2 }), [arcane(0, 42)], arcaneCat, {}),
+    ).toEqual({ state: "match" });
+
+    // 0x R5 + 21x R0 covers 1 of 2 R5.
+    expect(
+      orderInventoryMatch(arcaneOrder({ modRank: 5, quantity: 2 }), [arcane(0, 21)], arcaneCat, {}),
+    ).toEqual({ state: "partial", owned: 1, listed: 2 });
+
+    // 0x R5 + 20x R0 is short of fusing even 1x R5.
+    expect(
+      orderInventoryMatch(arcaneOrder({ modRank: 5, quantity: 1 }), [arcane(0, 20)], arcaneCat, {}),
+    ).toEqual({ state: "rank-mismatch", ownedRank: 0 });
+
+    // R1 needs 3x R0 each; R3 needs 10x R0 each.
+    expect(
+      orderInventoryMatch(arcaneOrder({ modRank: 1, quantity: 2 }), [arcane(0, 6)], arcaneCat, {}),
+    ).toEqual({ state: "match" });
+    expect(
+      orderInventoryMatch(arcaneOrder({ modRank: 3, quantity: 1 }), [arcane(0, 10)], arcaneCat, {}),
+    ).toEqual({ state: "match" });
+
+    // Mods never fuse from rank-0 copies.
+    const modListing = order({ itemName: "Serration", modRank: 10, quantity: 2 });
+    const modInventory = [
+      mod("Serration", 10),
+      parsedItem({ name: "Serration", rank: 0, amount: 100, inventoryGroup: "mods" }),
+    ];
+    expect(orderInventoryMatch(modListing, modInventory, catalog(PART_REF), {})).toEqual({
+      state: "partial",
+      owned: 1,
+      listed: 2,
+    });
+  });
 });
 
 function arcane(rank: number, amount: number): ParsedItem {

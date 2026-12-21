@@ -174,6 +174,7 @@
   import BaroInventoryCard from "../components/world/BaroInventoryCard.svelte";
   import BaroPlanner from "../components/world/BaroPlanner.svelte";
   import { loadBaroHistory } from "../stores/baro.js";
+  import { pendingSubtabNavigation } from "../stores/navigationHotkeys.js";
   import CycleRow from "../components/world/CycleRow.svelte";
   import IconButtonCard from "../components/world/IconButtonCard.svelte";
   import WorldToggleIcon from "../components/world/WorldToggleIcon.svelte";
@@ -206,6 +207,12 @@
     } catch {
       // tab pref is best-effort
     }
+  }
+
+  $: if ($pendingSubtabNavigation?.view === "world") {
+    const requested = $pendingSubtabNavigation.subtab;
+    pendingSubtabNavigation.set(null);
+    setWorldTab(requested);
   }
   $: worldTabOptions = [
     { key: "world", label: $tr("common.world") },

@@ -66,16 +66,10 @@ for (const scenario of ["missing", "unavailable", "empty", "cached"] as const) {
         await expect(panel.locator("[data-baro-refresh]")).toBeDisabled();
         await expect(error).toHaveCount(0);
       } else {
-        await expect(error).toContainText(scenario === "cached" ? "saved records" : "unavailable");
+        await expect(error).toContainText("saved records");
       }
-      if (scenario === "empty" || scenario === "cached") {
-        await expect(panel.locator("[data-baro-coverage]")).toContainText(
-          "No visits have been recorded yet",
-        );
-      } else {
-        await expect(panel.locator("[data-baro-coverage]")).toHaveCount(0);
-        await expect(panel).not.toContainText("No visits have been recorded yet");
-      }
+      await expect(panel.locator("[data-baro-coverage]")).toContainText("Recorded visits since");
+      await expect(panel).not.toContainText("No visits have been recorded yet");
       await page.screenshot({
         path: test.info().outputPath(`baro-${scenario}.png`),
         animations: "disabled",
@@ -366,6 +360,7 @@ test("Baro plans a combined basket, preserves wishes and separates recorded pric
     });
     await expect(ducatBudget.locator("p").first()).toHaveText("0");
     await expect(creditBudget.locator("p").first()).toHaveText("0");
+    await panel.locator('[data-baro-filter="wishlist"]').click();
     await expect(row(primedFlow).locator("[data-baro-last-seen]")).toContainText("Last recorded:");
     await panel.locator('[data-baro-filter="current"]').click();
     await expect(panel.locator("[data-baro-row]")).toHaveCount(0);

@@ -5,6 +5,16 @@
   import { locale, tr, type LocaleCode } from "../../lib/i18n.js";
   import { invoke } from "../../lib/ipc.js";
   import { fetchBackendPriceHistory } from "../../lib/wfm/priceHistory.js";
+  import {
+    collectBaroVisitTimes,
+    hasBaroVisitInBucket,
+    projectBaroVisits,
+    resolveUniqueNameForSlug,
+    type BaroChartMarker,
+  } from "../../lib/wfm/baroChartMarkers.js";
+  import { baroHistory, loadBaroHistory } from "../../stores/baro.js";
+  import { wfmItems } from "../../stores/data.js";
+  import { worldData } from "../../stores/world.js";
 
   export let slug: string | null = null;
 
@@ -68,6 +78,7 @@
     xLabels: XLabel[];
     bars: VolumeBar[];
     markers: Marker[];
+    baroMarkers: BaroChartMarker[];
     step: number;
   }
 
@@ -84,6 +95,7 @@
   const MIN_WIDTH = 480;
   const FALLBACK_WIDTH = 900;
   const X_LABEL_SPACING = 150;
+  const BARO_MARKER_COLOR = "color-mix(in oklab, var(--danger) 68%, black)";
 
   const cache = new SvelteMap<string, StatBuckets>();
 
@@ -100,8 +112,10 @@
   let showMovingAvg = true;
   let showAvgPrice = false;
   let showDonchian = true;
+  let showBaroVisits = true;
 
   $: void load(slug);
+  $: if (slug) void loadBaroHistory();
 
   async function load(target: string | null): Promise<void> {
     const token = ++requestToken;
@@ -260,8 +274,13 @@
   $: entries = buckets ? buckets[period] : [];
   $: visible = ranks.length > 1 ? entries.filter((entry) => entry.rank === activeRank) : entries;
   $: monthNames = shortMonthNames($locale);
+  $: itemUniqueName = resolveUniqueNameForSlug(slug, $wfmItems);
+  $: baroVisitTimes = collectBaroVisitTimes(itemUniqueName, $baroHistory, $worldData?.voidTrader);
+  $: bucketMs = period === "48hours" ? 3_600_000 : 86_400_000;
   $: chart =
-    visible.length > 1 ? buildChart(visible, period, chartWidth, monthNames, $locale) : null;
+    visible.length > 1
+      ? buildChart(visible, period, chartWidth, monthNames, $locale, baroVisitTimes)
+      : null;
   $: hovered =
     chart && hoverIndex != null && hoverIndex < visible.length
       ? {
@@ -278,6 +297,7 @@
     width: number,
     months: string[],
     code: LocaleCode,
+    visitTimes: readonly number[],
   ): ChartModel {
     const plotW = width - MARGIN.left - MARGIN.right;
     const barWidth = Math.max(1, Math.min(18, plotW / (rows.length - 1) - 2));
@@ -401,6 +421,13 @@
         movingY: row.movingAvg == null ? null : priceY(row.movingAvg),
         avgY: row.avgPrice == null ? null : priceY(row.avgPrice),
       })),
+      baroMarkers: projectBaroVisits(
+        rows,
+        visitTimes,
+        xAt,
+        priceY,
+        span === "48hours" ? 3_600_000 : 86_400_000,
+      ),
       step,
     };
   }
@@ -529,6 +556,12 @@
     }
     return `${months[date.getUTCMonth()]} ${date.getUTCDate()}`;
   }
+
+  function formatBaroStamp(time: number, months: string[]): string {
+    const date = new Date(time);
+    const hour = String(date.getHours()).padStart(2, "0");
+    return `${months[date.getMonth()]} ${date.getDate()}, ${hour}:00`;
+  }
 </script>
 
 <div class="grid gap-3">
@@ -623,6 +656,16 @@
         ></span>
         {$tr("browse.donchianChannel")}
       </label>
+      {#if chart.baroMarkers.length > 0}
+        <label class="inline-flex cursor-pointer items-center gap-1.5">
+          <input type="checkbox" bind:checked={showBaroVisits} data-market-stats-baro-toggle />
+          <span
+            class="inline-block w-4 border-t-2 border-dashed"
+            style="border-color: {BARO_MARKER_COLOR}"
+          ></span>
+          {$tr("world.baroKiteer")}
+        </label>
+      {/if}
     </div>
 
     <!-- min-w-0 + overflow-hidden: the fixed-width svg must never hold the
@@ -692,6 +735,26 @@
                   height={candle.bodyH}
                   fill={tone}
                 />
+              {/each}
+            </g>
+          {/if}
+          {#if showBaroVisits && chart.baroMarkers.length > 0}
+            <g data-market-stats-baro-markers>
+              {#each chart.baroMarkers as marker (marker.time)}
+                <line
+                  x1={marker.x}
+                  y1={PRICE_BASE}
+                  x2={marker.x}
+                  y2={marker.lineY}
+                  stroke={BARO_MARKER_COLOR}
+                  stroke-width="1.4"
+                  stroke-dasharray="4 3"
+                  opacity="0.9"
+                >
+                  <title
+                    >{$tr("world.baroKiteer")} — {formatBaroStamp(marker.time, monthNames)}</title
+                  >
+                </line>
               {/each}
             </g>
           {/if}
@@ -821,6 +884,11 @@
             <div class="font-semibold text-accent">
               {formatHoverStamp(hovered.entry.time, period, monthNames)}
             </div>
+            {#if showBaroVisits && hasBaroVisitInBucket(hovered.entry.time, baroVisitTimes, bucketMs)}
+              <div class="font-medium" style="color: {BARO_MARKER_COLOR}">
+                {$tr("world.baroKiteer")}
+              </div>
+            {/if}
             {#if showMedian}
               <div class="text-text-secondary">
                 {$tr("browse.tooltipMedian", {

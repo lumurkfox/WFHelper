@@ -45,6 +45,8 @@ export const ROUTABLE_NOTIFICATION_SOURCES = [
   "customTimers",
 ] as const;
 
+export type RoutableNotificationSource = (typeof ROUTABLE_NOTIFICATION_SOURCES)[number];
+
 /** Longest notification body the history keeps; a sender that wants its whole
  *  text listed there keeps within it. */
 export const NOTIFICATION_BODY_MAX_CHARS = 500;
@@ -84,6 +86,8 @@ export interface WebhookStatus {
 
 export interface NotificationChannelState {
   webhooks: Record<WebhookChannel, WebhookStatus>;
+  /** Optional per-source Discord webhook overrides; falls back to `webhooks.discord`. */
+  discordSourceWebhooks?: Partial<Record<RoutableNotificationSource, WebhookStatus>>;
   sources: Record<NotificationSource, SourceChannelToggles>;
   /** Opt-in gate on desktop delivery only; webhooks keep firing either way. */
   nativeOnlyWhileGameRunning: boolean;
@@ -108,6 +112,9 @@ export type WebhookTestResult = { ok: true } | { ok: false; error: WebhookTestEr
 
 const WEBHOOK_CHANNEL_SET: ReadonlySet<string> = new Set<string>(WEBHOOK_CHANNELS);
 const NOTIFICATION_SOURCE_SET: ReadonlySet<string> = new Set<string>(NOTIFICATION_SOURCES);
+const ROUTABLE_NOTIFICATION_SOURCE_SET: ReadonlySet<string> = new Set<string>(
+  ROUTABLE_NOTIFICATION_SOURCES,
+);
 
 export function isWebhookChannel(value: unknown): value is WebhookChannel {
   return typeof value === "string" && WEBHOOK_CHANNEL_SET.has(value);
@@ -115,6 +122,10 @@ export function isWebhookChannel(value: unknown): value is WebhookChannel {
 
 export function isNotificationSource(value: unknown): value is NotificationSource {
   return typeof value === "string" && NOTIFICATION_SOURCE_SET.has(value);
+}
+
+export function isRoutableNotificationSource(value: unknown): value is RoutableNotificationSource {
+  return typeof value === "string" && ROUTABLE_NOTIFICATION_SOURCE_SET.has(value);
 }
 
 // English on purpose: history entries are stored, and a translated string would

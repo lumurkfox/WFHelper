@@ -61,6 +61,27 @@ describe("overlay opacity theme token", () => {
     expect(values.get(overlayOpacityCssVar("reward"))).toBe("58%");
     expect(values.get(overlayOpacityCssVar("planner"))).toBe("40%");
   });
+
+  it("sets color-scheme from the theme background luminance", () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal("document", {
+      documentElement: {
+        style: {
+          setProperty: (key: string, value: string) => values.set(key, value),
+          removeProperty: (key: string) => values.delete(key),
+        },
+      },
+    });
+    const dark = cloneDefaultTheme();
+    dark.colors = { ...THEME_PRESETS.tennoMinimal.colors };
+    applyTheme(dark);
+    expect(values.get("color-scheme")).toBe("dark");
+
+    const light = cloneDefaultTheme();
+    light.colors = { ...THEME_PRESETS.light.colors };
+    applyTheme(light);
+    expect(values.get("color-scheme")).toBe("light");
+  });
 });
 
 function stubStorage(raw: string | null): void {

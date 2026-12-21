@@ -1,15 +1,22 @@
 import { assertMainRendererSender, handleAuthorized } from "./ipcSecurity";
 import * as notificationChannels from "../services/notificationChannels";
 import {
+  NOTIFICATION_CHANNELS_CLEAR_SOURCE_WEBHOOK,
   NOTIFICATION_CHANNELS_CLEAR_WEBHOOK,
   NOTIFICATION_CHANNELS_GET,
   NOTIFICATION_CHANNELS_SET_DISCORD_PING,
   NOTIFICATION_CHANNELS_SET_GAME_GATE,
   NOTIFICATION_CHANNELS_SET_SOURCE,
+  NOTIFICATION_CHANNELS_SET_SOURCE_WEBHOOK,
   NOTIFICATION_CHANNELS_SET_WEBHOOK,
   NOTIFICATION_CHANNELS_TEST,
+  NOTIFICATION_CHANNELS_TEST_SOURCE_WEBHOOK,
 } from "../config/shared/ipcChannels";
-import { isNotificationSource, isWebhookChannel } from "../config/shared/notifications";
+import {
+  isNotificationSource,
+  isRoutableNotificationSource,
+  isWebhookChannel,
+} from "../config/shared/notifications";
 import type {
   NotificationChannelState,
   SetDiscordPingResult,
@@ -85,6 +92,34 @@ function register(): void {
     async (_event, channel: unknown): Promise<WebhookTestResult> => {
       if (!isWebhookChannel(channel)) return { ok: false, error: "not-configured" };
       return notificationChannels.testWebhook(channel);
+    },
+  );
+
+  handleAuthorized(
+    NOTIFICATION_CHANNELS_SET_SOURCE_WEBHOOK,
+    assertMainRendererSender,
+    async (_event, source: unknown, url: unknown): Promise<SetWebhookResult> => {
+      if (!isRoutableNotificationSource(source)) return { ok: false, error: "invalid-url" };
+      if (typeof url !== "string") return { ok: false, error: "empty" };
+      return notificationChannels.setSourceWebhookUrl(source, url);
+    },
+  );
+
+  handleAuthorized(
+    NOTIFICATION_CHANNELS_CLEAR_SOURCE_WEBHOOK,
+    assertMainRendererSender,
+    (_event, source: unknown): NotificationChannelState =>
+      isRoutableNotificationSource(source)
+        ? notificationChannels.clearSourceWebhook(source)
+        : notificationChannels.getChannelState(),
+  );
+
+  handleAuthorized(
+    NOTIFICATION_CHANNELS_TEST_SOURCE_WEBHOOK,
+    assertMainRendererSender,
+    async (_event, source: unknown): Promise<WebhookTestResult> => {
+      if (!isRoutableNotificationSource(source)) return { ok: false, error: "not-configured" };
+      return notificationChannels.testSourceWebhook(source);
     },
   );
 }
