@@ -15,6 +15,8 @@
   import { onMount } from "svelte";
 
   import { locale, tr, type MessageKey } from "../../lib/i18n.js";
+  import { formatDateTime } from "../../lib/dateFormat.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import { invoke, on, send } from "../../lib/ipc.js";
   import type { CodexScansResult } from "../../../config/shared/codexTypes.js";
   import type { CodexRow, CodexSortKey } from "../../lib/codexScans.js";
@@ -169,7 +171,7 @@
     ) ?? [];
   $: doneCount = rows.filter((row) => row.complete === true).length;
   $: knownCount = rows.filter((row) => row.complete !== null).length;
-  $: updatedLabel = fetchedAt ? new Date(fetchedAt).toLocaleString($locale) : null;
+  $: updatedLabel = fetchedAt ? formatDateTime(fetchedAt, $dateFormat, $locale) : null;
   $: refreshWait = Math.max(0, Math.ceil((nextRefreshAt - now) / 1000));
   $: errorKey =
     error === "no-account"

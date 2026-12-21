@@ -4,6 +4,8 @@
   import { formatDuration } from "../../lib/arbi/arbiChartData.js";
   import { isClientRun } from "../../lib/arbi/arbiClientRun.js";
   import { tr, locale } from "../../lib/i18n.js";
+  import { formatNamedDate } from "../../lib/dateFormat.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import { log } from "../../lib/log.js";
   import { arbiRuns, arbiRunsLoaded, loadArbiRuns } from "../../stores/arbiRuns.js";
   import { dashboardLayout, settingNumber, widgetSettings } from "../../stores/dashboard.js";
@@ -14,10 +16,7 @@
   const rows = $derived([...$arbiRuns].sort((a, b) => b.startedAt - a.startedAt).slice(0, limit));
 
   function runDate(startedAt: number): string {
-    return new Date(startedAt).toLocaleDateString($locale, {
-      month: "short",
-      day: "numeric",
-    });
+    return formatNamedDate(startedAt, $dateFormat, $locale);
   }
 
   // The run index is the store's own one-shot read, shared with the Arbitrations

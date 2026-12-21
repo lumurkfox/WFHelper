@@ -38,6 +38,7 @@
   import LayoutSection from "../components/layout/LayoutSection.svelte";
   import { layoutBreakpoint, layoutState, sectionsOf } from "../stores/layout.js";
   import { locale, tr } from "../lib/i18n.js";
+  import { dateFormat } from "../stores/preferences.js";
   import type { DailyStatEntry, SessionStats, TradeEvent } from "../types/ipc.js";
   import type { MessageKey, Translator } from "../lib/i18n.js";
   import ModalShell from "../components/ModalShell.svelte";
@@ -444,7 +445,7 @@
 
   function dotLabel(key: string, bar: ChartResult["bars"][number], absVal: number): string {
     const fmt = formatterFor(key);
-    let text = shortDate(bar.date, $locale);
+    let text = shortDate(bar.date, $locale, $dateFormat);
     if (!RESOURCE_IDS.has(key)) return `${text} | ${fmt(bar.value, $locale)}`;
     if (!Number.isNaN(absVal)) text += ` | ${fmt(absVal, $locale)}`;
     if (bar.value !== 0) {
@@ -689,7 +690,7 @@
                 class="text-center text-xs text-text-muted whitespace-nowrap overflow-visible"
                 style="width:{100 / exBars.length}%"
               >
-                {i % step === 0 ? shortDate(bar.date, $locale) : ""}
+                {i % step === 0 ? shortDate(bar.date, $locale, $dateFormat) : ""}
               </span>
             {/each}
           </div>
@@ -968,7 +969,9 @@
                                 class="text-center overflow-visible whitespace-nowrap shrink-0 text-xs"
                                 style="width:{100 / cd.bars.length}%"
                               >
-                                {i % dateStep === 0 ? shortDate(bar.date, $locale) : ""}
+                                {i % dateStep === 0
+                                  ? shortDate(bar.date, $locale, $dateFormat)
+                                  : ""}
                               </span>
                             {/each}
                           </div>

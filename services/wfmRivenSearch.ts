@@ -1,6 +1,7 @@
 /** Cache main-process WFM riven searches for ten minutes. */
 
 import { wfmAttributeLabel } from "../config/shared/wfmRivenVocabulary";
+import type { WfmRivenUnavailableDetail } from "../config/shared/wfmUnavailable";
 import { isMeleeWeaponSlug } from "./rivenData";
 import { withScope } from "./logger";
 import type {
@@ -139,33 +140,37 @@ export function rivenStatSearchParams(
   return params;
 }
 
-/** Why WFM did not really answer a riven search. "clearance-empty": the empty
- *  answer came over the browser-UA clearance path, where WFM serves an empty
- *  auction list whatever exists, so it cannot be told from "no listings". */
-type RivenSearchUnavailableReason =
-  | "clearance-empty"
-  | "timeout"
-  | "refused"
-  | "challenge"
-  | "failed";
-
 /** A real answer (a real empty one included) or an honest "WFM did not answer".
  *  Unavailable carries no listings, so a consumer must handle it explicitly
  *  instead of rendering an empty list as "no listings". */
 type RivenSearchResult =
   | { status: "ok"; listings: WfmRivenListing[] }
-  | { status: "unavailable"; reason: RivenSearchUnavailableReason };
+  | ({ status: "unavailable" } & WfmRivenUnavailableDetail);
 
-const REFUSED_STATUSES: ReadonlySet<number> = new Set([401, 403, 429]);
-
-function classifySearchError(err: unknown): RivenSearchUnavailableReason {
-  if (err instanceof wfmClient.WfmChallengeError) return "challenge";
+function classifySearchError(err: unknown): WfmRivenUnavailableDetail {
+  if (err instanceof wfmClient.WfmChallengeError) return { reason: "challenge" };
   if (err instanceof WfmApiError) {
-    if (err.cause instanceof WfmApiError && err.cause.code === "WFM_TIMEOUT") return "timeout";
-    if (err.code === "WFM_QUEUE_FULL" || err.code === "WFM_RATE_LIMITED") return "refused";
-    if (err.status !== undefined && REFUSED_STATUSES.has(err.status)) return "refused";
+    if (
+      (err.cause instanceof WfmApiError && err.cause.code === "WFM_TIMEOUT") ||
+      err.code === "WFM_TIMEOUT"
+    ) {
+      return { reason: "timeout" };
+    }
+    if (err.code === "WFM_RATE_LIMITED" || err.status === 429) {
+      return {
+        reason: "rate-limited",
+        ...(err.retryAfterSec !== undefined ? { retryAfterSec: err.retryAfterSec } : {}),
+      };
+    }
+    if (err.code === "WFM_QUEUE_FULL") return { reason: "queue-full" };
+    if (err.status === 401 || err.status === 403) {
+      return { reason: "refused", httpStatus: err.status };
+    }
+    if (err.status !== undefined && err.status >= 500) {
+      return { reason: "server-error", httpStatus: err.status };
+    }
   }
-  return "failed";
+  return { reason: "failed" };
 }
 
 /** Split capped large result sets by polarity and sort direction for full coverage. */
@@ -257,9 +262,18 @@ export async function searchSimilarRivens(
     return { status: "ok", listings: allListings.slice(0, limit) };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    const reason = classifySearchError(err);
-    log.warn(`[WfmRivenSearch] Search unavailable for "${weaponSlug}": ${reason}:`, msg);
-    return { status: "unavailable", reason };
+    const detail = classifySearchError(err);
+    const suffix =
+      detail.httpStatus !== undefined
+        ? ` (HTTP ${detail.httpStatus})`
+        : detail.retryAfterSec !== undefined
+          ? ` (retry in ${detail.retryAfterSec}s)`
+          : "";
+    log.warn(
+      `[WfmRivenSearch] Search unavailable for "${weaponSlug}": ${detail.reason}${suffix}:`,
+      msg,
+    );
+    return { status: "unavailable", ...detail };
   }
 }
 

@@ -9,6 +9,7 @@
   import RivenPolarityIcon from "./RivenPolarityIcon.svelte";
   import RivenPolaritySelect from "./RivenPolaritySelect.svelte";
   import { isActiveOrderStatus } from "../../config/shared/wfmOrders.js";
+  import type { WfmRivenUnavailableDetail } from "../../config/shared/wfmUnavailable.js";
   import {
     SPLICED_WFM_URL_NAMES,
     formatWfmStatValue,
@@ -43,6 +44,7 @@
   let searching = $state(false);
   let hasSearched = $state(false);
   let unavailableUrl = $state<string | null>(null);
+  let unavailableDetail = $state<WfmRivenUnavailableDetail | null>(null);
   let showWeaponDropdown = $state(false);
   let attributeRequest = 0;
   let searchRequest = 0;
@@ -57,6 +59,7 @@
   let minSimilarity = $state("");
   let onlineIngameOnly = $state(true);
   let hideOnePlat = $state(false);
+  let excludeAuctions = $state(false);
 
   let attrSlots: AttrSlot[] = $state([
     { positive: true, selectedStat: "", required: false },
@@ -136,6 +139,7 @@
       if (!matchesRivenPolarity(r.polarity, selectedPolarity)) continue;
       if (onlineIngameOnly && !isActiveOrderStatus(r.sellerStatus)) continue;
       if (hideOnePlat && price <= 1) continue;
+      if (excludeAuctions && r.isDirectSell === false) continue;
 
       const listingPosSlugs = new Set(r.stats.filter((s) => s.positive).map((s) => s.urlName));
       const listingNegSlugs = new Set(r.stats.filter((s) => !s.positive).map((s) => s.urlName));
@@ -206,6 +210,7 @@
     rawResults = [];
     hasSearched = false;
     unavailableUrl = null;
+    unavailableDetail = null;
     // The bumped searchRequest makes an in-flight search skip its own
     // cleanup, so reset the flag here or the search button stays disabled.
     searching = false;
@@ -225,6 +230,7 @@
     searching = true;
     hasSearched = true;
     unavailableUrl = null;
+    unavailableDetail = null;
     // Push required stats to WFM so high-volume weapons don't clip past its 100-listing cap.
     const serverPos = visibleAttrSlots
       .filter((s) => s.positive && s.required && s.selectedStat)
@@ -239,6 +245,15 @@
       if (results.status === "unavailable") {
         rawResults = [];
         unavailableUrl = results.marketUrl;
+        unavailableDetail = results.reason
+          ? {
+              reason: results.reason,
+              ...(results.httpStatus !== undefined ? { httpStatus: results.httpStatus } : {}),
+              ...(results.retryAfterSec !== undefined
+                ? { retryAfterSec: results.retryAfterSec }
+                : {}),
+            }
+          : null;
       } else {
         rawResults = results.listings;
       }
@@ -276,6 +291,7 @@
       rawResults = [];
       hasSearched = false;
       unavailableUrl = null;
+      unavailableDetail = null;
       searching = false;
       attributeRequest += 1;
       searchRequest += 1;
@@ -488,6 +504,12 @@
             <input type="checkbox" bind:checked={hideOnePlat} />
             <span>{$tr("rivens.finder.hideOnePlat")}</span>
           </label>
+          <label
+            class="flex items-center gap-1.5 font-display text-xs text-text-secondary cursor-pointer select-none"
+          >
+            <input type="checkbox" bind:checked={excludeAuctions} />
+            <span>{$tr("rivens.finder.excludeAuctions")}</span>
+          </label>
         </div>
       </div>
     </div>
@@ -506,7 +528,12 @@
 {#if searching}
   <div class="text-center py-8 text-sm text-text-muted">{$tr("rivens.finder.searchingWfm")}</div>
 {:else if unavailableUrl}
-  <WfmRivenUnavailable marketUrl={unavailableUrl} />
+  <WfmRivenUnavailable
+    marketUrl={unavailableUrl}
+    reason={unavailableDetail?.reason}
+    httpStatus={unavailableDetail?.httpStatus}
+    retryAfterSec={unavailableDetail?.retryAfterSec}
+  />
 {:else if hasSearched && filteredResults.length === 0}
   <div class="text-center py-8 text-sm text-text-muted">
     {rawResults.length > 0
@@ -523,7 +550,7 @@
     >
   </div>
   <div
-    class="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-2.5 max-h-[600px] overflow-y-auto"
+    class="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-2.5 max-h-[600px] overflow-y-auto"
   >
     {#each filteredResults as { listing, similarity }}
       {@const whisper = rivenListingWhisper(listing, selectedWeapon)}

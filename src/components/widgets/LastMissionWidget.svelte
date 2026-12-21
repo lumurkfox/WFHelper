@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
 
   import { locale, tr, type MessageKey } from "../../lib/i18n.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import { getPlatform, invoke, on } from "../../lib/ipc.js";
   import { log } from "../../lib/log.js";
   import {
@@ -75,7 +76,7 @@
       {#each summaries as summary (summary.id)}
         <option value={summary.id}>
           {$tr("dashboard.lastMission.pickerOption", {
-            time: endedAtLabel(summary.endedAt, $locale),
+            time: endedAtLabel(summary.endedAt, $locale, $dateFormat),
             mission: missionName(summary, $tr("common.unknown")),
           })}
         </option>

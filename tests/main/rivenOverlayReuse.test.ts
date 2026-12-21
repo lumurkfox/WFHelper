@@ -31,6 +31,7 @@ const state = vi.hoisted(() => ({
   destroyRight: vi.fn(),
   returnFocus: vi.fn(() => true),
   searchSimilar: vi.fn(),
+  gradeWfmContract: vi.fn(),
   weaponNames: new Map<string, string>(),
 }));
 
@@ -118,6 +119,7 @@ vi.mock("../../services/rivenData", () => ({
 }));
 vi.mock("../../services/rivenGrading", () => ({
   gradeRiven: vi.fn(),
+  gradeWfmContract: state.gradeWfmContract,
   correctScannedStats: vi.fn((_weapon: string, stats: unknown[]) => ({ stats })),
 }));
 vi.mock("../../services/rivenBestAttributes", () => ({
@@ -443,7 +445,9 @@ describe("similar listings reach the riven panels", () => {
 
     await detectWeapon();
 
-    await vi.waitFor(() => expect(sent()).toContainEqual([RIVEN_SIMILAR_UNAVAILABLE]));
+    await vi.waitFor(() =>
+      expect(sent()).toContainEqual([RIVEN_SIMILAR_UNAVAILABLE, { reason: "clearance-empty" }]),
+    );
     expect(sent().some(([channel]) => channel === RIVEN_SIMILAR_LISTINGS)).toBe(false);
   });
 
@@ -454,6 +458,60 @@ describe("similar listings reach the riven panels", () => {
 
     await vi.waitFor(() => expect(sent()).toContainEqual([RIVEN_SIMILAR_LISTINGS, []]));
     expect(sent().some(([channel]) => channel === RIVEN_SIMILAR_UNAVAILABLE)).toBe(false);
+  });
+
+  it("attaches per-stat grades when sending similar listings to the overlay", async () => {
+    state.gradeWfmContract.mockReturnValueOnce({
+      overallGrade: "A",
+      attributeGrade: "Good",
+      stats: [
+        { grade: "S", rollFloat: 0.99 },
+        { grade: "C+", rollFloat: 0.3 },
+      ],
+    });
+    state.searchSimilar.mockResolvedValue({
+      status: "ok",
+      listings: [
+        {
+          id: "graded-1",
+          modRank: 8,
+          stats: [
+            { urlName: "critical_chance", name: "Critical Chance", value: 120, positive: true },
+            { urlName: "zoom", name: "Zoom", value: -40, positive: false },
+          ],
+        },
+      ],
+    });
+
+    await detectWeapon();
+
+    await vi.waitFor(() =>
+      expect(sent()).toContainEqual([
+        RIVEN_SIMILAR_LISTINGS,
+        [
+          {
+            id: "graded-1",
+            modRank: 8,
+            stats: [
+              {
+                urlName: "critical_chance",
+                name: "Critical Chance",
+                value: 120,
+                positive: true,
+                grade: "S",
+              },
+              {
+                urlName: "zoom",
+                name: "Zoom",
+                value: -40,
+                positive: false,
+                grade: "C+",
+              },
+            ],
+          },
+        ],
+      ]),
+    );
   });
 
   describe("a search that settles after the weapon changed", () => {

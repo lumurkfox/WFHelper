@@ -1,5 +1,7 @@
 <script lang="ts">
   import { locale, tr } from "../../lib/i18n.js";
+  import { formatShortDate, type DateFormatOrder } from "../../lib/dateFormat.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import ThemedInput from "../ThemedInput.svelte";
   import ThemedPanel from "../ThemedPanel.svelte";
   import type { TradeEvent } from "../../types/ipc.js";
@@ -38,12 +40,15 @@
     minute: "2-digit",
   });
 
-  function formatTradeDate(iso: string, formatter: Intl.DateTimeFormat): string {
+  function formatTradeDate(
+    iso: string,
+    formatter: Intl.DateTimeFormat,
+    order: DateFormatOrder,
+  ): string {
     const d = new Date(iso);
-    const mo = d.getMonth() + 1;
-    const da = d.getDate();
+    const short = formatShortDate(d, order);
     const time = formatter.format(d);
-    return `${mo}/${da}  ${time}`;
+    return `${short}  ${time}`;
   }
 
   function thumbUrl(thumb: string | undefined | null): string | null {
@@ -167,7 +172,7 @@
                 >
               {/if}
               <span class="text-xs text-text-muted ml-auto whitespace-nowrap"
-                >{formatTradeDate(trade.date, tradeTimeFormat)}</span
+                >{formatTradeDate(trade.date, tradeTimeFormat, $dateFormat)}</span
               >
             </div>
             {#if trade.items.length > 0}

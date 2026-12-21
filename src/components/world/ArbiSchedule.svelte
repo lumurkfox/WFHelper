@@ -4,6 +4,7 @@
 
   import { confirmWithDialog, invoke } from "../../lib/ipc.js";
   import { locale, tr } from "../../lib/i18n.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import { log } from "../../lib/log.js";
   import { clockStore } from "../../lib/timers.js";
   import { worldLabel } from "../../lib/world/worldLabels.js";
@@ -92,7 +93,7 @@
     });
   $: visibleEntries = filterScheduleEntries(entries, selected, searchState, daysToShow, nowMs);
   $: selectedCopyEntries = selectedScheduleEntries(visibleEntries, copySelection);
-  $: dayGroups = groupEntriesByDay(visibleEntries, $locale);
+  $: dayGroups = groupEntriesByDay(visibleEntries, $locale, $dateFormat);
   $: occurrenceSet = new Set(alerts.occurrences);
   $: favoriteSet = new Set(alerts.favoriteNodes);
   $: updatedAgo = formatUpdatedAgo(fetchedAt, nowMs);
@@ -284,7 +285,7 @@
     );
     card.appendChild(cardEl("wfh-arbicard-tz", timezoneLabel()));
 
-    for (const group of groupEntriesByDay(chosen, $locale)) {
+    for (const group of groupEntriesByDay(chosen, $locale, $dateFormat)) {
       card.appendChild(cardEl("wfh-arbicard-day", group.dayLabel));
       for (const entry of group.entries) {
         const row = cardEl("wfh-arbicard-row");

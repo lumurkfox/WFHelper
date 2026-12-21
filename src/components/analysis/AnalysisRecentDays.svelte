@@ -1,6 +1,8 @@
 <script lang="ts">
   import ThemedPanel from "../ThemedPanel.svelte";
   import { locale, tr } from "../../lib/i18n.js";
+  import { formatNamedDate, type DateFormatOrder } from "../../lib/dateFormat.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import {
     flowAxis,
     flowBarHeight,
@@ -54,13 +56,10 @@
     return { width, zeroY, bars };
   });
 
-  function dayLabel(day: string, loc: string): string {
+  function dayLabel(day: string, loc: string, order: DateFormatOrder): string {
     const parts = parseDateKey(day);
     if (!parts) return day;
-    return new Date(parts.year, parts.month - 1, parts.day).toLocaleDateString(loc, {
-      month: "short",
-      day: "numeric",
-    });
+    return formatNamedDate(new Date(parts.year, parts.month - 1, parts.day), order, loc);
   }
 </script>
 
@@ -124,7 +123,7 @@
           {#each chart.bars as bar, index (bar.day)}
             {@const row = days[index]}
             {@const title = $tr("analysis.flowDetail", {
-              label: dayLabel(bar.day, $locale),
+              label: dayLabel(bar.day, $locale, $dateFormat),
               in: formatPlat(row.platIn, $locale),
               out: formatPlat(row.platOut, $locale),
               net: formatPlat(row.net, $locale),
@@ -156,7 +155,7 @@
         <div class="flex min-w-0">
           {#each days as day, index (day.day)}
             <span class="min-w-0 flex-1 truncate text-center text-[0.6rem] text-text-muted">
-              {index % 2 === 0 ? dayLabel(day.day, $locale) : ""}
+              {index % 2 === 0 ? dayLabel(day.day, $locale, $dateFormat) : ""}
             </span>
           {/each}
         </div>

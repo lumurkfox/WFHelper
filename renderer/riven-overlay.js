@@ -16,6 +16,7 @@ let _pendingBestAttrs = null;
 let _pendingListings = null;
 /** WFM did not really answer the search: say so instead of showing an empty list. */
 let _similarUnavailable = false;
+let _similarUnavailableDetail = null;
 let _showAuctions = true;
 
 // Every panel string is rebuilt from this state, so a language change needs no rescan.
@@ -77,6 +78,26 @@ function buildGradeBadge(grade, large) {
   badge.className = "grade-badge " + gradeClass(grade) + (large ? " grade-large" : "");
   badge.textContent = grade || "?";
   return badge;
+}
+
+/** Map a letter grade string to its themed CSS color variable. */
+function listingGradeColor(grade) {
+  switch (String(grade || "").charAt(0)) {
+    case "S":
+      return "var(--grade-s, #4ade80)";
+    case "A":
+      return "var(--grade-a, #6aab7a)";
+    case "B":
+      return "var(--grade-b, #facc15)";
+    case "C":
+      return "var(--grade-c, #f97316)";
+    case "D":
+      return "var(--grade-d, #f97316)";
+    case "F":
+      return "var(--grade-f, #ef4444)";
+    default:
+      return "var(--grade-default, var(--text-dim))";
+  }
 }
 
 /** Map roll float (0-1) to a colour for the progress bar. */
@@ -184,7 +205,7 @@ function renderStats(stats) {
 
   // Flush any buffered enrichment now that we have stats
   if (_pendingBestAttrs) renderBestAttributes(_pendingBestAttrs);
-  if (_similarUnavailable) renderSimilarUnavailable();
+  if (_similarUnavailable) renderSimilarUnavailable(_similarUnavailableDetail);
   else if (_pendingListings) renderSimilarListings(_pendingListings);
 }
 
@@ -359,21 +380,83 @@ function refreshBestAttributeHighlights() {
   }
 }
 
-function renderSimilarUnavailable() {
+function unavailableCopy(detail) {
+  const reason = detail && typeof detail === "object" ? detail.reason : undefined;
+  switch (reason) {
+    case "rate-limited":
+      return {
+        title:
+          typeof detail.retryAfterSec === "number"
+            ? t("rivens.wfmUnavailable.rateLimited", { seconds: detail.retryAfterSec })
+            : t("rivens.wfmUnavailable.rateLimitedNoWait"),
+        hint: t("rivens.wfmUnavailable.rateLimitedHint"),
+      };
+    case "queue-full":
+      return {
+        title: t("rivens.wfmUnavailable.queueFull"),
+        hint: t("rivens.wfmUnavailable.queueFullHint"),
+      };
+    case "challenge":
+      return {
+        title: t("rivens.wfmUnavailable.challenge"),
+        hint: t("rivens.wfmUnavailable.challengeHint"),
+      };
+    case "clearance-empty":
+      return {
+        title: t("rivens.wfmUnavailable.clearanceEmpty"),
+        hint: t("rivens.wfmUnavailable.clearanceEmptyHint"),
+      };
+    case "timeout":
+      return {
+        title: t("rivens.wfmUnavailable.timeout"),
+        hint: t("rivens.wfmUnavailable.timeoutHint"),
+      };
+    case "refused":
+      return {
+        title:
+          typeof detail.httpStatus === "number"
+            ? t("rivens.wfmUnavailable.refused", { status: detail.httpStatus })
+            : t("rivens.wfmUnavailable.refusedGeneric"),
+        hint: t("rivens.wfmUnavailable.refusedHint"),
+      };
+    case "server-error":
+      return {
+        title:
+          typeof detail.httpStatus === "number"
+            ? t("rivens.wfmUnavailable.serverError", { status: detail.httpStatus })
+            : t("rivens.wfmUnavailable.serverErrorGeneric"),
+        hint: t("rivens.wfmUnavailable.serverErrorHint"),
+      };
+    case "failed":
+      return {
+        title: t("rivens.wfmUnavailable.failed"),
+        hint: t("rivens.wfmUnavailable.failedHint"),
+      };
+    default:
+      return {
+        title: t("rivens.wfmUnavailableTitle"),
+        hint: t("rivens.wfmUnavailableHint"),
+      };
+  }
+}
+
+function renderSimilarUnavailable(detail) {
   _similarUnavailable = true;
+  _similarUnavailableDetail = detail || null;
   _pendingListings = null;
   if (!_hasDisplayedStats) return;
   const wrapper = el("similar-listings");
   const list = el("similar-list");
   if (!wrapper || !list) return;
   list.innerHTML = "";
+  const copy = unavailableCopy(_similarUnavailableDetail);
   // One note, two lines: the title, then the hint as a block child with a small gap.
   const note = document.createElement("div");
   note.className = "listing-empty";
-  note.appendChild(document.createTextNode(t("rivens.wfmUnavailableTitle")));
+  note.appendChild(document.createTextNode(copy.title));
   const hint = document.createElement("span");
   hint.className = "listing-empty-hint";
-  hint.textContent = t("rivens.wfmUnavailableHint");
+  hint.textContent = copy.hint;
   note.appendChild(hint);
   list.appendChild(note);
   wrapper.classList.remove("is-hidden");
@@ -381,6 +464,7 @@ function renderSimilarUnavailable() {
 
 function renderSimilarListings(listings) {
   _similarUnavailable = false;
+  _similarUnavailableDetail = null;
   _pendingListings = listings;
 
   // Don't render if panel has no stats yet (right panel before first roll)
@@ -414,7 +498,10 @@ function renderSimilarListings(listings) {
     enriched.push({ item: shownListings[i], pct: sim.pct, matchedNames: sim.matchedNames });
   }
   enriched.sort(function (a, b) {
-    return b.pct - a.pct;
+    if (b.pct !== a.pct) return b.pct - a.pct;
+    var pa = a.item.buyoutPrice ?? a.item.startingPrice ?? a.item.platinum ?? 0;
+    var pb = b.item.buyoutPrice ?? b.item.startingPrice ?? b.item.platinum ?? 0;
+    return pa - pb;
   });
 
   for (var k = 0; k < enriched.length; k++) {
@@ -485,6 +572,14 @@ function renderSimilarListings(listings) {
         statName.className = "listing-stat-name";
         statName.textContent = abbreviateStat(s.name);
         line.append(statValue, statName);
+        if (s.grade && s.grade !== "?") {
+          const statGrade = document.createElement("span");
+          statGrade.className = "listing-stat-grade";
+          statGrade.textContent = s.grade;
+          statGrade.style.color = listingGradeColor(s.grade);
+          statGrade.setAttribute("data-riven-stat-grade", s.grade);
+          line.appendChild(statGrade);
+        }
         statsCol.appendChild(line);
       }
       card.appendChild(statsCol);
@@ -885,7 +980,7 @@ document.addEventListener("DOMContentLoaded", () => {
   window.rivenOverlay.onGradingRoll((payload) => onGradingRoll(payload));
   window.rivenOverlay.onBestAttributes((attrs) => renderBestAttributes(attrs));
   window.rivenOverlay.onSimilarListings((listings) => renderSimilarListings(listings));
-  window.rivenOverlay.onSimilarUnavailable(() => renderSimilarUnavailable());
+  window.rivenOverlay.onSimilarUnavailable((detail) => renderSimilarUnavailable(detail));
   window.rivenOverlay.onSimilarAuctions((shown) => setShowAuctions(shown));
 
   window.overlayI18n.onApply(renderDynamicText);

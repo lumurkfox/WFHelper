@@ -1,6 +1,8 @@
 <script lang="ts">
   import ModalShell from "./ModalShell.svelte";
   import { locale, tr } from "../lib/i18n.js";
+  import { formatDateTime, type DateFormatOrder } from "../lib/dateFormat.js";
+  import { dateFormat } from "../stores/preferences.js";
   import {
     clearNotificationHistory,
     notificationHistory,
@@ -9,10 +11,9 @@
 
   let { onClose }: { onClose: () => void } = $props();
 
-  // Formatted at render, never stored: a language switch has to repaint it.
-  function formatAt(at: string, code: string): string {
-    const stamp = new Date(at);
-    return Number.isNaN(stamp.getTime()) ? at : stamp.toLocaleString(code);
+  // Formatted at render, never stored: a language or date-format switch has to repaint it.
+  function formatAt(at: string, code: string, order: DateFormatOrder): string {
+    return formatDateTime(at, order, code) || at;
   }
 </script>
 
@@ -54,7 +55,7 @@
               <div class="flex items-baseline justify-between gap-2">
                 <span class="truncate text-sm text-text-primary">{entry.title}</span>
                 <span class="shrink-0 text-[11px] text-text-muted"
-                  >{formatAt(entry.at, $locale)}</span
+                  >{formatAt(entry.at, $locale, $dateFormat)}</span
                 >
               </div>
               <p class="m-0 break-words text-xs text-text-muted">{entry.body}</p>

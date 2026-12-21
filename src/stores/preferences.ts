@@ -1,6 +1,7 @@
 import { writable } from "svelte/store";
 
 import { VALUE_MIN_PLATINUM_PRESETS } from "../lib/inventory/valueTotals.js";
+import { DATE_FORMATS, detectDefaultDateFormat, type DateFormatOrder } from "../lib/dateFormat.js";
 import {
   persistedBoolean,
   persistedPresetNumber,
@@ -13,6 +14,11 @@ export const hideFounderMasteryItems = persistedBoolean("wf_hide_founder_mastery
 export const showUnownedInventory = persistedBoolean("wf_show_unowned_inventory", false);
 export const hideFoundryClaims = persistedBoolean("wf_hide_foundry_claims", true);
 export const autoFocusSearch = persistedBoolean("wf_auto_focus_search", false);
+export const dateFormat = persistedString<DateFormatOrder>(
+  "wf_date_format",
+  DATE_FORMATS,
+  detectDefaultDateFormat(),
+);
 export const showMasteredBadges = persistedBoolean("wf_show_mastered_badges", true);
 export const showOwnedParentBadges = persistedBoolean("wf_show_owned_parent_badges", true);
 // The parent-owned toggle used to hide F as well, so it seeds the F toggle once.

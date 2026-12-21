@@ -126,6 +126,8 @@ describe("stats formatting", () => {
     expect(formatAbsolute(1_250_000, "en")).toBe("1.25M");
     expect(formatters.creditsDelta(125_000, "en")).toBe("125.0k");
     expect(shortDate("2026-08-20", "en")).toBe("8/20");
+    expect(shortDate("2026-08-20", "en", "dmy")).toBe("20/08");
+    expect(shortDate("2026-08-20", "de", "mdy")).toBe("08/20");
   });
 });
 

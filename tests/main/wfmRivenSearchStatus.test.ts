@@ -244,11 +244,12 @@ describe("searchSimilarRivens status", () => {
     });
   });
 
-  it("returns unavailable refused for a plain 403, a 429 and a full queue", async () => {
+  it("returns specific unavailable details for 403, 429 and a full queue", async () => {
     state.scripted.push({ status: 403, body: '{"error":"forbidden"}' });
     await expect(searchSimilarRivens(freshSlug())).resolves.toEqual({
       status: "unavailable",
       reason: "refused",
+      httpStatus: 403,
     });
 
     __schedulerTest__.reset();
@@ -256,14 +257,15 @@ describe("searchSimilarRivens status", () => {
     state.scripted.push({ status: 429, headers: { "retry-after": "1" }, body: "{}" });
     await expect(searchSimilarRivens(freshSlug())).resolves.toEqual({
       status: "unavailable",
-      reason: "refused",
+      reason: "rate-limited",
+      retryAfterSec: 1,
     });
 
     __schedulerTest__.reset();
     __schedulerTest__.configure({ MAX_QUEUE_DEPTH: 0 });
     await expect(searchSimilarRivens(freshSlug())).resolves.toEqual({
       status: "unavailable",
-      reason: "refused",
+      reason: "queue-full",
     });
   });
 
@@ -277,11 +279,12 @@ describe("searchSimilarRivens status", () => {
     });
   });
 
-  it("returns unavailable failed for a server error and a dropped connection", async () => {
+  it("returns server-error for a 5xx response and failed for a dropped connection", async () => {
     state.scripted.push({ status: 502, body: "bad gateway" });
     await expect(searchSimilarRivens(freshSlug())).resolves.toEqual({
       status: "unavailable",
-      reason: "failed",
+      reason: "server-error",
+      httpStatus: 502,
     });
 
     state.scripted.push({ error: new Error("socket hang up") });
@@ -299,7 +302,8 @@ describe("searchSimilarRivens status", () => {
 
     await expect(searchSimilarRivens(freshSlug())).resolves.toEqual({
       status: "unavailable",
-      reason: "failed",
+      reason: "server-error",
+      httpStatus: 502,
     });
   });
 });

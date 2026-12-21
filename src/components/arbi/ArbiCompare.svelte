@@ -2,6 +2,7 @@
   // Aliased: a store named `tr` makes svelte-check flag every <tr> row as a lowercase component.
   import { tr as t } from "../../lib/i18n.js";
   import type { MessageKey } from "../../lib/i18n.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import ThemedPanel from "../ThemedPanel.svelte";
   import type { ArbiRunRecord } from "../../types/ipc.js";
   import {
@@ -113,7 +114,7 @@
                 {/if}
               </span>
               <span class="block font-normal normal-case tracking-normal">
-                {formatRunDate(run.startedAt)} · {columnLabel($t, run)}
+                {formatRunDate(run.startedAt, $dateFormat)} · {columnLabel($t, run)}
               </span>
             </th>
           {/each}

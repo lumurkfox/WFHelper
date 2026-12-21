@@ -27,6 +27,12 @@ it.each([null, undefined, "2026-09-08", NaN, Infinity, 1e30, 0, -1])(
   },
 );
 
+it("formats run dates in dmy and mdy orders", () => {
+  const sample = new Date(2026, 11, 20, 9, 5).getTime();
+  expect(formatRunDate(sample, "dmy")).toBe("20/12/2026 09:05");
+  expect(formatRunDate(sample, "mdy")).toBe("12/20/2026 09:05");
+});
+
 function makeStats(overrides: Partial<ArbiRunStats> = {}): ArbiRunStats {
   return {
     killsPerDrone: 0,

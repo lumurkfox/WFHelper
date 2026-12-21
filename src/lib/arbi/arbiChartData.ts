@@ -1,5 +1,6 @@
 import type { ArbiInterval } from "../../../config/shared/arbiTypes.js";
 import type { ArbiRunRecord, ArbiRunStats } from "../../types/ipc.js";
+import { formatDateTime, type DateFormatOrder } from "../dateFormat.js";
 
 export { ARBI_SATURATION_THRESHOLD } from "../../../config/shared/arbiMath.js";
 
@@ -43,13 +44,10 @@ export function formatBytes(bytes: number): string {
   return `${bytes} B`;
 }
 
-export function formatRunDate(epochMs: number): string {
+export function formatRunDate(epochMs: number, order: DateFormatOrder = "dmy"): string {
   // A run captured with no wall-clock time carries 0, which would print as 1970.
   if (!Number.isFinite(epochMs) || epochMs <= 0) return "\u2014";
-  const d = new Date(epochMs);
-  if (!Number.isFinite(d.getTime())) return "\u2014";
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return formatDateTime(epochMs, order, "en", { clock24: true, separator: " " }) || "\u2014";
 }
 
 /** Drones killed within each rotation window (reward timestamp boundaries). */

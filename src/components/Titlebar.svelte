@@ -5,6 +5,8 @@
   import { getPlatform, invoke, on, send } from "../lib/ipc.js";
   import { accessDeniedKeys } from "../lib/accessDenied.js";
   import { locale, tr, type MessageKey } from "../lib/i18n.js";
+  import { formatNamedDate, type DateFormatOrder } from "../lib/dateFormat.js";
+  import { dateFormat } from "../stores/preferences.js";
   import { useInterval } from "../lib/timers.js";
   import { APP_LOGO_URL } from "../lib/assetUrls.js";
   import WfmStatusPill from "./market/WfmStatusPill.svelte";
@@ -25,14 +27,13 @@
   let withoutInventory = false;
 
   // Show just the clock time, plus the date once the data is over a day old.
-  function formatHelperTime(ms: number | null, localeCode: string): string {
+  function formatHelperTime(ms: number | null, localeCode: string, order: DateFormatOrder): string {
     if (!ms) return "";
     const d = new Date(ms);
-    const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
     if (Date.now() - ms > DAY_MS) {
-      return `${d.toLocaleDateString(localeCode, { month: "short", day: "numeric" })}, ${time}`;
+      return formatNamedDate(d, order, localeCode, { time: true, clock24: true });
     }
-    return time;
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   }
 
   $: helperInventoryIsOld =
@@ -43,11 +44,12 @@
     status: HelperStatus | null,
     isOld: boolean,
     localeCode: string,
+    order: DateFormatOrder,
   ): { key: MessageKey; params?: Record<string, string | number> } {
     if (!status) return { key: "titlebar.status.unknown" };
     if (status.running) return { key: "titlebar.status.refreshing" };
     if (status.inventoryLastModified) {
-      const time = formatHelperTime(status.inventoryLastModified, localeCode);
+      const time = formatHelperTime(status.inventoryLastModified, localeCode, order);
       return { key: isOld ? "titlebar.status.old" : "titlebar.status.ok", params: { time } };
     }
     if (status.lastRunReason === "access-denied") return { key: deniedKeys.status };
@@ -77,7 +79,7 @@
 
   $: statusMessage = withoutInventory
     ? { key: "settings.inventorySourceNone" as const }
-    : helperStatusMessage(helperStatus, helperInventoryIsOld, $locale);
+    : helperStatusMessage(helperStatus, helperInventoryIsOld, $locale, $dateFormat);
   $: helperStatusText = $tr(statusMessage.key, statusMessage.params);
   $: helperTooltipText = $tr(
     withoutInventory ? "setup.source.none.desc" : helperTooltipKey(helperStatus),

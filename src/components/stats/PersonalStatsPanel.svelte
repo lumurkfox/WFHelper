@@ -8,6 +8,8 @@
   import { fallbackNameFromUniqueName } from "../../../config/shared/displayName.js";
   import { invoke, on } from "../../lib/ipc.js";
   import { locale, tr as t, type MessageKey, type Translator } from "../../lib/i18n.js";
+  import { formatDate, formatDateTime } from "../../lib/dateFormat.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import { itemLabel } from "../../lib/itemLabel.js";
   import { loadEnemyInfo } from "../../lib/enemies/enemyInfoLazy.js";
   import { itemDb } from "../../stores/data.js";
@@ -195,10 +197,10 @@
   );
   const hasError = $derived(failed || result?.status === "fetch-failed");
   const updated = $derived(
-    result?.fetchedAt ? new Date(result.fetchedAt).toLocaleString($locale) : null,
+    result?.fetchedAt ? formatDateTime(result.fetchedAt, $dateFormat, $locale) : null,
   );
   const registered = $derived(
-    profile?.registeredAt ? new Date(profile.registeredAt).toLocaleDateString($locale) : null,
+    profile?.registeredAt ? formatDate(profile.registeredAt, $dateFormat) : null,
   );
   const summary = $derived([
     {

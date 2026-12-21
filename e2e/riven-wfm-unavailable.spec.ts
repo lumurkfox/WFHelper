@@ -22,6 +22,10 @@ import {
 const UNAVAILABLE_TITLE = "warframe.market didn't send riven listings right now.";
 const UNAVAILABLE_HINT =
   "Try again in a few minutes, or check this weapon's riven auctions on warframe.market.";
+const CLEARANCE_EMPTY_TITLE =
+  "warframe.market returned an empty list after a Cloudflare clearance check.";
+const CLEARANCE_EMPTY_HINT =
+  "WFM withholds riven auctions on the browser clearance path. Try again in a few minutes or check warframe.market directly.";
 const EMPTY_TEXT = "No similar rivens found";
 const MARKET_URL = "https://warframe.market/auctions/search?type=riven&weapon_url_name=akstiletto";
 
@@ -306,16 +310,16 @@ test.describe("riven views when warframe.market sends no listings", () => {
       await page.locator('#content [data-tour-tab="alerts"]').first().click();
       await expect(page.locator("[data-alert-card]")).toHaveCount(1, { timeout: 30_000 });
       const status = page.locator("[data-alert-engine-status]");
-      await expect(status).toContainText(UNAVAILABLE_TITLE, { timeout: 30_000 });
-      await expect(status).toContainText(UNAVAILABLE_HINT);
+      await expect(status).toContainText(CLEARANCE_EMPTY_TITLE, { timeout: 30_000 });
+      await expect(status).toContainText(CLEARANCE_EMPTY_HINT);
       await expect(status).not.toContainText("wfm-riven-unavailable");
       await capture(page, `alerts-failed-check-${themeKey}`);
 
       await page.getByRole("button", { name: "Test fire" }).click();
       const toast = page.getByText("Test failed:");
       await expect(toast).toBeVisible({ timeout: 30_000 });
-      await expect(toast).toContainText(UNAVAILABLE_TITLE);
-      await expect(toast).toContainText(UNAVAILABLE_HINT);
+      await expect(toast).toContainText(CLEARANCE_EMPTY_TITLE);
+      await expect(toast).toContainText(CLEARANCE_EMPTY_HINT);
       await expect(toast).not.toContainText("wfm-riven-unavailable");
       await capture(page, `alerts-test-fire-toast-${themeKey}`);
 

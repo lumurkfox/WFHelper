@@ -14,6 +14,7 @@
   import { CREDITS_ICON_URL, PLATINUM_ICON_URL, STAT_ICON_URLS } from "../lib/assetUrls.js";
   import { formatNumber } from "../lib/format.js";
   import { locale, tr, type MessageKey } from "../lib/i18n.js";
+  import { dateFormat } from "../stores/preferences.js";
   import { getPlatform, invoke, on } from "../lib/ipc.js";
   import { log } from "../lib/log.js";
   import {
@@ -213,7 +214,7 @@
 
 {#snippet entryCells(entry: (typeof entries)[number])}
   <span class="w-28 shrink-0 tabular-nums text-text-muted">
-    {endedAtLabel(entry.summary.endedAt, $locale)}
+    {endedAtLabel(entry.summary.endedAt, $locale, $dateFormat)}
   </span>
   <span class="min-w-0 flex-1 truncate text-text-primary" data-mission-name>
     {missionName(entry.summary, $tr("common.unknown"))}

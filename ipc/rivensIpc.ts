@@ -271,7 +271,13 @@ function register(): void {
             status: "ok",
             listings: result.listings.map((listing) => enrichSearchListing(listing, weapon, slug)),
           }
-        : { status: "unavailable", marketUrl: rivenMarketSearchUrl(slug) };
+        : {
+            status: "unavailable",
+            marketUrl: rivenMarketSearchUrl(slug),
+            reason: result.reason,
+            ...(result.httpStatus !== undefined ? { httpStatus: result.httpStatus } : {}),
+            ...(result.retryAfterSec !== undefined ? { retryAfterSec: result.retryAfterSec } : {}),
+          };
     },
   );
 

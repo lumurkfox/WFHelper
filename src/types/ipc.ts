@@ -19,6 +19,7 @@ import type {
   WfmUserProfile,
 } from "./market.js";
 import type { WfmPublicGetRequest, WfmPublicGetResponse } from "../../config/shared/wfm.js";
+import type { WfmRivenUnavailableReason } from "../../config/shared/wfmUnavailable.js";
 import type { DropRow, DropSearchMode, DropSearchResult } from "../../config/shared/dropTypes.js";
 import type { SpawnNode } from "../../config/shared/spawnNodeTypes.js";
 import type { SyndicateNames } from "../../config/shared/syndicateTypes.js";
@@ -918,7 +919,13 @@ interface RivenContractGradesResult {
 /** "unavailable": warframe.market did not really answer, which is not the same as no listings. */
 type RivenAuctionSearchResult =
   | { status: "ok"; listings: WfmRivenListing[] }
-  | { status: "unavailable"; marketUrl: string };
+  | {
+      status: "unavailable";
+      marketUrl: string;
+      reason?: WfmRivenUnavailableReason;
+      httpStatus?: number;
+      retryAfterSec?: number;
+    };
 
 export interface WfmRivenListing {
   id: string;

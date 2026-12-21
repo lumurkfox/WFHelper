@@ -58,12 +58,39 @@ describe("riven auction search over IPC", () => {
     expect(await search("Akarius")).toEqual({ status: "ok", listings: [] });
   });
 
-  it("reports unavailable with a warframe.market link instead of an empty list", async () => {
+  it("reports unavailable with a warframe.market link and error detail instead of an empty list", async () => {
     h.searchSimilarRivens.mockResolvedValue({ status: "unavailable", reason: "clearance-empty" });
 
     expect(await search("Akarius")).toEqual({
       status: "unavailable",
       marketUrl: "https://warframe.market/auctions/search?type=riven&weapon_url_name=akarius",
+      reason: "clearance-empty",
+    });
+
+    h.searchSimilarRivens.mockResolvedValue({
+      status: "unavailable",
+      reason: "rate-limited",
+      retryAfterSec: 12,
+    });
+
+    expect(await search("Akarius")).toEqual({
+      status: "unavailable",
+      marketUrl: "https://warframe.market/auctions/search?type=riven&weapon_url_name=akarius",
+      reason: "rate-limited",
+      retryAfterSec: 12,
+    });
+
+    h.searchSimilarRivens.mockResolvedValue({
+      status: "unavailable",
+      reason: "server-error",
+      httpStatus: 502,
+    });
+
+    expect(await search("Akarius")).toEqual({
+      status: "unavailable",
+      marketUrl: "https://warframe.market/auctions/search?type=riven&weapon_url_name=akarius",
+      reason: "server-error",
+      httpStatus: 502,
     });
   });
 
