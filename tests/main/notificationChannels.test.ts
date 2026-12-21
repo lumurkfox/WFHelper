@@ -945,3 +945,92 @@ describe("masking", () => {
     expect(maskWebhookUrl("garbage")).toBe("");
   });
 });
+
+describe("per-source Discord webhook overrides", () => {
+  const WORLD_OVERRIDE_URL = "https://discord.com/api/webhooks/5555/world123";
+  const TRADE_OVERRIDE_URL = "https://discord.com/api/webhooks/6666/trade456";
+
+  it("routes overridden sources to their own URL and falls back to default otherwise", async () => {
+    const channels = await importChannels();
+    await channels.setWebhookUrl("discord", DISCORD_URL);
+    await channels.setSourceWebhookUrl("worldState", WORLD_OVERRIDE_URL);
+    channels.setSourceChannels("worldState", { native: false, webhook: true });
+    channels.setSourceChannels("tradeToast", { native: false, webhook: true });
+
+    channels.dispatch({ source: "worldState", title: "Baro", body: "Arrived" });
+    channels.dispatch({ source: "tradeToast", title: "Sold", body: "Prime" });
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    const urls = fetchMock.mock.calls.map((call) => call[0]);
+    expect(urls).toContain(WORLD_OVERRIDE_URL);
+    expect(urls).toContain(DISCORD_URL);
+
+    // Clearing the override falls back to the default Discord URL.
+    fetchMock.mockClear();
+    channels.clearSourceWebhook("worldState");
+    channels.dispatch({ source: "worldState", title: "Baro", body: "Left" });
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(fetchMock.mock.calls[0][0]).toBe(DISCORD_URL);
+  });
+
+  it("reports delivers in dispatchReach when only a source override is configured", async () => {
+    const channels = await importChannels();
+    channels.setSourceChannels("marketAlerts", { native: false, webhook: true });
+    channels.setSourceChannels("worldState", { native: false, webhook: true });
+    expect(channels.dispatchReach("marketAlerts", false)).toBe("notRouted");
+
+    await channels.setSourceWebhookUrl("marketAlerts", TRADE_OVERRIDE_URL);
+    expect(channels.dispatchReach("marketAlerts", false)).toBe("delivers");
+    expect(channels.dispatchReach("worldState", false)).toBe("notRouted");
+  });
+
+  it("encrypts source overrides at rest, revives on reload, and tests the override URL", async () => {
+    const channels = await importChannels();
+    const saved = await channels.setSourceWebhookUrl("worldState", WORLD_OVERRIDE_URL);
+    expect(saved.ok).toBe(true);
+
+    const onDisk = fs.readFileSync(configFile, "utf8");
+    expect(onDisk).not.toContain(WORLD_OVERRIDE_URL);
+    expect(onDisk).toContain("enc:v1:");
+
+    const reloaded = await importChannels();
+    expect(reloaded.getChannelState().discordSourceWebhooks?.worldState).toEqual({
+      configured: true,
+      masked: "https://discord.com/...d123",
+    });
+
+    await expect(reloaded.testSourceWebhook("worldState")).resolves.toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledWith(WORLD_OVERRIDE_URL, expect.any(Object));
+    await expect(reloaded.testSourceWebhook("tradeToast")).resolves.toEqual({
+      ok: false,
+      error: "not-configured",
+    });
+  });
+
+  it("isolates 429 rate-limit queues per destination URL", async () => {
+    const channels = await importChannels();
+    await channels.setSourceWebhookUrl("worldState", WORLD_OVERRIDE_URL);
+    await channels.setSourceWebhookUrl("tradeToast", TRADE_OVERRIDE_URL);
+    channels.setSourceChannels("worldState", { native: false, webhook: true });
+    channels.setSourceChannels("tradeToast", { native: false, webhook: true });
+
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === WORLD_OVERRIDE_URL) {
+        return response(429, JSON.stringify({ retry_after: 60 }));
+      }
+      return response(204);
+    });
+
+    channels.dispatch({ source: "worldState", title: "World", body: "Ping" });
+    channels.dispatch({ source: "tradeToast", title: "Trade", body: "Closed" });
+
+    await vi.waitFor(() => {
+      const urls = fetchMock.mock.calls.map((call) => call[0]);
+      expect(urls).toContain(WORLD_OVERRIDE_URL);
+      expect(urls).toContain(TRADE_OVERRIDE_URL);
+    });
+
+    channels.clearSourceWebhook("worldState");
+  });
+});

@@ -176,9 +176,16 @@ function inventoryCouldHoldOrder(
   return !isResourceItem(gameRef, dbEntry, resolved);
 }
 
+/** Rank-0 arcane copies needed to fuse one copy at `rank` (R1=3, R2=6, R3=10, R4=15, R5=21). */
+function arcaneCopiesForRank(rank: number): number {
+  const r = Math.max(0, Math.floor(rank));
+  return ((r + 1) * (r + 2)) / 2;
+}
+
 interface OrderBacking {
   rows: ParsedItem[];
   rankMismatch: number | null;
+  craftableArcaneUnits?: number;
   unprovable?: true;
 }
 
@@ -211,8 +218,17 @@ function orderBacking(
   if (ranked.length === 0) return { rows: owned, rankMismatch: null };
   const listedRank = Math.max(0, Math.floor(order.modRank));
   const atRank = ranked.filter((item) => Math.floor(item.rank) === listedRank);
-  if (atRank.length > 0) return { rows: atRank, rankMismatch: null };
-  return { rows: [], rankMismatch: Math.floor(ranked[0].rank) };
+  let craftableArcaneUnits = 0;
+  if (listedRank >= 1) {
+    const rank0Arcanes = ranked
+      .filter((item) => item.inventoryGroup === "arcanes" && Math.floor(item.rank) === 0)
+      .reduce((sum, item) => sum + ownedCountForOrder(item), 0);
+    if (rank0Arcanes > 0) {
+      craftableArcaneUnits = Math.floor(rank0Arcanes / arcaneCopiesForRank(listedRank));
+    }
+  }
+  if (atRank.length > 0) return { rows: atRank, rankMismatch: null, craftableArcaneUnits };
+  return { rows: [], rankMismatch: Math.floor(ranked[0].rank), craftableArcaneUnits };
 }
 
 function backedOwnedCount(backing: OrderBacking): number {
@@ -231,7 +247,14 @@ export function orderInventoryMatch(
 
   const backing = orderBacking(order, parsedItems, wfmItems);
   if (backing.unprovable) return { state: "match" };
+  const listed = toFinitePositiveInt(order.quantity) ?? 1;
+  const craftable = backing.craftableArcaneUnits ?? 0;
   if (backing.rankMismatch !== null) {
+    if (craftable > 0) {
+      return craftable < listed
+        ? { state: "partial", owned: craftable, listed }
+        : { state: "match" };
+    }
     return { state: "rank-mismatch", ownedRank: backing.rankMismatch };
   }
   if (backing.rows.length === 0) {
@@ -240,8 +263,7 @@ export function orderInventoryMatch(
       : { state: "match" };
   }
 
-  const listed = toFinitePositiveInt(order.quantity) ?? 1;
-  const total = backedOwnedCount(backing);
+  const total = backedOwnedCount(backing) + craftable;
   return total < listed ? { state: "partial", owned: total, listed } : { state: "match" };
 }
 

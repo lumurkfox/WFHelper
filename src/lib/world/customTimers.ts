@@ -174,7 +174,11 @@ export function timersMuted(channels: NotificationChannelState | null): boolean 
   if (!channels) return false;
   const route = channels.sources.customTimers;
   if (route.native) return false;
-  return !(route.webhook && Object.values(channels.webhooks).some((w) => w.configured));
+  return !(
+    route.webhook &&
+    (Object.values(channels.webhooks).some((w) => w.configured) ||
+      Boolean(channels.discordSourceWebhooks?.customTimers?.configured))
+  );
 }
 
 /** The warning for a timer file that was not read cleanly, or null when it was. */

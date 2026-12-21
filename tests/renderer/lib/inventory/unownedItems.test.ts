@@ -42,7 +42,7 @@ describe("missing equipment", () => {
     expect(select(items, [], { ...options, enabled: false })).toEqual([]);
     expect(select(items, [], { ...options, inventoryLoaded: false })).toEqual([]);
     expect(select(undefined, [], options)).toEqual([]);
-    for (const tab of ["everything", "pets", "mods", "arcanes"] as const) {
+    for (const tab of ["pets", "mods", "arcanes"] as const) {
       expect(select(items, [], { ...options, tab })).toEqual([]);
     }
   });
@@ -170,7 +170,7 @@ describe("missing arcanes", () => {
     const select = createMissingItemsSelector();
     expect(select(undefined, [], { ...enabled, enabled: false })).toEqual([]);
     expect(select(undefined, [], { ...enabled, inventoryLoaded: false })).toEqual([]);
-    for (const tab of ["everything", "equipment", "pets", "mods"] as const) {
+    for (const tab of ["equipment", "pets", "mods"] as const) {
       expect(select([], [], { ...enabled, tab })).toEqual([]);
     }
     expect(select(undefined, [], enabled)).toHaveLength(1);
@@ -263,5 +263,56 @@ describe("missing arcanes", () => {
     expect(select(undefined, owned, { ...enabled, itemDb: {} })).toEqual([]);
     expect(select(undefined, owned, enabled)).toHaveLength(1);
     expect(select(undefined, [gear(arcane.name)], enabled)).toEqual([]);
+  });
+});
+
+describe("missing items in Everything", () => {
+  const peculiarKey = "/Lotus/Upgrades/CosmeticEnhancers/Peculiars/FlowerPowerMod";
+  const itemDb = {
+    grace: { name: "Arcane Grace", category: "Arcanes" },
+    [peculiarKey]: {
+      name: "Peculiar Bloom",
+      category: "Mod",
+      type: "Peculiar Mod",
+      tradable: true,
+      mod: { rarity: "Common" as const, compat: "WARFRAME", sources: ["other" as const] },
+    },
+  };
+  const items = [gear("Ash")];
+
+  it("includes unowned equipment, arcanes, and mods (including Peculiar mods) when enabled", () => {
+    const select = createMissingItemsSelector();
+    expect(select(items, [], { ...options, tab: "everything", itemDb, enabled: false })).toEqual(
+      [],
+    );
+    expect(
+      select(items, [], { ...options, tab: "everything", itemDb, inventoryLoaded: false }),
+    ).toEqual([]);
+
+    const rows = select(items, [], { ...options, tab: "everything", itemDb });
+    expect(rows.map((row) => [row.name, row.inventoryGroup])).toEqual([
+      ["Ash", "equipment"],
+      ["Arcane Grace", "arcanes"],
+      ["Peculiar Bloom", "mods"],
+    ]);
+  });
+
+  it("respects enabledSources when provided", () => {
+    const select = createMissingItemsSelector();
+    const onlyMods = select(items, [], {
+      ...options,
+      tab: "everything",
+      itemDb,
+      enabledSources: new Set(["mods"]),
+    });
+    expect(onlyMods.map((row) => row.name)).toEqual(["Peculiar Bloom"]);
+
+    const onlyArcanes = select(items, [], {
+      ...options,
+      tab: "everything",
+      itemDb,
+      enabledSources: new Set(["arcanes"]),
+    });
+    expect(onlyArcanes.map((row) => row.name)).toEqual(["Arcane Grace"]);
   });
 });

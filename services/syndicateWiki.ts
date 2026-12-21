@@ -92,7 +92,7 @@ function categoryFor(category: string | undefined, path: string): SyndicateOffer
   if (
     category === "Arcane" ||
     category === "Arcanes" ||
-    path.includes("/Upgrades/CosmeticEnhancers/")
+    (path.includes("/Upgrades/CosmeticEnhancers/") && !/\/Peculiars?\//i.test(path))
   )
     return "arcanes";
   if (

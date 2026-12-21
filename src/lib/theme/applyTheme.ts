@@ -1,7 +1,7 @@
 import type { ThemeColors, ThemeEffects, ThemeSettings } from "../../types/theme.js";
 import { THEME_COLOR_CSS_MAP, THEME_EFFECT_CSS_MAP } from "../../types/theme.js";
 import { BASE_FONT_SIZE_PX } from "../../config/themeDefaults.js";
-import { autoAdjustTextColor, WCAG_AA_NORMAL } from "./contrastUtils.js";
+import { autoAdjustTextColor, isDarkColor, WCAG_AA_NORMAL } from "./contrastUtils.js";
 import { OVERLAY_LAYOUT_KINDS } from "../../../config/shared/overlayLayout.js";
 import { overlayOpacityCssVar } from "../../../config/shared/themeCssVars.js";
 
@@ -20,6 +20,7 @@ export function applyTheme(settings: ThemeSettings): void {
 
   const accent = colors.accent;
   root.style.setProperty("--accent-glow", accentGlowColor(accent));
+  root.style.setProperty("color-scheme", isDarkColor(colors.bgDeep) ? "dark" : "light");
 
   applyEffectTokens(root, settings.effects);
 

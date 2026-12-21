@@ -91,11 +91,14 @@ export function resolveItem(
   };
 }
 
+const PECULIAR_MOD_PATH = /\/CosmeticEnhancers?\/Peculiars?\//i;
+
 export function isArcaneUpgrade(
   internalName: string,
   dbEntry: ItemDbEntry = {},
   resolved: ResolvedItem,
 ): boolean {
+  if (PECULIAR_MOD_PATH.test(internalName)) return false;
   if (/\/Arcanes?\//i.test(internalName)) return true;
   if (/\/CosmeticEnhancers?\//i.test(internalName)) return true;
 
@@ -135,6 +138,7 @@ export function isLikelyModUpgrade(
 ): boolean {
   if (/\/FusionBundles\//i.test(internalName)) return false;
 
+  if (PECULIAR_MOD_PATH.test(internalName)) return true;
   if (/\/Upgrades\/Mods\//i.test(internalName)) return true;
   if (/\/Mods\//i.test(internalName)) return true;
 

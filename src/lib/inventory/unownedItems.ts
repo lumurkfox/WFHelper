@@ -4,7 +4,12 @@ import type { InventoryFilterTab } from "../inventoryMarket.js";
 import { isFounderItem } from "../masteryCategories.js";
 import { buildParsedItemFromDb } from "../parsedItemFromDb.js";
 import { CATEGORIES, MODULAR_PART_PATH } from "./itemClassification.js";
-import { MISSING_SUFFIX, modDbKey } from "./modCollection.js";
+import {
+  buildMissingModItems,
+  MISSING_SUFFIX,
+  modDbKey,
+  ownedCollectionMods,
+} from "./modCollection.js";
 import { normalizeRank } from "./rankExtraction.js";
 
 interface MissingItemsOptions {
@@ -13,6 +18,7 @@ interface MissingItemsOptions {
   enabled: boolean;
   inventoryLoaded: boolean;
   hideFounder: boolean;
+  enabledSources?: ReadonlySet<string> | undefined;
 }
 
 const categories = new Map(CATEGORIES.map(({ cat, label }) => [cat, label]));
@@ -132,6 +138,9 @@ export function createMissingItemsSelector() {
   let arcanes:
     | { itemDb: Record<string, ItemDbEntry>; owned: readonly ParsedItem[]; rows: ParsedItem[] }
     | undefined;
+  let mods:
+    | { itemDb: Record<string, ItemDbEntry>; owned: readonly ParsedItem[]; rows: ParsedItem[] }
+    | undefined;
   let equipment:
     | {
         items: readonly ParsedItem[];
@@ -141,28 +150,73 @@ export function createMissingItemsSelector() {
       }
     | undefined;
 
+  function getArcanes(
+    itemDb: Record<string, ItemDbEntry>,
+    owned: readonly ParsedItem[],
+  ): ParsedItem[] {
+    if (arcanes?.itemDb !== itemDb || arcanes.owned !== owned) {
+      arcanes = { itemDb, owned, rows: buildMissingArcanes(itemDb, owned) };
+    }
+    return arcanes.rows;
+  }
+
+  function getMods(
+    itemDb: Record<string, ItemDbEntry>,
+    owned: readonly ParsedItem[],
+  ): ParsedItem[] {
+    if (mods?.itemDb !== itemDb || mods.owned !== owned) {
+      mods = {
+        itemDb,
+        owned,
+        rows: buildMissingModItems(itemDb, ownedCollectionMods(owned, itemDb)),
+      };
+    }
+    return mods.rows;
+  }
+
+  function getEquipment(
+    items: readonly ParsedItem[],
+    owned: readonly ParsedItem[],
+    hideFounder: boolean,
+  ): ParsedItem[] {
+    if (
+      equipment?.items !== items ||
+      equipment.owned !== owned ||
+      equipment.hideFounder !== hideFounder
+    ) {
+      equipment = {
+        items,
+        owned,
+        hideFounder,
+        rows: buildMissingEquipment(items, owned, hideFounder),
+      };
+    }
+    return equipment.rows;
+  }
+
   return (
     items: readonly ParsedItem[] | undefined,
     owned: readonly ParsedItem[],
-    { tab, enabled, inventoryLoaded, hideFounder, itemDb }: MissingItemsOptions,
+    { tab, enabled, inventoryLoaded, hideFounder, itemDb, enabledSources }: MissingItemsOptions,
   ): ParsedItem[] => {
     if (!enabled || !inventoryLoaded) return [];
     if (tab === "arcanes") {
-      if (arcanes?.itemDb !== itemDb || arcanes.owned !== owned) {
-        arcanes = { itemDb, owned, rows: buildMissingArcanes(itemDb, owned) };
+      return getArcanes(itemDb, owned);
+    }
+    if (tab === "everything") {
+      const combined: ParsedItem[] = [];
+      if ((!enabledSources || enabledSources.has("equipment")) && items) {
+        combined.push(...getEquipment(items, owned, hideFounder));
       }
-      return arcanes.rows;
+      if (!enabledSources || enabledSources.has("arcanes")) {
+        combined.push(...getArcanes(itemDb, owned));
+      }
+      if (!enabledSources || enabledSources.has("mods")) {
+        combined.push(...getMods(itemDb, owned));
+      }
+      return combined;
     }
     if (tab !== "equipment" || !items) return [];
-    if (
-      equipment?.items === items &&
-      equipment.owned === owned &&
-      equipment.hideFounder === hideFounder
-    ) {
-      return equipment.rows;
-    }
-    const rows = buildMissingEquipment(items, owned, hideFounder);
-    equipment = { items, owned, hideFounder, rows };
-    return rows;
+    return getEquipment(items, owned, hideFounder);
   };
 }

@@ -77,6 +77,7 @@
   } from "../lib/inventory/modCollection.js";
   import { createMissingItemsSelector } from "../lib/inventory/unownedItems.js";
   import { parseResources } from "../lib/inventory.js";
+  import { pendingSubtabNavigation } from "../stores/navigationHotkeys.js";
   import {
     EQUIPMENT_CATEGORY_LABEL_KEYS,
     EQUIPMENT_CATEGORY_ORDER,
@@ -261,8 +262,8 @@
     hydration.enqueue(background, $wfmItems, { ...needs, ducats: false, orders: false });
   }
 
-  function handleFilterSelect(event: CustomEvent<InventoryFilterTab>): void {
-    filter = event.detail;
+  function applyFilterTab(next: InventoryFilterTab): void {
+    filter = next;
     writeStorage(FILTER_TAB_KEY, filter);
     if (filter === "pets") {
       clearHotsetRefreshTimer();
@@ -275,6 +276,18 @@
     // rows with no control and no badge to reveal it.
     if (filter === "resources" && $inventoryFilters.minimumAmount > 0) {
       updateSharedFilters("inventory", { minimumAmount: 0 });
+    }
+  }
+
+  function handleFilterSelect(event: CustomEvent<InventoryFilterTab>): void {
+    applyFilterTab(event.detail);
+  }
+
+  $: if ($pendingSubtabNavigation?.view === "inventory") {
+    const requested = $pendingSubtabNavigation.subtab;
+    pendingSubtabNavigation.set(null);
+    if (INVENTORY_FILTERS.some((entry) => entry.key === requested)) {
+      applyFilterTab(requested as InventoryFilterTab);
     }
   }
 
@@ -548,6 +561,7 @@
         itemDb: $itemDb,
         inventoryLoaded,
         hideFounder: $hideFounderMasteryItems,
+        ...(filter === "everything" ? { enabledSources: enabledEverythingSources } : {}),
       });
   $: missingBaseItems =
     missingItems.length > 0

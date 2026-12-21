@@ -2,8 +2,10 @@ import { derived, get, writable } from "svelte/store";
 
 import { normalizeBaroHistory, type BaroHistory } from "../../config/shared/baroHistory.js";
 import { storeItemPath } from "../../config/shared/itemPath.js";
+import { BARO_HISTORY_SEED } from "../data/baroHistorySeed.js";
 import { readStoredJson, readStorage, writeStorage, persistedBoolean } from "../lib/persistence.js";
 import { fetchBackendBaroHistory } from "../lib/wfm/backendLite.js";
+import { mergeBaroHistories } from "../lib/world/baroHistoryMerge.js";
 import { activeWindow } from "../lib/format.js";
 import { tr } from "../lib/i18n.js";
 import { worldData } from "./world.js";
@@ -15,8 +17,11 @@ const CACHE_MS = 60 * 60 * 1000;
 const RETRY_MS = 60_000;
 const REFRESH_MS = 30_000;
 
-export const baroHistory = writable<BaroHistory | null>(
+const rawBaroHistory = writable<BaroHistory | null>(
   readStoredJson(HISTORY_KEY, normalizeBaroHistory, () => null),
+);
+export const baroHistory = derived(rawBaroHistory, (live) =>
+  mergeBaroHistories(BARO_HISTORY_SEED, live),
 );
 export const baroHistoryLoading = writable(false);
 export const baroHistoryError = writable(false);
@@ -133,7 +138,7 @@ if (typeof window !== "undefined") {
       baroWishlistAlerts.set(readStorage("baro-wishlist-alerts") === "1");
     }
     if (event.key === HISTORY_KEY || event.key === null) {
-      baroHistory.set(readStoredJson(HISTORY_KEY, normalizeBaroHistory, () => null));
+      rawBaroHistory.set(readStoredJson(HISTORY_KEY, normalizeBaroHistory, () => null));
     }
   });
 }
@@ -158,10 +163,10 @@ export async function loadBaroHistory(force = false): Promise<void> {
         baroHistoryRetryAt.set((nextAttemptAt = Date.now() + RETRY_MS));
         return;
       }
-      const previous = get(baroHistory);
+      const previous = get(rawBaroHistory);
       // An older edge response must not erase dates already recorded locally.
       if (!previous || history.updatedAt >= previous.updatedAt) {
-        baroHistory.set(history);
+        rawBaroHistory.set(history);
         writeStorage(HISTORY_KEY, JSON.stringify(history));
       }
       baroHistoryError.set(false);

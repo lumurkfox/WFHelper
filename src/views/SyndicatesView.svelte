@@ -17,6 +17,7 @@
   import { locale, tr } from "../lib/i18n.js";
   import { inventoryData, inventoryModifiedAt } from "../stores/data.js";
   import { clearSyndicateGoals, syndicateGoals } from "../stores/syndicateGoals.js";
+  import { pendingSubtabNavigation } from "../stores/navigationHotkeys.js";
   import {
     openSyndicate,
     overviewPosition,
@@ -44,6 +45,15 @@
       // The preference is optional.
     }
   }
+
+  $effect(() => {
+    const pending = $pendingSubtabNavigation;
+    if (pending?.view === "syndicates") {
+      pendingSubtabNavigation.set(null);
+      setTab(pending.subtab);
+      showSyndicate(null);
+    }
+  });
 
   const inv = $derived($inventoryData);
   const clock = clockStore(1000);
