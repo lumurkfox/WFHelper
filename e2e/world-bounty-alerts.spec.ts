@@ -155,8 +155,13 @@ test("a bounty's bell watches it, marks it on the board and lists it in Settings
     await openHex();
     await expect(rows.filter({ hasText: "Crack 3 safes" })).toHaveCount(1);
     const safeRow = rows.filter({ hasText: "Crack 3 safes" });
-    // Each row shows its standing and its Steel Path levels next to the normal ones.
-    await expect(safeRow.locator("[data-bounty-standing]")).toHaveText("5,000 standing");
+    // Each row shows its standing (flag icon and amount) and its Steel Path levels next to the normal ones.
+    await expect(safeRow.locator("[data-bounty-standing]")).toHaveAttribute(
+      "title",
+      "5,000 standing",
+    );
+    await expect(safeRow.locator("[data-bounty-standing] svg")).toBeVisible();
+    await expect(safeRow.locator("[data-bounty-standing-amount]")).toHaveText("5,000");
     await expect(safeRow.locator("[data-bounty-levels]")).toHaveText("105-110");
     await expect(safeRow.locator("[data-bounty-sp-levels]")).toContainText("205-210");
     const bell = safeRow.locator("[data-bounty-bell]");
@@ -374,7 +379,10 @@ test("the Junkyard board says it is predicted and can be watched", async () => {
     await expect(cascade).not.toContainText("TauNode");
     await expect(cascade.locator("[data-bounty-levels]")).toHaveText("90-95");
     await expect(cascade.locator("[data-bounty-sp-levels]")).toContainText("190-195");
-    await expect(cascade.locator("[data-bounty-standing]")).toHaveText("3,000 standing");
+    await expect(cascade.locator("[data-bounty-standing]")).toHaveAttribute(
+      "title",
+      "3,000 standing",
+    );
     const bell = cascade.locator("[data-bounty-bell]");
     await bell.click();
     await expect(bell).toHaveAttribute("aria-pressed", "true");

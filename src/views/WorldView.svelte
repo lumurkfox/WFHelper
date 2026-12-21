@@ -152,6 +152,7 @@
   import type { Invasion, SteelPathHonors } from "../types/world.js";
   import FissureAlerts from "../components/settings/FissureAlerts.svelte";
   import BountyAlertBell from "../components/world/BountyAlertBell.svelte";
+  import StandingIcon from "../components/StandingIcon.svelte";
   import {
     bountyBoardName,
     bountyStanding,
@@ -1032,12 +1033,18 @@
                                     data-bounty-stats
                                   >
                                     {#if jobStanding > 0}
+                                      {@const standingLabel = $tr("dailies.standing", {
+                                        amount: formatNumber(jobStanding, $locale),
+                                      })}
                                       <span
-                                        class="shrink-0 whitespace-nowrap text-xs tabular-nums text-text-secondary"
+                                        class="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-xs tabular-nums text-text-secondary"
+                                        title={standingLabel}
                                         data-bounty-standing
-                                        >{$tr("dailies.standing", {
-                                          amount: formatNumber(jobStanding, $locale),
-                                        })}</span
+                                        ><StandingIcon
+                                          class="h-[1.35em] w-[1.35em] shrink-0 text-text-primary"
+                                        /><span aria-hidden="true" data-bounty-standing-amount
+                                          >{formatNumber(jobStanding, $locale)}</span
+                                        ><span class="sr-only">{standingLabel}</span></span
                                       >
                                     {/if}
                                     <span
