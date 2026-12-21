@@ -4,6 +4,8 @@
     WorkbenchStopReason,
   } from "../../../config/shared/tradeWorkbenchTypes.js";
   import { locale, type MessageKey, type Translator } from "../../lib/i18n.js";
+  import { formatDateTime } from "../../lib/dateFormat.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import { runErrorText, type summarizeRun } from "../../lib/tradeWorkbench/runResults.js";
 
   interface Props {
@@ -103,7 +105,9 @@
       <div role="status" class="font-semibold">
         {#if !startedHere && run.finishedAt != null}
           <span class="text-text-muted">
-            {t("workbench.lastRunAt", { at: new Date(run.finishedAt).toLocaleString($locale) })} ·
+            {t("workbench.lastRunAt", {
+              at: formatDateTime(run.finishedAt, $dateFormat, $locale),
+            })} ·
           </span>
         {/if}
         {counts}

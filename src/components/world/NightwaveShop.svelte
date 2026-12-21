@@ -4,7 +4,9 @@
   import type { NightwaveOfferingsDoc } from "../../../config/shared/nightwaveOfferings.js";
   import { NIGHTWAVE_PERMANENT_SHOP } from "../../../config/shared/nightwaveShop.js";
   import { activeWindow } from "../../lib/format.js";
+  import { formatDate } from "../../lib/dateFormat.js";
   import { locale, tr } from "../../lib/i18n.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import { send } from "../../lib/ipc.js";
   import { itemLabel } from "../../lib/itemLabel.js";
   import { log } from "../../lib/log.js";
@@ -249,8 +251,8 @@
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
       <span
         >{doc
-          ? $tr("world.nightwaveFromWiki", { date: checkedAt.toLocaleDateString($locale) })
-          : $tr("world.nightwaveVerifiedAt", { date: checkedAt.toLocaleDateString($locale) })}</span
+          ? $tr("world.nightwaveFromWiki", { date: formatDate(checkedAt, $dateFormat) })
+          : $tr("world.nightwaveVerifiedAt", { date: formatDate(checkedAt, $dateFormat) })}</span
       >
       <button
         type="button"

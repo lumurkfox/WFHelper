@@ -175,6 +175,8 @@ describe("trackerExpiries", () => {
     expect(formatCalendarDay(356, "en")).toBe("December 22");
     expect(formatCalendarDay(359, "en")).toBe("December 25");
     expect(formatCalendarDay(364, "en")).toBe("December 30");
+    expect(formatCalendarDay(364, "en", "dmy")).toBe("30 December");
+    expect(formatCalendarDay(364, "en", "mdy")).toBe("December 30");
     expect(formatCalendarDay(0, "en")).toBe("");
   });
 

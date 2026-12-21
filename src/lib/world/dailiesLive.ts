@@ -5,6 +5,7 @@ import {
   VENDOR_ROTATION_MS,
 } from "../../../config/shared/vendorRotation.js";
 import { activeWindow, WEEK_MS } from "../format.js";
+import { formatNamedDate, type DateFormatOrder } from "../dateFormat.js";
 import type { MessageKey, Translator } from "../i18n.js";
 import type { ArchonHunt, CalendarDay, Sortie, WorldState } from "../../types/world.js";
 import { circuitChoices } from "../world.js";
@@ -103,14 +104,11 @@ function calendarRewardDays(days: CalendarDay[]): CalendarDay[] {
 }
 
 /** 1999 calendar days are 1-indexed days of the non-leap year (1 = January 1). */
-export function formatCalendarDay(day: number, localeCode = "en"): string {
+export function formatCalendarDay(day: number, localeCode = "en", order?: DateFormatOrder): string {
   if (!Number.isFinite(day) || day < 1) return "";
+  const effectiveOrder = order ?? (localeCode === "en" ? "mdy" : "dmy");
   const date = new Date(Date.UTC(1999, 0, Math.floor(day)));
-  return new Intl.DateTimeFormat(localeCode, {
-    month: "long",
-    day: "numeric",
-    timeZone: "UTC",
-  }).format(date);
+  return formatNamedDate(date, effectiveOrder, localeCode, { month: "long", utc: true });
 }
 
 export function trackerExpiries(wd: WorldState | null): TrackerExpiries {

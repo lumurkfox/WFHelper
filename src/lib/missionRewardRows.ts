@@ -7,6 +7,7 @@ import { MISSION_TYPE_LABELS } from "../../config/shared/missionTypes.js";
 import { sanitizeWfmSlug, titleCase } from "../../config/shared/textNormalize.js";
 import { rankZeroOrBarePrice } from "../../config/shared/wfmCacheKeys.js";
 import { accessDeniedKeys } from "./accessDenied.js";
+import { formatNamedDate, type DateFormatOrder } from "./dateFormat.js";
 import type { MessageKey, Translator } from "./i18n.js";
 import { getLookupByGameRef, getLookupByName } from "./inventoryMarket.js";
 import { relicGroupForUniqueName } from "./relic.js";
@@ -157,13 +158,12 @@ export function missionPeriodStart(period: MissionPeriod, now: number): number |
   return now - (period === "7d" ? 7 : 30) * DAY_MS;
 }
 
-export function endedAtLabel(endedAt: number, code: string): string {
-  return new Date(endedAt).toLocaleString(code, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+export function endedAtLabel(
+  endedAt: number,
+  code: string,
+  order: DateFormatOrder = "dmy",
+): string {
+  return formatNamedDate(endedAt, order, code, { time: true });
 }
 
 /** A later page after the loaded rows; a mission recorded since the last request shifts

@@ -4,9 +4,11 @@
 </script>
 
 <script lang="ts">
-  import { locale, tr as t } from "../../lib/i18n.js";
+  import { tr as t } from "../../lib/i18n.js";
+  import { formatDate } from "../../lib/dateFormat.js";
   import { activeWindow } from "../../lib/format.js";
   import { worldData } from "../../stores/world.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import { baroLastSeen, baroHistoryError, baroHistoryLoading } from "../../stores/baro.js";
 
   let {
@@ -32,7 +34,7 @@
         : 0;
     return Math.max(saved, observed, lastRecorded ?? 0) || null;
   });
-  const date = $derived(lastSeen === null ? null : new Date(lastSeen).toLocaleDateString($locale));
+  const date = $derived(lastSeen === null ? null : formatDate(lastSeen, $dateFormat));
 </script>
 
 <span

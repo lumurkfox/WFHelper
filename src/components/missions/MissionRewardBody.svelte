@@ -1,5 +1,6 @@
 <script lang="ts">
   import { locale, tr } from "../../lib/i18n.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import { endedAtLabel, rewardRowTotals, type RewardRow } from "../../lib/missionRewardRows.js";
   import type { MissionRewardSummaryView } from "../../types/ipc.js";
   import MissionRewardList from "./MissionRewardList.svelte";
@@ -34,7 +35,9 @@
     title={$tr("dashboard.lastMission.hint")}
     data-mission-baseline={mission.baselineAt}
   >
-    {$tr("missions.comparedWith", { time: endedAtLabel(mission.baselineAt, $locale) })}
+    {$tr("missions.comparedWith", {
+      time: endedAtLabel(mission.baselineAt, $locale, $dateFormat),
+    })}
   </p>
 {/if}
 {#if variant === "entry"}

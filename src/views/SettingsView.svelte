@@ -67,10 +67,12 @@
     showMasteredBadges,
     showOwnedParentBadges,
     showVaultedBadges,
+    dateFormat,
     type AppearanceTab,
     type SettingsCategory,
     type SettingsSectionTarget,
   } from "../stores/preferences.js";
+  import { DATE_FORMAT_OPTIONS } from "../lib/dateFormat.js";
   import { startTour } from "../stores/tour.js";
   import { currentView } from "../stores/app.js";
   import { inventoryData } from "../stores/data.js";
@@ -828,6 +830,13 @@
                   bind:checked={$autoFocusSearch}
                   data-setting-auto-focus-search
                 />
+              </SettingsRow>
+              <SettingsRow label={$tr("settings.dateFormat")} dataSetting="date-format">
+                <ThemedSelect bind:value={$dateFormat}>
+                  {#each DATE_FORMAT_OPTIONS as option (option.value)}
+                    <option value={option.value}>{option.label}</option>
+                  {/each}
+                </ThemedSelect>
               </SettingsRow>
               <SettingsRow
                 label={$tr("settings.betaUpdates")}

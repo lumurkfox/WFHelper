@@ -1,5 +1,6 @@
 /** Pure chart-data computation - no Svelte, i18n, or IPC. */
 import { localDayKey } from "../../../config/shared/dayKey.js";
+import { formatShortDate, type DateFormatOrder } from "../dateFormat.js";
 import type { DailyStatEntry } from "../../types/ipc.js";
 
 export type SessionStatKey =
@@ -108,9 +109,10 @@ export function formatAbsolute(n: number | null, locale: string): string {
   return n.toLocaleString(locale);
 }
 
-export function shortDate(iso: string, locale: string): string {
+export function shortDate(iso: string, locale: string, order?: DateFormatOrder): string {
   const date = new Date(`${iso}T00:00:00Z`);
   if (Number.isNaN(date.getTime())) return iso;
+  if (order) return formatShortDate(date, order, true);
   return date.toLocaleDateString(locale, { day: "numeric", month: "numeric", timeZone: "UTC" });
 }
 

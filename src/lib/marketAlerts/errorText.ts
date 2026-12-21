@@ -5,5 +5,5 @@ import type { MessageKey } from "../i18n.js";
  *  becomes localized copy; any other error is shown as the engine wrote it. */
 export function alertErrorText(error: string, translate: (key: MessageKey) => string): string {
   if (error !== WFM_RIVEN_UNAVAILABLE) return error;
-  return `${translate("rivens.wfmUnavailableTitle")} ${translate("rivens.wfmUnavailableHint")}`;
+  return `${translate("rivens.wfmUnavailable.clearanceEmpty")} ${translate("rivens.wfmUnavailable.clearanceEmptyHint")}`;
 }

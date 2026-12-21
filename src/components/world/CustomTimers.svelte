@@ -3,6 +3,7 @@
   import CollapsibleSection from "../CollapsibleSection.svelte";
   import { invoke, on } from "../../lib/ipc.js";
   import { locale, tr } from "../../lib/i18n.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import { timeTo } from "../../lib/format.js";
   import { clockStore } from "../../lib/timers.js";
   import { loadCollapsedSections, toggleCollapsedSection } from "../../lib/world/useWorldView.js";
@@ -281,7 +282,9 @@
             class="timers-time"
             class:timers-time--warn={timer.enabled && row.left < URGENT_MS}
             class:timers-time--crit={timer.enabled && row.left < CRITICAL_MS}
-            title={$tr("customTimers.nextRing", { when: nextRingLabel(row.next, $locale) })}
+            title={$tr("customTimers.nextRing", {
+              when: nextRingLabel(row.next, $locale, $dateFormat),
+            })}
             data-timer-countdown>{timeTo(new Date(row.next), nowMs)}</span
           >
           {#if timer.schedule.kind === "interval"}
@@ -420,7 +423,7 @@
               {#if draftSchedule}
                 {@const next = nextTimerFireMs(draftSchedule, nowMs)}
                 {$tr("customTimers.preview", {
-                  when: nextRingLabel(next, $locale),
+                  when: nextRingLabel(next, $locale, $dateFormat),
                   left: timeTo(new Date(next), nowMs),
                 })}
               {:else}

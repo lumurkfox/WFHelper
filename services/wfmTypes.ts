@@ -3,13 +3,15 @@
 export class WfmApiError extends Error {
   code?: string;
   status?: number;
+  retryAfterSec?: number;
   /** Resolved redirect target when WFM answered 3xx; the caller decides whether to follow. */
   location?: string;
-  constructor(message: string, code?: string, status?: number) {
+  constructor(message: string, code?: string, status?: number, retryAfterSec?: number) {
     super(message);
     this.name = "WfmApiError";
     this.code = code;
     this.status = status;
+    this.retryAfterSec = retryAfterSec;
   }
 }
 

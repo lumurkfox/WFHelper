@@ -5,6 +5,7 @@
   import type { NotificationChannelState } from "../../../config/shared/notifications.js";
   import { timeTo } from "../../lib/format.js";
   import { locale, tr } from "../../lib/i18n.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import { invoke, on } from "../../lib/ipc.js";
   import {
     nextRingLabel,
@@ -112,7 +113,9 @@
       <li
         class="flex items-baseline gap-2 py-1 text-sm"
         data-widget-timer={row.timer.id}
-        title={$tr("customTimers.nextRing", { when: nextRingLabel(row.next, $locale) })}
+        title={$tr("customTimers.nextRing", {
+          when: nextRingLabel(row.next, $locale, $dateFormat),
+        })}
       >
         <span class="min-w-0 flex-1 truncate text-text-secondary">{row.timer.name}</span>
         <span

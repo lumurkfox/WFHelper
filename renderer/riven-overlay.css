@@ -722,9 +722,21 @@ body {
   text-overflow: ellipsis;
 }
 
+.listing-stat-grade {
+  margin-left: auto;
+  padding-left: 4px;
+  flex-shrink: 0;
+  font-family: var(--font-display, "Rajdhani", "Segoe UI", system-ui, sans-serif);
+  font-weight: 700;
+}
+
 .listing-stat-line.crossed {
-  text-decoration: line-through;
   opacity: 0.5;
+}
+
+.listing-stat-line.crossed .listing-stat-value,
+.listing-stat-line.crossed .listing-stat-name {
+  text-decoration: line-through;
 }
 
 .listing-stat-line.pos {

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { locale, tr } from "../../lib/i18n.js";
+  import { formatNamedDate, type DateFormatOrder } from "../../lib/dateFormat.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import {
     formatPtLength,
     ptMetricSummary,
@@ -48,14 +50,8 @@
     const y = (value: number) => height - 36 - (value / max) * (height - 60);
     return { width: plotWidth, max, x, y };
   });
-  function dateLabel(time: number, language: string): string {
-    return new Date(time).toLocaleString(language, {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+  function dateLabel(time: number, language: string, order: DateFormatOrder): string {
+    return formatNamedDate(time, order, language, { year: true, time: true });
   }
   function toggle(metric: PtMetric): void {
     enabled = enabled.includes(metric)
@@ -180,7 +176,7 @@
               data-pt-chart-run={run.id}
               role="button"
               tabindex={enabled.length ? 0 : -1}
-              aria-label={`${dateLabel(run.startedAt, $locale)}: ${formatPtLength(run.durationSec)}`}
+              aria-label={`${dateLabel(run.startedAt, $locale, $dateFormat)}: ${formatPtLength(run.durationSec)}`}
               class="cursor-pointer outline-none"
               onfocus={() => (selectedId = run.id)}
               onmouseenter={() => (selectedId = run.id)}
@@ -209,7 +205,7 @@
               x="48"
               y={height - 10}
               fill="var(--text-muted)"
-              font-size="10">{dateLabel(summary.eligible[0].startedAt, $locale)}</text
+              font-size="10">{dateLabel(summary.eligible[0].startedAt, $locale, $dateFormat)}</text
             >{/if}
           {#if summary.eligible.length > 1}<text
               x={chart.width - 22}
@@ -217,7 +213,11 @@
               text-anchor="end"
               fill="var(--text-muted)"
               font-size="10"
-              >{dateLabel(summary.eligible[summary.eligible.length - 1].startedAt, $locale)}</text
+              >{dateLabel(
+                summary.eligible[summary.eligible.length - 1].startedAt,
+                $locale,
+                $dateFormat,
+              )}</text
             >{/if}
         </svg>
       </div>
@@ -226,7 +226,7 @@
           class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-3 text-xs"
         >
           <span class="font-semibold text-text-primary"
-            >{dateLabel(selected.startedAt, $locale)}</span
+            >{dateLabel(selected.startedAt, $locale, $dateFormat)}</span
           >
           {#each enabled as metric}<span class="text-text-muted"
               >{$tr(PT_METRIC_KEYS[metric])}

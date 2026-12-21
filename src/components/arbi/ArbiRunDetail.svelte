@@ -3,6 +3,7 @@
   import { toBlob } from "html-to-image";
 
   import { tr } from "../../lib/i18n.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import { confirmWithDialog, invoke } from "../../lib/ipc.js";
   import { log } from "../../lib/log.js";
   import ThemedButton from "../ThemedButton.svelte";
@@ -312,7 +313,7 @@
       <div class="flex flex-col">
         <span class="text-lg font-bold leading-tight text-text-primary">{run.node}</span>
         <span class="text-xs text-text-muted">
-          {formatRunDate(run.startedAt)} · {typeLabel} · {endReasonLabel}
+          {formatRunDate(run.startedAt, $dateFormat)} · {typeLabel} · {endReasonLabel}
           {#if run.source === "imported"}· {$tr("common.imported")}{/if}
           {#if isClientRun(run)}
             ·
@@ -431,7 +432,7 @@
           {run.node} · {typeLabel}
         </span>
         <span class="text-xs text-text-muted">
-          {formatRunDate(run.startedAt)}{(run.players ?? []).length > 0
+          {formatRunDate(run.startedAt, $dateFormat)}{(run.players ?? []).length > 0
             ? ` · ${(run.players ?? []).join(", ")}`
             : ""}
         </span>

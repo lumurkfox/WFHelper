@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { locale, tr as t, type MessageKey } from "../../lib/i18n.js";
+  import { formatDate, formatDateTime } from "../../lib/dateFormat.js";
   import { itemLabel } from "../../lib/itemLabel.js";
   import { activeWindow } from "../../lib/format.js";
   import { clockStore } from "../../lib/timers.js";
@@ -8,6 +9,7 @@
   import { buildParsedItemFromDb } from "../../lib/parsedItemFromDb.js";
   import { buildBaroCatalog, baroBudget } from "../../lib/world/baroPlanner.js";
   import { worldData } from "../../stores/world.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import { itemDb, inventoryData, componentOwnership } from "../../stores/data.js";
   import { activeItem } from "../../stores/modals.js";
   import {
@@ -71,9 +73,7 @@
     new Map(visit?.items.map((entry) => [entry.uniqueName, entry]) ?? []),
   );
   const coverage = $derived(
-    $baroHistory?.coverageStart
-      ? new Date($baroHistory.coverageStart).toLocaleDateString($locale)
-      : null,
+    $baroHistory?.coverageStart ? formatDate($baroHistory.coverageStart, $dateFormat) : null,
   );
   const filtered = $derived(
     catalog
@@ -274,14 +274,16 @@
           onchange={() => (limit = 50)}
           ><option value="">{$t("baro.allRecordedVisits")}</option>{#each visits as entry}<option
               value={entry.id}
-              >{new Date(entry.activation).toLocaleDateString($locale)}{entry.node
+              >{formatDate(entry.activation, $dateFormat)}{entry.node
                 ? ` · ${HUB_NODE[entry.node] || entry.node}`
                 : ""}</option
             >{/each}</select
         ></label
       >
       {#if visit}<span class="text-xs text-text-muted"
-          >{$t("baro.visitEnded", { date: new Date(visit.expiry).toLocaleString($locale) })}</span
+          >{$t("baro.visitEnded", {
+            date: formatDateTime(visit.expiry, $dateFormat, $locale),
+          })}</span
         >{/if}
     </div>
   {/if}

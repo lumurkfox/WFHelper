@@ -25,6 +25,13 @@
     ["--info", "info"],
     ["--border", "border"],
     ["--border-strong", "borderStrong"],
+    ["--grade-s", "gradeS"],
+    ["--grade-a", "gradeA"],
+    ["--grade-b", "gradeB"],
+    ["--grade-c", "gradeC"],
+    ["--grade-d", "gradeD"],
+    ["--grade-f", "gradeF"],
+    ["--grade-default", "gradeDefault"],
   ];
 
   function safeThemeColor(value) {

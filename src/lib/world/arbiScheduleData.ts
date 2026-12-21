@@ -1,4 +1,5 @@
 import type { ArbiScheduleEntry } from "../../types/ipc.js";
+import { formatNamedDate, type DateFormatOrder } from "../dateFormat.js";
 
 interface ArbiNodeItem {
   id: string;
@@ -119,6 +120,7 @@ export function selectedScheduleEntries(
 export function groupEntriesByDay(
   entries: ArbiScheduleEntry[],
   localeCode: string,
+  order: DateFormatOrder = "dmy",
 ): ArbiScheduleDayGroup[] {
   const groups: ArbiScheduleDayGroup[] = [];
   let current: ArbiScheduleDayGroup | null = null;
@@ -128,11 +130,7 @@ export function groupEntriesByDay(
     if (!current || current.dayKey !== dayKey) {
       current = {
         dayKey,
-        dayLabel: date.toLocaleDateString(localeCode, {
-          weekday: "long",
-          day: "numeric",
-          month: "short",
-        }),
+        dayLabel: formatNamedDate(date, order, localeCode, { weekday: "long" }),
         entries: [],
       };
       groups.push(current);

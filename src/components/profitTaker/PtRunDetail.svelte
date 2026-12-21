@@ -3,6 +3,7 @@
 
   // Aliased: a store named `tr` makes svelte-check flag every <tr> row as a lowercase component.
   import { tr as t, type MessageKey, type Translator } from "../../lib/i18n.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import { confirmWithDialog, invoke } from "../../lib/ipc.js";
   import { log } from "../../lib/log.js";
   import ThemedButton from "../ThemedButton.svelte";
@@ -236,7 +237,7 @@
           >{formatPtTime(run.durationSec)}</span
         >
         <span class="text-xs text-text-muted">
-          {formatRunDate(run.startedAt)}
+          {formatRunDate(run.startedAt, $dateFormat)}
           {#if run.source === "imported"}· {$t("common.imported")}{/if}
           {#if players.length > 0}· {players.join(", ")}{/if}
         </span>
@@ -313,7 +314,7 @@
       >
         <option value="">{$t("common.none")}</option>
         {#each baselines as candidate (candidate.id)}<option value={candidate.id}
-            >{formatRunDate(candidate.startedAt)} | {formatPtSeconds(
+            >{formatRunDate(candidate.startedAt, $dateFormat)} | {formatPtSeconds(
               candidate.durationSec,
             )}s</option
           >{/each}

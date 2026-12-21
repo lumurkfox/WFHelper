@@ -1,7 +1,9 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { confirmWithDialog, invoke, on, send } from "../../../lib/ipc.js";
-  import { tr } from "../../../lib/i18n.js";
+  import { locale, tr } from "../../../lib/i18n.js";
+  import { formatDateTime, type DateFormatOrder } from "../../../lib/dateFormat.js";
+  import { dateFormat } from "../../../stores/preferences.js";
   import { alertErrorText } from "../../../lib/marketAlerts/errorText.js";
   import { nextRefreshState, readLiveAlertState } from "../../../lib/marketAlerts/liveRefresh.js";
   import type { RefreshState } from "../../../lib/marketAlerts/liveRefresh.js";
@@ -326,9 +328,8 @@
     return $tr(key as "marketAlerts.healthOk");
   }
 
-  function formatTime(iso: string): string {
-    const time = new Date(iso);
-    return Number.isNaN(time.getTime()) ? iso : time.toLocaleString();
+  function formatTime(iso: string, order: DateFormatOrder, loc: string): string {
+    return formatDateTime(iso, order, loc) || iso;
   }
 </script>
 
@@ -376,7 +377,11 @@
         >
         <span>{$tr("marketAlerts.requestsLastHour", { count: status.requestsLastHour })}</span>
         {#if status.lastTickAt}
-          <span>{$tr("marketAlerts.lastCheck", { time: formatTime(status.lastTickAt) })}</span>
+          <span
+            >{$tr("marketAlerts.lastCheck", {
+              time: formatTime(status.lastTickAt, $dateFormat, $locale),
+            })}</span
+          >
         {/if}
         {#if refreshState.failed}
           <span class="text-warning" data-alert-refresh-failed
@@ -453,7 +458,7 @@
           targetName={card.target}
           {statOptions}
           lastHitAt={lastHitByRuleId.has(card.rule.id)
-            ? formatTime(lastHitByRuleId.get(card.rule.id) ?? "")
+            ? formatTime(lastHitByRuleId.get(card.rule.id) ?? "", $dateFormat, $locale)
             : null}
           cooldownLeftMs={cooldownLeftByRuleId.get(card.rule.id) ?? 0}
           testing={testFiring === card.rule.id}
@@ -528,7 +533,9 @@
                 />
               </div>
             {/if}
-            <span class="text-xs text-text-secondary">{formatTime(hit.at)}</span>
+            <span class="text-xs text-text-secondary"
+              >{formatTime(hit.at, $dateFormat, $locale)}</span
+            >
             <span class="font-bold">{hit.ruleName}</span>
             <span class="min-w-0 text-text-secondary">{hit.detail}</span>
             {#if hit.platinum != null}

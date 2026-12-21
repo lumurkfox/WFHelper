@@ -2,6 +2,7 @@ import { installOverlayLayoutBridge } from "./ipc/overlayLayoutPreload";
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import { onIpc } from "./ipc/preloadListeners";
 import { installOverlayContentVisibility } from "./ipc/overlayContentVisibility";
+import type { WfmRivenUnavailableDetail } from "./config/shared/wfmUnavailable";
 import {
   RIVEN_OVERLAY_CLOSE,
   RIVEN_OPEN_AUCTION,
@@ -81,7 +82,10 @@ contextBridge.exposeInMainWorld("rivenOverlay", {
     onRivenIpc(RIVEN_BEST_ATTRIBUTES, (_event: unknown, attrs: unknown) => cb(attrs)),
   onSimilarListings: (cb: (listings: unknown) => void) =>
     onRivenIpc(RIVEN_SIMILAR_LISTINGS, (_event: unknown, listings: unknown) => cb(listings)),
-  onSimilarUnavailable: (cb: () => void) => onRivenIpc(RIVEN_SIMILAR_UNAVAILABLE, () => cb()),
+  onSimilarUnavailable: (cb: (detail?: WfmRivenUnavailableDetail) => void) =>
+    onRivenIpc(RIVEN_SIMILAR_UNAVAILABLE, (_event: unknown, detail: unknown) =>
+      cb(detail as WfmRivenUnavailableDetail | undefined),
+    ),
   onSimilarAuctions: (cb: (shown: boolean) => void) =>
     onRivenIpc(RIVEN_SIMILAR_AUCTIONS, (_event: unknown, shown: unknown) => cb(shown !== false)),
   getThemeVars: () => ipcRenderer.invoke(OVERLAY_GET_THEME_VARS),

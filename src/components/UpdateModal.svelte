@@ -2,6 +2,8 @@
   import ModalShell from "./ModalShell.svelte";
   import { PATREON_URL } from "../config/links.js";
   import { locale, tr } from "../lib/i18n.js";
+  import { formatNamedDate, type DateFormatOrder } from "../lib/dateFormat.js";
+  import { dateFormat } from "../stores/preferences.js";
   import { parseReleaseNotes } from "../lib/releaseNotes.js";
   import type { AppUpdateState } from "../types/ipc.js";
 
@@ -16,13 +18,11 @@
   $: blocks = state.releaseNotes ? parseReleaseNotes(state.releaseNotes) : [];
   $: version = state.version || state.releaseName || "";
   $: percent = Math.round(state.percent || 0);
-  $: dateLabel = formatDate(state.releaseDate);
+  $: dateLabel = formatDate(state.releaseDate, $dateFormat, $locale);
 
-  function formatDate(iso: string | null | undefined): string {
+  function formatDate(iso: string | null | undefined, order: DateFormatOrder, loc: string): string {
     if (!iso) return "";
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return "";
-    return d.toLocaleDateString($locale, { year: "numeric", month: "short", day: "numeric" });
+    return formatNamedDate(iso, order, loc, { year: true });
   }
 
   function openLink(href: string | undefined): void {

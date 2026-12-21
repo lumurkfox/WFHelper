@@ -1,5 +1,7 @@
 <script lang="ts">
   import { tr, type LocaleCode, type Translator } from "../../lib/i18n.js";
+  import { formatDate } from "../../lib/dateFormat.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import {
     PET_TRAIT_ORDER,
     petTraitLabelKey,
@@ -117,7 +119,7 @@
         {/if}
         {#if block.pet.hatchDate}
           <span>
-            {$tr("pet.hatched", { date: block.pet.hatchDate.toLocaleDateString(locale) })}
+            {$tr("pet.hatched", { date: formatDate(block.pet.hatchDate, $dateFormat) })}
           </span>
         {/if}
       </div>

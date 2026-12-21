@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
 
   import { locale } from "../../lib/i18n.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import { endedAtLabel, missionTypeLabel } from "../../lib/missionRewardRows.js";
   import type { MissionRewardSummaryView } from "../../types/ipc.js";
 
@@ -22,7 +23,7 @@
   {@render picker()}
 {:else}
   <span class={compact ? "tabular-nums" : "text-xs tabular-nums text-text-muted"}>
-    {endedAtLabel(mission.endedAt, $locale)}
+    {endedAtLabel(mission.endedAt, $locale, $dateFormat)}
   </span>
 {/if}
 {#if typeLabel}

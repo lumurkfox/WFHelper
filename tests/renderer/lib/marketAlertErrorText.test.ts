@@ -7,12 +7,11 @@ import { en } from "../../../src/i18n/en";
 const translate = (key: keyof typeof en): string => en[key];
 
 describe("alertErrorText", () => {
-  it("shows the localized title and hint for the riven-unavailable code", () => {
+  it("shows the localized clearance-empty title and hint for the riven-unavailable code", () => {
     const text = alertErrorText(WFM_RIVEN_UNAVAILABLE, translate);
 
     expect(text).toBe(
-      "warframe.market didn't send riven listings right now. " +
-        "Try again in a few minutes, or check this weapon's riven auctions on warframe.market.",
+      `${en["rivens.wfmUnavailable.clearanceEmpty"]} ${en["rivens.wfmUnavailable.clearanceEmptyHint"]}`,
     );
   });
 

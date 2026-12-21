@@ -55,10 +55,12 @@ const TUNING: WfmSchedulerTuning = { ...WFM_SCHEDULER_DEFAULTS };
 
 /** One error shape for a 429, whether the server sent it or the gate refused. */
 export function rateLimitError(waitMs: number): WfmApiError {
+  const retryAfterSec = Math.ceil(waitMs / 1_000);
   return new WfmApiError(
-    `Warframe.market rate limit hit. Please wait ${Math.ceil(waitMs / 1_000)}s before trying again.`,
+    `Warframe.market rate limit hit. Please wait ${retryAfterSec}s before trying again.`,
     "WFM_RATE_LIMITED",
     429,
+    retryAfterSec,
   );
 }
 

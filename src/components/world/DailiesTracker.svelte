@@ -7,6 +7,7 @@
   import CollapsibleSection from "../CollapsibleSection.svelte";
   import { nextDailyResetUtc, nextWeeklyResetUtc, parseIsoDate, timeTo } from "../../lib/format.js";
   import { locale, tr, type MessageKey, type Translator } from "../../lib/i18n.js";
+  import { dateFormat } from "../../stores/preferences.js";
   import { send } from "../../lib/ipc.js";
   import { clockStore } from "../../lib/timers.js";
   import { buildWikiUrl } from "../../lib/wikiUrl.js";
@@ -672,7 +673,7 @@
                     {#each row.calendar as day (day.day)}
                       <div class="dailies-cal-day">
                         <p class="dailies-cal-num">
-                          {formatCalendarDay(day.day, $locale)}
+                          {formatCalendarDay(day.day, $locale, $dateFormat)}
                         </p>
                         <div class="dailies-cal-rewards">
                           {#each day.events as event, index (index)}
