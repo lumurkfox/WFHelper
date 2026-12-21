@@ -370,21 +370,40 @@ describe("Fornax bounty alerts", () => {
     challengeDesc: "Kill Eximus",
     enemyLevels: [75, 80],
   };
-  const docks = { syndicate: "Fornax Docks", syndicateKey: "TauFornaxDocks" };
-  const casino = { syndicate: "Fornax Casino", syndicateKey: "TauFornaxCasino" };
-  const junkyard = { syndicate: "Fornax Junkyard", syndicateKey: "TauFornaxJunkyard" };
+  const docks = { syndicate: "Manifold 90-BF", syndicateKey: "TauFornaxDocks" };
+  const casino = { syndicate: "Lastbloom Lounge", syndicateKey: "TauFornaxCasino" };
+  const junkyard = { syndicate: "Elder Rustgarden", syndicateKey: "TauFornaxJunkyard" };
   const fornaxBoard = (expiry: string, group = docks) => [{ ...group, expiry, jobs: [killEximus] }];
 
   it("names each hub board and marks only Junkyard predicted", () => {
-    expect(syndicateDisplayName("TauFornaxDocks")).toBe("Fornax Docks");
-    expect(canonicalSyndicateKey("Fornax Junkyard")).toBe("TauFornaxJunkyard");
+    expect(syndicateDisplayName("TauFornaxDocks")).toBe("Manifold 90-BF");
+    expect(canonicalSyndicateKey("Elder Rustgarden")).toBe("TauFornaxJunkyard");
     expect(isPredictedBountyBoard("TauFornaxJunkyard")).toBe(true);
-    expect(isPredictedBountyBoard("Fornax Junkyard")).toBe(true);
+    expect(isPredictedBountyBoard("Elder Rustgarden")).toBe(true);
     expect(isPredictedBountyBoard("TauFornaxCasino")).toBe(false);
-    expect(isPredictedBountyBoard("Fornax Docks")).toBe(false);
+    expect(isPredictedBountyBoard("Manifold 90-BF")).toBe(false);
     expect(isPredictedBountyBoard("HexSyndicate")).toBe(false);
     expect(bountyBoardLabelKey("TauFornaxJunkyard")).toBe("world.fornaxJunkyard");
     expect(bountyBoardLabelKey("HexSyndicate")).toBeNull();
+  });
+
+  it("still reads watches saved under the boards' former Fornax names", () => {
+    expect(canonicalSyndicateKey("Fornax Docks")).toBe("TauFornaxDocks");
+    expect(canonicalSyndicateKey("Fornax Junkyard")).toBe("TauFornaxJunkyard");
+    expect(canonicalSyndicateKey("Fornax Casino")).toBe("TauFornaxCasino");
+    expect(syndicateDisplayName("TauFornaxJunkyard")).toBe("Elder Rustgarden");
+    expect(syndicateDisplayName("TauFornaxCasino")).toBe("Lastbloom Lounge");
+    expect(isPredictedBountyBoard("Fornax Junkyard")).toBe(true);
+    const saved: BountyAlert[] = [
+      {
+        id: "old",
+        syndicateKey: "Fornax Docks",
+        jobKey: "challenge:TauKillEximus",
+        missionType: "Spy",
+      },
+    ];
+    expect(findBountyAlert(saved, docks, killEximus)).toBeDefined();
+    expect(findBountyAlert(saved, casino, killEximus)).toBeUndefined();
   });
 
   it("watches a challenge on one hub, not the same challenge on another", () => {
@@ -417,7 +436,7 @@ describe("Fornax bounty alerts", () => {
     expect(hits).toHaveLength(1);
     expect(hits[0]).toMatchObject({ predicted: true });
     expect(formatBountyAlertBody(hits[0]!)).toBe(
-      "Fornax Junkyard: Spy 75-80 - Kill Eximus (predicted)",
+      "Elder Rustgarden: Spy 75-80 - Kill Eximus (predicted)",
     );
   });
 
@@ -428,7 +447,7 @@ describe("Fornax bounty alerts", () => {
     const hits = collectBountyAlertHits(fornaxBoard(at(180)), alerts, memory, NOW + 31 * 60_000);
     expect(hits).toHaveLength(1);
     expect(hits[0]!.predicted).toBeUndefined();
-    expect(formatBountyAlertBody(hits[0]!)).toBe("Fornax Docks: Spy 75-80 - Kill Eximus");
+    expect(formatBountyAlertBody(hits[0]!)).toBe("Manifold 90-BF: Spy 75-80 - Kill Eximus");
   });
 });
 
@@ -482,7 +501,7 @@ describe("isRetiredBountyWatch", () => {
     expect(
       isRetiredBountyWatch(watch("TauFornaxJunkyard", "challenge:TauKillBlackRainEnemies")),
     ).toBe(true);
-    expect(isRetiredBountyWatch(watch("Fornax Casino", "challenge:TauKillEximus"))).toBe(true);
+    expect(isRetiredBountyWatch(watch("Lastbloom Lounge", "challenge:TauKillEximus"))).toBe(true);
   });
 
   it("keeps Fornax watches on challenges a manifest still rolls", () => {

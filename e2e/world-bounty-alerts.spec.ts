@@ -285,7 +285,7 @@ function buildFornaxWorld(now: number): WorldState {
   return {
     bounties: [
       {
-        syndicate: "Fornax Junkyard",
+        syndicate: "Elder Rustgarden",
         syndicateKey: "TauFornaxJunkyard",
         expiry,
         predicted: true,
@@ -315,7 +315,7 @@ function buildFornaxWorld(now: number): WorldState {
         ],
       },
       {
-        syndicate: "Fornax Docks",
+        syndicate: "Manifold 90-BF",
         syndicateKey: "TauFornaxDocks",
         expiry,
         jobs: [
@@ -332,7 +332,7 @@ function buildFornaxWorld(now: number): WorldState {
   };
 }
 
-test("the Junkyard board says it is predicted and can be watched", async () => {
+test("the Elder Rustgarden board says it is predicted and can be watched", async () => {
   test.setTimeout(180_000);
   const world = buildFornaxWorld(Date.now());
   let harness: ElectronTestHarness | undefined;
@@ -360,16 +360,16 @@ test("the Junkyard board says it is predicted and can be watched", async () => {
     await openView(page, "world");
 
     const section = page.locator(".world-section").filter({ hasText: "Bounties" }).first();
-    const header = section.getByRole("button", { name: /Fornax Junkyard/ }).first();
+    const header = section.getByRole("button", { name: /Elder Rustgarden/ }).first();
     const predicted = header.locator("[data-bounty-predicted]");
     await expect(predicted).toContainText("Predicted");
-    // Docks matched the game, so its board carries no badge.
-    const docksHeader = section.getByRole("button", { name: /Fornax Docks/ }).first();
+    // Manifold 90-BF matched the game, so its board carries no badge.
+    const docksHeader = section.getByRole("button", { name: /Manifold 90-BF/ }).first();
     await expect(docksHeader).toBeVisible();
     await expect(docksHeader.locator("[data-bounty-predicted]")).toHaveCount(0);
     await expect(predicted).toHaveAttribute("title", /not been confirmed in game/);
     if ((await header.getAttribute("aria-expanded")) !== "true") await header.click();
-    // The Docks board is open too, so count only the Junkyard rows.
+    // The Manifold 90-BF board is open too, so count only the Elder Rustgarden rows.
     const rows = header.locator("xpath=..").locator("[data-bounty-row]");
     await expect(rows).toHaveCount(4);
     // The row names the mission the node runs, not the raw node id.
@@ -406,7 +406,7 @@ test("the Junkyard board says it is predicted and can be watched", async () => {
     );
     await openView(page, "settings");
     const list = page.locator("[data-bounty-alerts]");
-    await expect(list).toContainText("Fornax Junkyard");
+    await expect(list).toContainText("Elder Rustgarden");
     await expect(list).toContainText("Void Cascade");
     await expect(list).not.toContainText("TauNode");
     await expect(list).toContainText("Cascade Below Half");

@@ -52,10 +52,23 @@ export const FORNAX_BOUNTY_BOARDS: ReadonlyArray<{
   name: string;
   verified: boolean;
 }> = [
-  { hub: "docks", syndicateKey: "TauFornaxDocks", name: "Fornax Docks", verified: true },
-  { hub: "junkyard", syndicateKey: "TauFornaxJunkyard", name: "Fornax Junkyard", verified: false },
-  { hub: "casino", syndicateKey: "TauFornaxCasino", name: "Fornax Casino", verified: true },
+  { hub: "docks", syndicateKey: "TauFornaxDocks", name: "Manifold 90-BF", verified: true },
+  {
+    hub: "junkyard",
+    syndicateKey: "TauFornaxJunkyard",
+    name: "Elder Rustgarden",
+    verified: false,
+  },
+  { hub: "casino", syndicateKey: "TauFornaxCasino", name: "Lastbloom Lounge", verified: true },
 ];
+
+/** The names the Fornax boards went by before they took their in-game hub
+ *  names. Watches saved under them still resolve to the same board. */
+const FORNAX_FORMER_NAMES: Readonly<Record<string, string>> = {
+  "Fornax Docks": "TauFornaxDocks",
+  "Fornax Junkyard": "TauFornaxJunkyard",
+  "Fornax Casino": "TauFornaxCasino",
+};
 
 const SYNDICATE_TAGS: Record<string, string> = {
   Ostrons: "CetusSyndicate",
@@ -65,6 +78,8 @@ const SYNDICATE_TAGS: Record<string, string> = {
   "The Hex": "HexSyndicate",
   Cavia: "EntratiLabSyndicate",
   ...Object.fromEntries(FORNAX_BOUNTY_BOARDS.map((board) => [board.name, board.syndicateKey])),
+  // After the current names, so syndicateDisplayName never returns a former one.
+  ...FORNAX_FORMER_NAMES,
 };
 
 /** The mission each Fornax hub node runs, as the in-game board titles its

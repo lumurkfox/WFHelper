@@ -78,9 +78,9 @@ describe("parseFornaxBounties", () => {
 
   it("rolls one board per hub and marks only Junkyard predicted", () => {
     expect(boards.map((b) => [b.syndicateKey, b.syndicate, b.predicted])).toEqual([
-      ["TauFornaxDocks", "Fornax Docks", undefined],
-      ["TauFornaxJunkyard", "Fornax Junkyard", true],
-      ["TauFornaxCasino", "Fornax Casino", undefined],
+      ["TauFornaxDocks", "Manifold 90-BF", undefined],
+      ["TauFornaxJunkyard", "Elder Rustgarden", true],
+      ["TauFornaxCasino", "Lastbloom Lounge", undefined],
     ]);
     for (const b of boards) expect(b.expiry).toBe(new Date(ROTATION_END).toISOString());
   });
