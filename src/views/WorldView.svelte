@@ -1054,12 +1054,15 @@
                                         ><span class="sr-only">{standingLabel}</span></span
                                       >
                                     {/if}
-                                    <span
-                                      class="shrink-0 font-display whitespace-nowrap text-accent text-base"
-                                      data-bounty-levels
-                                      >{job.enemyLevels[0]}-{job.enemyLevels[1]}</span
-                                    >
-                                    {#if spLevels}
+                                    <!-- Steel Path levels replace the normal ones on boards that have
+                                         them; a board without a Steel Path version keeps its own. -->
+                                    {#if !spLevels}
+                                      <span
+                                        class="shrink-0 font-display whitespace-nowrap text-accent text-base"
+                                        data-bounty-levels
+                                        >{job.enemyLevels[0]}-{job.enemyLevels[1]}</span
+                                      >
+                                    {:else}
                                       <span
                                         class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-display text-sm text-warning"
                                         title={$tr("world.bountySteelPathTip")}
